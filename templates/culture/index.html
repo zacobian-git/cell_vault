@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+
+{% block title %}Culture Tracking{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1><i class="fas fa-flask-vial"></i> Culture Tracking</h1>
+        <a href="{{ url_for('culture.new_culture') }}" class="btn btn-primary">
+            <i class="fas fa-plus"></i> Start New Culture
+        </a>
+    </div>
+
+    <!-- Active Cultures Section -->
+    <div class="card mb-4">
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0"><i class="fas fa-vial"></i> Active Cultures</h5>
+        </div>
+        <div class="card-body">
+            {% if cultures|selectattr('is_active', 'equalto', true)|list|length > 0 %}
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Cell Line</th>
+                                <th>Started</th>
+                                <th>Flask Type/Size</th>
+                                <th>Last Observation</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for culture in cultures if culture.is_active %}
+                                <tr>
+                                    <td>{{ culture.cell_line.name }}</td>
+                                    <td>{{ culture.start_date.strftime('%Y-%m-%d') }}</td>
+                                    <td>{{ culture.flask_type }} / {{ culture.flask_size }}</td>
+                                    <td>
+                                        {% if culture.observations|length > 0 %}
+                                            {{ culture.observations[0].observation_date.strftime('%Y-%m-%d') }}
+                                        {% else %}
+                                            No observations
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <div class="btn-group">
+                                            <a href="{{ url_for('culture.culture_detail', culture_id=culture.id) }}" class="btn btn-sm btn-info">
+                                                <i class="fas fa-eye"></i>
+                                            </a>
+                                            <a href="{{ url_for('culture.new_observation', culture_id=culture.id) }}" class="btn btn-sm btn-success">
+                                                <i class="fas fa-clipboard-check"></i> Log
+                                            </a>
+                                        </div>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle"></i> No active cultures found. Start a new culture to begin tracking.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Inactive Cultures Section -->
+    <div class="card mb-4">
+        <div class="card-header bg-secondary text-white">
+            <h5 class="mb-0"><i class="fas fa-archive"></i> Completed/Archived Cultures</h5>
+        </div>
+        <div class="card-body">
+            {% if cultures|selectattr('is_active', 'equalto', false)|list|length > 0 %}
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Cell Line</th>
+                                <th>Started</th>
+                                <th>Duration</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for culture in cultures if not culture.is_active %}
+                                <tr>
+                                    <td>{{ culture.cell_line.name }}</td>
+                                    <td>{{ culture.start_date.strftime('%Y-%m-%d') }}</td>
+                                    <td>
+                                        {% if culture.cryo_logs|length > 0 %}
+                                            {% set last_log = culture.cryo_logs|sort(attribute='log_date')|last %}
+                                            {{ (last_log.log_date - culture.start_date).days }} days
+                                        {% else %}
+                                            Unknown
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <a href="{{ url_for('culture.culture_detail', culture_id=culture.id) }}" class="btn btn-sm btn-info">
+                                            <i class="fas fa-eye"></i> View
+                                        </a>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle"></i> No completed cultures found.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Shared Cultures Section (if any) -->
+    {% if shared_cultures|length > 0 %}
+    <div class="card mb-4">
+        <div class="card-header bg-info text-white">
+            <h5 class="mb-0"><i class="fas fa-share-alt"></i> Shared Cultures</h5>
+        </div>
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th>Cell Line</th>
+                            <th>Started</th>
+                            <th>Owner</th>
+                            <th>Status</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for culture in shared_cultures %}
+                            <tr>
+                                <td>{{ culture.cell_line.name }}</td>
+                                <td>{{ culture.start_date.strftime('%Y-%m-%d') }}</td>
+                                <td>{{ culture.user.username }}</td>
+                                <td>
+                                    {% if culture.is_active %}
+                                        <span class="badge bg-success">Active</span>
+                                    {% else %}
+                                        <span class="badge bg-secondary">Completed</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <a href="{{ url_for('culture.culture_detail', culture_id=culture.id) }}" class="btn btn-sm btn-info">
+                                        <i class="fas fa-eye"></i> View
+                                    </a>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,210 @@
+{% extends "base.html" %}
+
+{% block title %}Complete Your Profile{% endblock %}
+
+{% block styles %}
+<style>
+    body {
+        background: linear-gradient(135deg, var(--primary), var(--dark));
+    }
+    .app-container {
+        display: block;
+    }
+    .content-container {
+        margin-left: 0;
+    }
+    
+    .profile-completion-container {
+        max-width: 800px;
+        margin: 2rem auto;
+        padding: 0 1rem;
+    }
+    
+    .profile-completion-header {
+        text-align: center;
+        margin-bottom: 2rem;
+    }
+    
+    .profile-completion-title {
+        font-size: 2.5rem;
+        color: white;
+        margin-bottom: 1rem;
+    }
+    
+    .profile-completion-subtitle {
+        font-size: 1.2rem;
+        color: rgba(255, 255, 255, 0.8);
+        max-width: 700px;
+        margin: 0 auto;
+    }
+    
+    .profile-completion-steps {
+        display: flex;
+        justify-content: center;
+        margin-bottom: 2rem;
+    }
+    
+    .step {
+        display: flex;
+        align-items: center;
+        margin: 0 1rem;
+        color: rgba(255, 255, 255, 0.7);
+    }
+    
+    .step.active {
+        color: white;
+        font-weight: bold;
+    }
+    
+    .step-number {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background-color: rgba(255, 255, 255, 0.2);
+        margin-right: 0.5rem;
+    }
+    
+    .step.active .step-number {
+        background-color: var(--secondary);
+    }
+    
+    .profile-completion-card {
+        background: white;
+        border-radius: 10px;
+        box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+        padding: 2rem;
+    }
+    
+    .form-group {
+        margin-bottom: 1.5rem;
+    }
+    
+    .form-label {
+        font-weight: bold;
+        margin-bottom: 0.5rem;
+        display: block;
+    }
+    
+    .form-control {
+        width: 100%;
+        padding: 0.75rem;
+        border: 1px solid #ddd;
+        border-radius: 5px;
+        font-size: 1rem;
+    }
+    
+    .form-control:focus {
+        border-color: var(--primary);
+        outline: none;
+        box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.25);
+    }
+    
+    .submit-button {
+        display: block;
+        width: 100%;
+        padding: 1rem;
+        background: var(--primary);
+        color: white;
+        border: none;
+        border-radius: 5px;
+        font-size: 1.1rem;
+        font-weight: bold;
+        cursor: pointer;
+        transition: background 0.3s ease;
+        margin-top: 1rem;
+    }
+    
+    .submit-button:hover {
+        background: var(--primary-dark);
+    }
+    
+    .required-field::after {
+        content: '*';
+        color: red;
+        margin-left: 4px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="profile-completion-container">
+    <div class="profile-completion-header">
+        <h1 class="profile-completion-title">Complete Your Profile</h1>
+        <p class="profile-completion-subtitle">Please provide the following information to complete your profile setup.</p>
+        
+        <div class="profile-completion-steps">
+            <div class="step">
+                <div class="step-number">1</div>
+                <span>Choose Plan</span>
+            </div>
+            <div class="step">
+                <div class="step-number">2</div>
+                <span>Sign Up</span>
+            </div>
+            <div class="step">
+                <div class="step-number">3</div>
+                <span>Verify Email</span>
+            </div>
+            <div class="step active">
+                <div class="step-number">4</div>
+                <span>Complete Profile</span>
+            </div>
+        </div>
+    </div>
+    
+    <div class="profile-completion-card">
+        <form method="POST" action="{{ url_for('complete_profile') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            
+            <div class="form-group">
+                <label class="form-label required-field">Full Name</label>
+                <input type="text" class="form-control" name="full_name" required>
+            </div>
+            
+            <div class="form-group">
+                <label class="form-label required-field">Company/Organization</label>
+                <input type="text" class="form-control" name="company" required>
+            </div>
+            
+            <div class="form-group">
+                <label class="form-label required-field">Designation/Role</label>
+                <input type="text" class="form-control" name="designation" required>
+            </div>
+            
+            <div class="form-group">
+                <label class="form-label">Address</label>
+                <textarea class="form-control" name="address" rows="3"></textarea>
+            </div>
+            
+            <button type="submit" class="submit-button">Complete Profile & Go to Dashboard</button>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        // Animation
+        anime({
+            targets: '.profile-completion-card',
+            translateY: [50, 0],
+            opacity: [0, 1],
+            duration: 800,
+            easing: 'easeOutExpo'
+        });
+        
+        anime({
+            targets: '.form-group',
+            translateY: [20, 0],
+            opacity: [0, 1],
+            delay: anime.stagger(100, {start: 300}),
+            duration: 800,
+            easing: 'easeOutQuad'
+        });
+    });
+</script>
+{% endblock %}

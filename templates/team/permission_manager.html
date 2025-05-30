@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container mt-4">
+    <h2>{{ workspace.name }} - Permission Manager</h2>
+    
+    <div class="card mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0">Role Permissions</h5>
+        </div>
+        <div class="card-body">
+            <p class="text-muted mb-4">Manage permissions for each role in your workspace. Changes will affect all current and future members with the selected role.</p>
+            
+            <ul class="nav nav-tabs" id="permissionTabs" role="tablist">
+                {% for role in roles %}
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link {% if loop.first %}active{% endif %}" 
+                            id="{{ role.name }}-tab" 
+                            data-bs-toggle="tab" 
+                            data-bs-target="#{{ role.name }}" 
+                            type="button" 
+                            role="tab" 
+                            aria-controls="{{ role.name }}" 
+                            aria-selected="{% if loop.first %}true{% else %}false{% endif %}">
+                        {{ role.name|title }}
+                    </button>
+                </li>
+                {% endfor %}
+            </ul>
+            
+            <div class="tab-content mt-3" id="permissionTabsContent">
+                {% for role in roles %}
+                <div class="tab-pane fade {% if loop.first %}show active{% endif %}" 
+                     id="{{ role.name }}" 
+                     role="tabpanel" 
+                     aria-labelledby="{{ role.name }}-tab">
+                    
+                    <form action="{{ url_for('team.update_role_permissions', workspace_id=workspace.id, role_id=role.id) }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        
+                        <div class="table-responsive">
+                            <table class="table table-hover">
+                                <thead>
+                                    <tr>
+                                        <th>Permission</th>
+                                        <th>Description</th>
+                                        <th class="text-center">Enabled</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for permission in permissions_by_role[role.id] %}
+                                    <tr>
+                                        <td>{{ permission.name }}</td>
+                                        <td>{{ permission.description }}</td>
+                                        <td class="text-center">
+                                            <div class="form-check form-switch d-flex justify-content-center">
+                                                <input class="form-check-input" 
+                                                       type="checkbox" 
+                                                       id="perm_{{ permission.id }}" 
+                                                       name="perm_{{ permission.id }}" 
+                                                       {% if permission.is_enabled %}checked{% endif %}>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        
+                        <div class="d-flex justify-content-end mt-3">
+                            <button type="submit" class="btn btn-primary">Save Changes</button>
+                        </div>
+                    </form>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+    
+    <div class="card mb-4">
+        <div class="card-header">
+            <h5 class="mb-0">Member Permissions</h5>
+        </div>
+        <div class="card-body">
+            <p class="text-muted mb-4">View and manage individual member permissions. You can override role-based permissions for specific members.</p>
+            
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th>Username</th>
+                            <th>Email</th>
+                            <th>Role</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for member, user, role in members %}
+                        <tr>
+                            <td>{{ user.username }}</td>
+                            <td>{{ user.email }}</td>
+                            <td>{{ role.name|title }}</td>
+                            <td>
+                                <a href="{{ url_for('team.manage_user_permissions', workspace_id=workspace.id, user_id=user.id) }}" class="btn btn-sm btn-outline-primary">
+                                    <i class="fas fa-user-cog"></i> Manage Permissions
+                                </a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    
+    <div class="d-flex justify-content-end">
+        <a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}" class="btn btn-secondary">Back to Workspace</a>
+    </div>
+</div>
+{% endblock %}

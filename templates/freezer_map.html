@@ -1,0 +1,321 @@
+{% extends "base.html" %}
+
+{% block title %}Freezer Map{% endblock %}
+
+{% block content %}
+<div class="container">
+    <h1 class="mb-4"><i class="fas fa-map-marked-alt me-2"></i> Freezer Map</h1>
+    <p class="mb-4">Visual representation of your cell line storage locations</p>
+    
+    <!-- Filter Controls -->
+    <div class="card mb-4">
+        <div class="card-header">
+            <h5><i class="fas fa-filter me-2"></i> Filter Storage Locations</h5>
+            {% if current_species or current_cell_type or current_contamination or current_room or current_freezer or current_rack or current_box %}
+            <div class="mt-2 filter-summary">
+                <span class="badge bg-primary me-1">Filters:</span>
+                {% if current_species %}<span class="badge bg-info me-1">Species: {{ current_species|title }}</span>{% endif %}
+                {% if current_cell_type %}<span class="badge bg-info me-1">Cell Type: {{ current_cell_type }}</span>{% endif %}
+                {% if current_contamination %}<span class="badge bg-info me-1">Status: {{ current_contamination|replace('_', ' ')|title }}</span>{% endif %}
+                {% if current_room %}<span class="badge bg-info me-1">Room: {{ current_room }}</span>{% endif %}
+                {% if current_freezer %}<span class="badge bg-info me-1">Freezer: {{ current_freezer }}</span>{% endif %}
+                {% if current_rack %}<span class="badge bg-info me-1">Rack: {{ current_rack }}</span>{% endif %}
+                {% if current_box %}<span class="badge bg-info me-1">Box: {{ current_box }}</span>{% endif %}
+            </div>
+            {% endif %}
+        </div>
+        <div class="card-body">
+            <form method="get" action="{{ url_for('freezer_map') }}" class="row g-3">
+                <div class="col-md-4">
+                    <label for="species" class="form-label">Species</label>
+                    <select class="form-select" id="species" name="species">
+                        <option value="">All Species</option>
+                        {% for species in species_options %}
+                        <option value="{{ species }}" {% if current_species == species %}selected{% endif %}>{{ species|title }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label for="cell_type" class="form-label">Cell Type</label>
+                    <select class="form-select" id="cell_type" name="cell_type">
+                        <option value="">All Cell Types</option>
+                        {% for cell_type in cell_type_options %}
+                        <option value="{{ cell_type }}" {% if current_cell_type == cell_type %}selected{% endif %}>{{ cell_type }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <label for="contamination" class="form-label">Contamination Status</label>
+                    <select class="form-select" id="contamination" name="contamination">
+                        <option value="">All Statuses</option>
+                        {% for status in contamination_options %}
+                        <option value="{{ status }}" {% if current_contamination == status %}selected{% endif %}>{{ status|replace('_', ' ')|title }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label for="room" class="form-label">Room</label>
+                    <select class="form-select" id="room" name="room">
+                        <option value="">All Rooms</option>
+                        {% for room in room_options %}
+                        <option value="{{ room }}" {% if current_room == room %}selected{% endif %}>{{ room }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label for="freezer" class="form-label">Freezer</label>
+                    <select class="form-select" id="freezer" name="freezer">
+                        <option value="">All Freezers</option>
+                        {% for freezer in freezer_options %}
+                        <option value="{{ freezer }}" {% if current_freezer == freezer %}selected{% endif %}>{{ freezer }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label for="rack" class="form-label">Rack</label>
+                    <select class="form-select" id="rack" name="rack">
+                        <option value="">All Racks</option>
+                        {% for rack in rack_options %}
+                        <option value="{{ rack }}" {% if current_rack == rack %}selected{% endif %}>{{ rack }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label for="box" class="form-label">Box</label>
+                    <select class="form-select" id="box" name="box">
+                        <option value="">All Boxes</option>
+                        {% for box in box_options %}
+                        <option value="{{ box }}" {% if current_box == box %}selected{% endif %}>{{ box }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-12 text-end">
+                    <button type="submit" class="btn btn-primary"><i class="fas fa-filter me-2"></i> Apply Filters</button>
+                    <a href="{{ url_for('freezer_map') }}" class="btn btn-outline-secondary"><i class="fas fa-undo me-2"></i> Reset</a>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    {% if freezers %}
+        <!-- Filter results counter -->
+        {% set total_locations = namespace(count=0) %}
+        {% for room, freezer_data in freezers.items() %}
+            {% for freezer, locations in freezer_data.items() %}
+                {% set total_locations.count = total_locations.count + locations|length %}
+            {% endfor %}
+        {% endfor %}
+        
+        <div class="alert alert-info mb-4">
+            <i class="fas fa-info-circle me-2"></i> Showing <strong>{{ total_locations.count }}</strong> storage location(s) matching your filters
+        </div>
+        
+        {% for room_number, room_freezers in freezers.items() %}
+        <div class="card mb-4">
+            <div class="card-header">
+                <h3><i class="fas fa-door-open me-2"></i> Room: {{ room_number }}</h3>
+            </div>
+            <div class="card-body">
+                <div class="freezer-container">
+                    {% for freezer_name, locations in room_freezers.items() %}
+                    <div class="freezer">
+                        <div class="freezer-header">
+                            <i class="fas fa-temperature-low me-2"></i> {{ freezer_name }}
+                        </div>
+                        <div class="freezer-body">
+                            <p><strong>{{ locations|length }}</strong> storage locations</p>
+                            
+                            <div class="rack-info mb-3">
+                                <h5>Rack/Shelf/Box Details</h5>
+                                <p class="mb-2"><strong>Location:</strong> {{ locations[0].rack_shelf_box_details }}</p>
+                            </div>
+                            
+                            <h5 class="mt-3 mb-2">Box Layout</h5>
+                            <div class="freezer-grid">
+                                {% set positions = {} %}
+                                {% set expanded_positions = {} %}
+                                
+                                {% for location in locations %}
+                                    {% set vial_pos = location.vial_position.strip() %}
+                                    {% set _ = positions.update({vial_pos: location}) %}
+                                    
+                                    {% if '-' in vial_pos %}
+                                        {# Handle range format like A1-A4 #}
+                                        {% set range_parts = vial_pos.split('-') %}
+                                        {% set start_pos = range_parts[0].strip() %}
+                                        {% set end_pos = range_parts[1].strip() %}
+                                        
+                                        {% set start_row = start_pos[0] %}
+                                        {% set start_col = start_pos[1:]|int %}
+                                        {% set end_row = end_pos[0] %}
+                                        {% set end_col = end_pos[1:]|int %}
+                                        
+                                        {% if start_row == end_row %}
+                                            {# Handle horizontal range (same row) #}
+                                            {% for col_num in range(start_col, end_col + 1) %}
+                                                {% set pos = start_row ~ col_num %}
+                                                {% set _ = expanded_positions.update({pos: location}) %}
+                                            {% endfor %}
+                                        {% endif %}
+                                    {% elif ',' in vial_pos %}
+                                        {# Handle comma-separated positions like A1, B2 #}
+                                        {% for pos in vial_pos.split(',') %}
+                                            {% set clean_pos = pos.strip() %}
+                                            {% if clean_pos %}
+                                                {% set _ = expanded_positions.update({clean_pos: location}) %}
+                                            {% endif %}
+                                        {% endfor %}
+                                    {% else %}
+                                        {# Handle single position #}
+                                        {% set _ = expanded_positions.update({vial_pos: location}) %}
+                                    {% endif %}
+                                {% endfor %}
+                                
+                                {% for row in 'ABCDEFGH' %}
+                                    {% for col in range(1, 13) %}
+                                        {% set position = row + col|string %}
+                                        {% if position in expanded_positions %}
+                                            {% set location = expanded_positions[position] %}
+                                            <div class="freezer-cell occupied" 
+                                                 data-bs-toggle="tooltip" 
+                                                 data-bs-html="true"
+                                                 title="<strong>{{ location.cell_line_name }}</strong><br>Species: {{ location.species|title }}<br>Type: {{ location.cell_type }}<br>Status: {{ location.contamination_status|replace('_', ' ')|title }}" 
+                                                 data-cell-line-id="{{ location.cell_line_id }}"
+                                                 data-species="{{ location.species }}"
+                                                 data-cell-type="{{ location.cell_type }}"
+                                                 data-contamination="{{ location.contamination_status }}">
+                                                {{ position }}
+                                            </div>
+                                        {% else %}
+                                            <div class="freezer-cell">
+                                                {{ position }}
+                                            </div>
+                                        {% endif %}
+                                    {% endfor %}
+                                {% endfor %}
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    {% else %}
+    <div class="card">
+        <div class="card-body text-center py-5">
+            <div class="mb-3">
+                <i class="fas fa-map-marked-alt fa-4x text-muted"></i>
+            </div>
+            <h3>No Storage Locations Yet</h3>
+            <p class="text-muted">Add storage locations to your cell lines to see them on the freezer map.</p>
+            <a href="{{ url_for('dashboard') }}" class="btn btn-primary mt-3">
+                <i class="fas fa-flask me-2"></i> Go to Cell Lines
+            </a>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block styles %}
+<style>
+    /* Filter styles */
+    .filter-summary {
+        font-size: 0.9rem;
+    }
+    
+    .freezer-cell.occupied {
+        cursor: pointer;
+        background-color: #4e73df;
+        color: white;
+        font-weight: bold;
+        transition: all 0.3s ease;
+    }
+    
+    .freezer-cell.occupied:hover {
+        transform: scale(1.1);
+        box-shadow: 0 0 10px rgba(0,0,0,0.2);
+        z-index: 10;
+    }
+    
+    /* Add a subtle pulsing animation to filtered cells */
+    @keyframes pulse {
+        0% { box-shadow: 0 0 0 0 rgba(78, 115, 223, 0.7); }
+        70% { box-shadow: 0 0 0 5px rgba(78, 115, 223, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(78, 115, 223, 0); }
+    }
+    
+    /* Apply animation when filters are active */
+    {% if current_species or current_cell_type or current_contamination %}
+    .freezer-cell.occupied {
+        animation: pulse 2s infinite;
+        background-color: #1cc88a; /* Change color for filtered cells */
+    }
+    {% endif %}
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        // Initialize tooltips with HTML content
+        const tooltips = document.querySelectorAll('[data-bs-toggle="tooltip"]');
+        tooltips.forEach(tooltip => {
+            new bootstrap.Tooltip(tooltip, {
+                html: true
+            });
+        });
+        
+        // Animate freezer cards
+        anime({
+            targets: '.card',
+            translateY: [20, 0],
+            opacity: [0, 1],
+            delay: anime.stagger(200),
+            duration: 800,
+            easing: 'easeOutExpo'
+        });
+        
+        // Animate freezer cells
+        anime({
+            targets: '.freezer-cell',
+            scale: [0, 1],
+            opacity: [0, 1],
+            delay: anime.stagger(10, {grid: [12, 8], from: 'center'}),
+            duration: 500,
+            easing: 'easeOutQuad'
+        });
+        
+        // Add click event to occupied cells
+        const occupiedCells = document.querySelectorAll('.freezer-cell.occupied');
+        occupiedCells.forEach(cell => {
+            cell.addEventListener('click', function() {
+                const cellLineId = this.getAttribute('data-cell-line-id');
+                if (cellLineId) {
+                    window.location.href = `/cell_line/${cellLineId}`;
+                }
+            });
+            
+            // Add hover animation
+            cell.addEventListener('mouseenter', function() {
+                anime({
+                    targets: this,
+                    scale: 1.1,
+                    duration: 300,
+                    easing: 'easeOutQuad'
+                });
+            });
+            
+            cell.addEventListener('mouseleave', function() {
+                anime({
+                    targets: this,
+                    scale: 1,
+                    duration: 300,
+                    easing: 'easeOutQuad'
+                });
+            });
+        });
+    });
+</script>
+{% endblock %}

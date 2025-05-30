@@ -1,0 +1,293 @@
+{% extends "base.html" %}
+
+{% block title %}Culture Details{% endblock %}
+
+{% block content %}
+<div class="container">
+    <nav aria-label="breadcrumb" class="mb-4">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{{ url_for('culture.cultures') }}">Cultures</a></li>
+            <li class="breadcrumb-item active">{{ culture.cell_line.name }} Culture</li>
+        </ol>
+    </nav>
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1>
+            <i class="fas fa-flask-vial"></i> 
+            {{ culture.cell_line.name }} Culture
+            {% if culture.is_active %}
+                <span class="badge bg-success">Active</span>
+            {% else %}
+                <span class="badge bg-secondary">Completed</span>
+            {% endif %}
+        </h1>
+        <div class="btn-group">
+            {% if culture.user_id == current_user.id %}
+                <a href="{{ url_for('culture.edit_culture', culture_id=culture.id) }}" class="btn btn-outline-primary">
+                    <i class="fas fa-edit"></i> Edit
+                </a>
+                <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteCultureModal">
+                    <i class="fas fa-trash"></i> Delete
+                </button>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Culture Information Card -->
+    <div class="card mb-4">
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0"><i class="fas fa-info-circle"></i> Culture Information</h5>
+        </div>
+        <div class="card-body">
+            <div class="row">
+                <div class="col-md-6">
+                    <table class="table table-bordered">
+                        <tr>
+                            <th>Cell Line:</th>
+                            <td>{{ culture.cell_line.name }}</td>
+                        </tr>
+                        <tr>
+                            <th>Started:</th>
+                            <td>{{ culture.start_date.strftime('%Y-%m-%d %H:%M') }}</td>
+                        </tr>
+                        <tr>
+                            <th>Seeding Density:</th>
+                            <td>{{ culture.seeding_density }}</td>
+                        </tr>
+                        <tr>
+                            <th>Flask Type/Size:</th>
+                            <td>{{ culture.flask_type }} / {{ culture.flask_size }}</td>
+                        </tr>
+                        <tr>
+                            <th>Initial Confluency:</th>
+                            <td>{{ culture.initial_confluency or 'Not specified' }}</td>
+                        </tr>
+                    </table>
+                </div>
+                <div class="col-md-6">
+                    <table class="table table-bordered">
+                        <tr>
+                            <th>Media Composition:</th>
+                            <td>{{ culture.media_composition }}</td>
+                        </tr>
+                        <tr>
+                            <th>CO₂ Conditions:</th>
+                            <td>{{ culture.co2_conditions }}</td>
+                        </tr>
+                        <tr>
+                            <th>Temperature:</th>
+                            <td>{{ culture.temperature }}</td>
+                        </tr>
+                        <tr>
+                            <th>Notes:</th>
+                            <td>{{ culture.notes or 'No notes' }}</td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Action Buttons -->
+    <div class="row mb-4">
+        <div class="col-md-4">
+            <a href="{{ url_for('culture.new_observation', culture_id=culture.id) }}" class="btn btn-success w-100">
+                <i class="fas fa-clipboard-check"></i> Add Observation
+            </a>
+        </div>
+        <div class="col-md-4">
+            <a href="{{ url_for('culture.new_passaging', culture_id=culture.id) }}" class="btn btn-info w-100">
+                <i class="fas fa-code-branch"></i> Log Passaging
+            </a>
+        </div>
+        <div class="col-md-4">
+            <a href="{{ url_for('culture.new_cryothaw', culture_id=culture.id) }}" class="btn btn-warning w-100">
+                <i class="fas fa-snowflake"></i> Log Cryo/Thaw
+            </a>
+        </div>
+    </div>
+
+    <!-- Tabs for different logs -->
+    <ul class="nav nav-tabs mb-3" id="cultureTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="observations-tab" data-bs-toggle="tab" data-bs-target="#observations" type="button" role="tab" aria-controls="observations" aria-selected="true">
+                <i class="fas fa-eye"></i> Observations ({{ observations|length }})
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="passaging-tab" data-bs-toggle="tab" data-bs-target="#passaging" type="button" role="tab" aria-controls="passaging" aria-selected="false">
+                <i class="fas fa-code-branch"></i> Passaging Logs ({{ passaging_logs|length }})
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="cryothaw-tab" data-bs-toggle="tab" data-bs-target="#cryothaw" type="button" role="tab" aria-controls="cryothaw" aria-selected="false">
+                <i class="fas fa-snowflake"></i> Cryo/Thaw Logs ({{ cryo_thaw_logs|length }})
+            </button>
+        </li>
+    </ul>
+
+    <div class="tab-content" id="cultureTabsContent">
+        <!-- Observations Tab -->
+        <div class="tab-pane fade show active" id="observations" role="tabpanel" aria-labelledby="observations-tab">
+            {% if observations|length > 0 %}
+                <div class="table-responsive">
+                    <table class="table table-striped">
+                        <thead>
+                            <tr>
+                                <th>Date/Time</th>
+                                <th>Confluency</th>
+                                <th>Cell Count/Viability</th>
+                                <th>Media Change</th>
+                                <th>Morphology</th>
+                                <th>Next Observation</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for obs in observations %}
+                                <tr>
+                                    <td>{{ obs.observation_date.strftime('%Y-%m-%d %H:%M') }}</td>
+                                    <td>{{ obs.confluency or 'Not recorded' }}</td>
+                                    <td>
+                                        {% if obs.cell_count or obs.viability %}
+                                            {{ obs.cell_count or 'Not counted' }}
+                                            {% if obs.viability %} / {{ obs.viability }} viability{% endif %}
+                                        {% else %}
+                                            Not recorded
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if obs.media_change %}
+                                            <span class="badge bg-success">Changed</span>
+                                            <small>{{ obs.media_composition }}</small>
+                                        {% else %}
+                                            <span class="badge bg-secondary">No change</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ obs.morphology or 'Not recorded' }}</td>
+                                    <td>
+                                        {% if obs.next_observation %}
+                                            {{ obs.next_observation.strftime('%Y-%m-%d') }}
+                                        {% else %}
+                                            Not scheduled
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle"></i> No observations recorded yet.
+                </div>
+            {% endif %}
+        </div>
+
+        <!-- Passaging Tab -->
+        <div class="tab-pane fade" id="passaging" role="tabpanel" aria-labelledby="passaging-tab">
+            {% if passaging_logs|length > 0 %}
+                <div class="table-responsive">
+                    <table class="table table-striped">
+                        <thead>
+                            <tr>
+                                <th>Date/Time</th>
+                                <th>New Passage #</th>
+                                <th>Split Ratio</th>
+                                <th>Trypsinization</th>
+                                <th>Notes</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for log in passaging_logs %}
+                                <tr>
+                                    <td>{{ log.passage_date.strftime('%Y-%m-%d %H:%M') }}</td>
+                                    <td>P{{ log.new_passage_number }}</td>
+                                    <td>{{ log.split_ratio }}</td>
+                                    <td>{{ log.trypsinization_volume or 'Not recorded' }}</td>
+                                    <td>{{ log.notes or 'No notes' }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle"></i> No passaging logs recorded yet.
+                </div>
+            {% endif %}
+        </div>
+
+        <!-- Cryo/Thaw Tab -->
+        <div class="tab-pane fade" id="cryothaw" role="tabpanel" aria-labelledby="cryothaw-tab">
+            {% if cryo_thaw_logs|length > 0 %}
+                <div class="table-responsive">
+                    <table class="table table-striped">
+                        <thead>
+                            <tr>
+                                <th>Date/Time</th>
+                                <th>Type</th>
+                                <th>Vial ID</th>
+                                <th>Cell Density</th>
+                                <th>Media/Location</th>
+                                <th>Notes</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for log in cryo_thaw_logs %}
+                                <tr>
+                                    <td>{{ log.log_date.strftime('%Y-%m-%d %H:%M') }}</td>
+                                    <td>
+                                        {% if log.log_type == 'freezing' %}
+                                            <span class="badge bg-info">Freezing</span>
+                                        {% else %}
+                                            <span class="badge bg-warning">Thawing</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ log.vial_id }}</td>
+                                    <td>{{ log.cell_density or 'Not recorded' }}</td>
+                                    <td>
+                                        {% if log.log_type == 'freezing' %}
+                                            {{ log.freezing_media or 'Not recorded' }}
+                                            <br>
+                                            <small>{{ log.storage_location or 'Location not specified' }}</small>
+                                        {% else %}
+                                            N/A
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ log.notes or 'No notes' }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="alert alert-info">
+                    <i class="fas fa-info-circle"></i> No cryo/thaw logs recorded yet.
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Delete Culture Modal -->
+    <div class="modal fade" id="deleteCultureModal" tabindex="-1" aria-labelledby="deleteCultureModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title" id="deleteCultureModalLabel">Confirm Deletion</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete this culture? This action cannot be undone and will remove all associated observations, passaging logs, and cryo/thaw logs.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <form action="{{ url_for('culture.delete_culture', culture_id=culture.id) }}" method="post">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-danger">Delete Culture</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

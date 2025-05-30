@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+
+{% block title %}Add Storage Location{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="form-container">
+        <h2 class="mb-4"><i class="fas fa-map-marker-alt me-2"></i> Add Storage Location</h2>
+        <p class="mb-4">Adding storage location for: <strong>{{ cell_line.name }}</strong></p>
+        
+        <form method="POST" action="">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {{ form.hidden_tag() }}
+
+            <!-- Room Number -->
+            <div class="form-group mb-3">
+                <label class="form-label"><strong>Room Name / Number</strong></label>
+                {{ form.room_number.label(class="form-label d-none") }}
+                {% if form.room_number.errors %}
+                    {{ form.room_number(class="form-control is-invalid") }}
+                    <div class="invalid-feedback">
+                        {% for error in form.room_number.errors %}
+                            <span>{{ error }}</span>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    {{ form.room_number(class="form-control") }}
+                {% endif %}
+            </div>
+
+            <!-- Freezer Name / Type / Number -->
+            <div class="form-group mb-3">
+                <label class="form-label"><strong>Freezer Name / Type / Number</strong></label>
+                {{ form.freezer_name.label(class="form-label d-none") }}
+                {% if form.freezer_name.errors %}
+                    {{ form.freezer_name(class="form-control is-invalid") }}
+                    <div class="invalid-feedback">
+                        {% for error in form.freezer_name.errors %}
+                            <span>{{ error }}</span>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    {{ form.freezer_name(class="form-control") }}
+                {% endif %}
+            </div>
+
+            <!-- Rack / Shelf / Hanger Number -->
+            <div class="form-group mb-3">
+                <label class="form-label"><strong>Rack / Shelf / Hanger Number</strong></label>
+                {{ form.rack_number.label(class="form-label d-none") }}
+                {% if form.rack_number.errors %}
+                    {{ form.rack_number(class="form-control is-invalid") }}
+                    <div class="invalid-feedback">
+                        {% for error in form.rack_number.errors %}
+                            <span>{{ error }}</span>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    {{ form.rack_number(class="form-control") }}
+                {% endif %}
+            </div>
+
+            <!-- Box Number -->
+            <div class="form-group mb-3">
+                <label class="form-label"><strong>Box Number</strong></label>
+                {{ form.box_number.label(class="form-label d-none") }}
+                {% if form.box_number.errors %}
+                    {{ form.box_number(class="form-control is-invalid") }}
+                    <div class="invalid-feedback">
+                        {% for error in form.box_number.errors %}
+                            <span>{{ error }}</span>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    {{ form.box_number(class="form-control") }}
+                {% endif %}
+            </div>
+
+            <!-- Vial / Slot Position -->
+            <div class="form-group mb-3">
+                <label class="form-label"><strong>Vial / Slot Position</strong></label>
+                {{ form.vial_position.label(class="form-label d-none") }}
+                {% if form.vial_position.errors %}
+                    {{ form.vial_position(class="form-control is-invalid") }}
+                    <div class="invalid-feedback">
+                        {% for error in form.vial_position.errors %}
+                            <span>{{ error }}</span>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    {{ form.vial_position(class="form-control") }}
+                {% endif %}
+            </div>
+
+            <!-- Submit -->
+            <div class="form-group mt-4">
+                {{ form.submit(class="btn btn-primary") }}
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

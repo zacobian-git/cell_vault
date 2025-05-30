@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container mt-5">
+    <div class="row">
+        <div class="col-lg-4">
+            <div class="card shadow-sm">
+                <div class="card-body text-center">
+                    <div class="position-relative d-inline-block mb-3">
+                        <img src="{{ url_for('static', filename='uploads/' + current_user.profile_picture) if current_user.profile_picture else url_for('static', filename='images/default-profile.png') }}" 
+                             class="rounded-circle img-fluid" style="width: 180px; height: 180px; object-fit: cover; border: 5px solid #f8f9fa;">
+                    </div>
+                    <h4 class="mb-2">{{ current_user.full_name or current_user.username }}</h4>
+                    <p class="text-muted mb-1"><i class="fas fa-briefcase me-2"></i>{{ current_user.designation or 'No designation' }}</p>
+                    <p class="text-muted mb-4"><i class="fas fa-building me-2"></i>{{ current_user.company or 'No company' }}</p>
+                    
+                    <form method="POST" action="{{ url_for('upload_profile_picture') }}" enctype="multipart/form-data" class="mb-4">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="d-flex flex-column align-items-center">
+                            <label class="btn btn-outline-primary btn-sm mb-2" style="cursor: pointer;">
+                                <i class="fas fa-camera me-2"></i>Choose Photo
+                                <input type="file" class="d-none" name="profile_picture" accept="image/*">
+                            </label>
+                            <button type="submit" class="btn btn-primary btn-sm w-100">Update Profile Picture</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        
+        <div class="col-lg-8">
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-white border-bottom-0">
+                    <h5 class="mb-0"><i class="fas fa-user-edit me-2"></i>Profile Information</h5>
+                </div>
+                <div class="card-body">
+                    <form method="POST" action="{{ url_for('update_profile') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        
+                        <div class="mb-3 row">
+                            <label class="col-sm-3 col-form-label"><i class="fas fa-user me-2"></i>Username</label>
+                            <div class="col-sm-9">
+                                <input type="text" class="form-control" value="{{ current_user.username }}" readonly>
+                            </div>
+                        </div>
+                        
+                        <div class="form-group row">
+                            <label class="col-sm-3 col-form-label">Email</label>
+                            <div class="col-sm-9">
+                                <input type="email" class="form-control" value="{{ current_user.email }}" readonly>
+                            </div>
+                        </div>
+                        
+                        <div class="form-group row">
+                            <label class="col-sm-3 col-form-label">Full Name</label>
+                            <div class="col-sm-9">
+                                <input type="text" class="form-control" name="full_name" value="{{ current_user.full_name or '' }}">
+                            </div>
+                        </div>
+                        
+                        <div class="form-group row">
+                            <label class="col-sm-3 col-form-label">Company</label>
+                            <div class="col-sm-9">
+                                <input type="text" class="form-control" name="company" value="{{ current_user.company or '' }}">
+                            </div>
+                        </div>
+                        
+                        <div class="form-group row">
+                            <label class="col-sm-3 col-form-label">Designation</label>
+                            <div class="col-sm-9">
+                                <input type="text" class="form-control" name="designation" value="{{ current_user.designation or '' }}">
+                            </div>
+                        </div>
+                        
+                        <div class="form-group row">
+                            <label class="col-sm-3 col-form-label">Address</label>
+                            <div class="col-sm-9">
+                                <textarea class="form-control" name="address" rows="3">{{ current_user.address or '' }}</textarea>
+                            </div>
+                        </div>
+                        
+                        <div class="mb-3 row">
+                            <div class="col-sm-9 offset-sm-3">
+                                <button type="submit" class="btn btn-primary px-4"><i class="fas fa-save me-2"></i>Update Profile</button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+            
+            <div class="card shadow-sm">
+                <div class="card-header bg-white border-bottom-0">
+                    <h5 class="mb-0"><i class="fas fa-key me-2"></i>Change Password</h5>
+                </div>
+                <div class="card-body">
+                    <form method="POST" action="{{ url_for('change_password') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="form-group row">
+                            <label class="col-sm-3 col-form-label">Current Password</label>
+                            <div class="col-sm-9">
+                                <input type="password" class="form-control" name="current_password" required>
+                            </div>
+                        </div>
+                        
+                        <div class="form-group row">
+                            <label class="col-sm-3 col-form-label">New Password</label>
+                            <div class="col-sm-9">
+                                <input type="password" class="form-control" name="new_password" required>
+                            </div>
+                        </div>
+                        
+                        <div class="form-group row">
+                            <label class="col-sm-3 col-form-label">Confirm Password</label>
+                            <div class="col-sm-9">
+                                <input type="password" class="form-control" name="confirm_password" required>
+                            </div>
+                        </div>
+                        
+                        <div class="form-group row">
+                            <div class="col-sm-9 offset-sm-3">
+                                <button type="submit" class="btn btn-primary">Change Password</button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

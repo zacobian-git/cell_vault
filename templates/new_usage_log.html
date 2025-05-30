@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+
+{% block title %}Log Usage{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="form-container">
+        <h2 class="mb-4"><i class="fas fa-clipboard-list me-2"></i> Log Cell Line Usage</h2>
+        <p class="mb-4">Logging usage for: <strong>{{ cell_line.name }}</strong></p>
+        
+        <form method="POST" action="">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {{ form.hidden_tag() }}
+            
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="form-group mb-3">
+                        {{ form.vials_used.label(class="form-label") }}
+                        {% if form.vials_used.errors %}
+                            {{ form.vials_used(class="form-control is-invalid", type="number", min="1") }}
+                            <div class="invalid-feedback">
+                                {% for error in form.vials_used.errors %}
+                                    <span>{{ error }}</span>
+                                {% endfor %}
+                            </div>
+                        {% else %}
+                            {{ form.vials_used(class="form-control", type="number", min="1") }}
+                        {% endif %}
+                    </div>
+                </div>
+                
+                <div class="col-md-6">
+                    <div class="form-group mb-3">
+                        <label class="form-label">Date</label>
+                        <input type="text" class="form-control" value="{{ form.date.data.strftime('%Y-%m-%d') }}" disabled>
+                        <small class="text-muted">Current date will be automatically recorded</small>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="form-group mb-3">
+                {{ form.purpose.label(class="form-label") }}
+                {% if form.purpose.errors %}
+                    {{ form.purpose(class="form-control is-invalid") }}
+                    <div class="invalid-feedback">
+                        {% for error in form.purpose.errors %}
+                            <span>{{ error }}</span>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    {{ form.purpose(class="form-control", rows=3, placeholder="Describe the purpose of using these vials") }}
+                {% endif %}
+            </div>
+            
+            <div class="form-group mb-3">
+                {{ form.notes.label(class="form-label") }}
+                {% if form.notes.errors %}
+                    {{ form.notes(class="form-control is-invalid") }}
+                    <div class="invalid-feedback">
+                        {% for error in form.notes.errors %}
+                            <span>{{ error }}</span>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    {{ form.notes(class="form-control", rows=2, placeholder="Any additional notes (optional)") }}
+                {% endif %}
+            </div>
+            
+            <div class="alert alert-info" role="alert">
+                <i class="fas fa-info-circle me-2"></i> Logging usage will automatically update the vial count in your inventory.
+            </div>
+            
+            <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                <a href="{{ url_for('cell_line_detail', cell_line_id=cell_line.id) }}" class="btn btn-secondary me-md-2">
+                    <i class="fas fa-times me-2"></i> Cancel
+                </a>
+                {{ form.submit(class="btn btn-primary") }}
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        // Animate form entrance
+        anime({
+            targets: '.form-container',
+            translateY: [20, 0],
+            opacity: [0, 1],
+            duration: 800,
+            easing: 'easeOutExpo'
+        });
+        
+        // Animate form fields
+        anime({
+            targets: '.form-group, .alert',
+            translateX: [-20, 0],
+            opacity: [0, 1],
+            delay: anime.stagger(50, {start: 300}),
+            duration: 800,
+            easing: 'easeOutQuad'
+        });
+    });
+</script>
+{% endblock %}

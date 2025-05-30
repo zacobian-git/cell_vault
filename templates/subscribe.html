@@ -1,0 +1,464 @@
+as{% extends "base.html" %}
+
+{% block title %}Subscribe{% endblock %}
+
+{% block styles %}
+<style>
+    .subscription-container {
+        max-width: 800px;
+        margin: 2rem auto;
+        padding: 2rem;
+        background: white;
+        border-radius: 10px;
+        box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+    }
+    
+    .subscription-header {
+        text-align: center;
+        margin-bottom: 2rem;
+    }
+    
+    .subscription-title {
+        font-size: 2rem;
+        color: var(--dark);
+        margin-bottom: 0.5rem;
+    }
+    
+    .plan-details {
+        background: #f8f9fa;
+        border-radius: 8px;
+        padding: 1.5rem;
+        margin-bottom: 2rem;
+    }
+    
+    .plan-name {
+        font-size: 1.5rem;
+        color: var(--primary);
+        margin-bottom: 0.5rem;
+    }
+    
+    .plan-price {
+        font-size: 2rem;
+        font-weight: bold;
+        color: var(--dark);
+        margin-bottom: 1rem;
+    }
+    
+    .plan-price span {
+        font-size: 1rem;
+        color: var(--gray);
+    }
+    
+    .plan-features {
+        list-style: none;
+        padding: 0;
+        margin: 1rem 0;
+    }
+    
+    .plan-features li {
+        padding: 0.3rem 0;
+        display: flex;
+        align-items: center;
+    }
+    
+    .plan-features li i {
+        color: var(--secondary);
+        margin-right: 0.5rem;
+    }
+    
+    .payment-form {
+        margin-top: 2rem;
+    }
+    
+    .form-section {
+        margin-bottom: 2rem;
+    }
+    
+    .section-title {
+        font-size: 1.2rem;
+        color: var(--dark);
+        margin-bottom: 1rem;
+        padding-bottom: 0.5rem;
+        border-bottom: 1px solid #eee;
+    }
+    
+    .payment-methods {
+        display: flex;
+        gap: 1rem;
+        margin-bottom: 1.5rem;
+    }
+    
+    .payment-method {
+        flex: 1;
+        border: 1px solid #ddd;
+        border-radius: 5px;
+        padding: 1rem;
+        text-align: center;
+        cursor: pointer;
+        transition: all 0.3s ease;
+    }
+    
+    .payment-method:hover {
+        border-color: var(--primary);
+    }
+    
+    .payment-method.active {
+        border-color: var(--primary);
+        background: rgba(52, 152, 219, 0.05);
+    }
+    
+    .payment-method i {
+        font-size: 2rem;
+        color: var(--gray);
+        margin-bottom: 0.5rem;
+    }
+    
+    .card-element {
+        padding: 1rem;
+        border: 1px solid #ddd;
+        border-radius: 5px;
+        background: #f8f9fa;
+        margin-bottom: 1.5rem;
+    }
+    
+    .submit-btn {
+        background: var(--primary);
+        color: white;
+        border: none;
+        padding: 0.8rem 2rem;
+        border-radius: 5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.3s ease;
+        width: 100%;
+    }
+    
+    .submit-btn:hover {
+        background: var(--primary-dark);
+    }
+    
+    .secure-badge {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-top: 1.5rem;
+        color: var(--gray);
+        font-size: 0.9rem;
+    }
+    
+    .secure-badge i {
+        margin-right: 0.5rem;
+        color: var(--secondary);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="subscription-container">
+    <div class="subscription-header">
+        <h1 class="subscription-title">Complete Your Subscription</h1>
+        <p>You're subscribing to our {{ plan_name }} plan</p>
+    </div>
+    
+    <div class="plan-details">
+        <h2 class="plan-name">{{ plan_name }} Plan</h2>
+        <div class="plan-price">${{ plan_price }} <span>/{{ billing_cycle }}</span></div>
+        <p>{{ plan_description }}</p>
+        <ul class="plan-features">
+            {% for feature in plan_features %}
+            <li><i class="fas fa-check"></i> {{ feature }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    
+    <form method="POST" id="payment-form" class="payment-form">
+        {{ form.hidden_tag() }}
+        
+        <div class="form-section">
+            <h3 class="section-title">Billing Information</h3>
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    {{ form.first_name.label(class="form-label") }}
+                    {{ form.first_name(class="form-control") }}
+                </div>
+                <div class="col-md-6 mb-3">
+                    {{ form.last_name.label(class="form-label") }}
+                    {{ form.last_name(class="form-control") }}
+                </div>
+            </div>
+            <div class="mb-3">
+                {{ form.email.label(class="form-label") }}
+                {{ form.email(class="form-control", value=current_user.email) }}
+            </div>
+            <div class="mb-3">
+                {{ form.address.label(class="form-label") }}
+                {{ form.address(class="form-control") }}
+            </div>
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    {{ form.city.label(class="form-label") }}
+                    {{ form.city(class="form-control") }}
+                </div>
+                <div class="col-md-3 mb-3">
+                    {{ form.state.label(class="form-label") }}
+                    {{ form.state(class="form-control") }}
+                </div>
+                <div class="col-md-3 mb-3">
+                    {{ form.zip_code.label(class="form-label") }}
+                    {{ form.zip_code(class="form-control") }}
+                </div>
+            </div>
+            <div class="mb-3">
+                {{ form.country.label(class="form-label") }}
+                {{ form.country(class="form-control") }}
+            </div>
+        </div>
+        
+        <div class="form-section">
+            <h3 class="section-title">Payment Method</h3>
+            <div class="payment-methods">
+                <div class="payment-method active" data-method="credit_card">
+                    <i class="fas fa-credit-card"></i>
+                    <div>Credit Card</div>
+                </div>
+                <div class="payment-method" data-method="paypal">
+                    <i class="fab fa-paypal"></i>
+                    <div>PayPal</div>
+                </div>
+                <div class="payment-method" data-method="upi">
+                    <i class="fas fa-mobile-alt"></i>
+                    <div>UPI</div>
+                </div>
+            </div>
+            
+            <div id="credit-card-form">
+                <!-- This is where the Stripe Elements will be inserted -->
+                <div class="card-element" id="card-element"></div>
+                <div id="card-errors" class="text-danger mb-3"></div>
+            </div>
+            
+            <div id="paypal-form" style="display: none;">
+                <div class="form-group">
+                    <label for="paypal_email">PayPal Email</label>
+                    <input type="email" id="paypal_email" name="paypal_email" class="form-control" placeholder="your@email.com">
+                </div>
+            </div>
+            
+            <div id="upi-form" style="display: none;">
+                <div class="form-group">
+                    <label for="upi_id">UPI ID</label>
+                    <input type="text" id="upi_id" name="upi_id" class="form-control" placeholder="yourname@upi">
+                </div>
+            </div>
+        </div>
+        
+        <div class="form-section">
+            <div class="form-check mb-3">
+                {{ form.auto_renew(class="form-check-input") }}
+                {{ form.auto_renew.label(class="form-check-label") }}
+            </div>
+            <div class="form-check mb-3">
+                {{ form.terms(class="form-check-input") }}
+                {{ form.terms.label(class="form-check-label") }}
+            </div>
+        </div>
+        
+        <button type="submit" class="submit-btn" id="submit-button">
+            Complete Subscription
+        </button>
+        
+        <div class="secure-badge">
+            <i class="fas fa-lock"></i> Your payment information is secure and encrypted
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://js.stripe.com/v3/"></script>
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+<script>
+    // UPI ID validation function
+function validateUPI(upiId) {
+    const upiRegex = /^[a-zA-Z0-9._-]+@(upi|okaxis|oksbi|okhdfcbank|okicici|axisbank|ybl|paytm)[a-zA-Z0-9]*$/;
+    if (!upiId) {
+        return false;
+    }
+    return upiRegex.test(upiId);
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+        // Initialize payment method selection
+        const paymentMethods = document.querySelectorAll('.payment-method');
+        const creditCardForm = document.getElementById('credit-card-form');
+        const paypalForm = document.getElementById('paypal-form');
+        const upiForm = document.getElementById('upi-form');
+        
+        paymentMethods.forEach(method => {
+            method.addEventListener('click', function() {
+                // Remove active class from all methods
+                paymentMethods.forEach(m => m.classList.remove('active'));
+                
+                // Add active class to clicked method
+                this.classList.add('active');
+                
+                // Show/hide appropriate form
+                const paymentType = this.getAttribute('data-method');
+                if (paymentType === 'credit_card') {
+                    creditCardForm.style.display = 'block';
+                    paypalForm.style.display = 'none';
+                    upiForm.style.display = 'none';
+                } else if (paymentType === 'paypal') {
+                    creditCardForm.style.display = 'none';
+                    paypalForm.style.display = 'block';
+                    upiForm.style.display = 'none';
+                } else if (paymentType === 'upi') {
+                    creditCardForm.style.display = 'none';
+                    paypalForm.style.display = 'none';
+                    upiForm.style.display = 'block';
+                }
+            });
+        });
+        
+        // Initialize Stripe Elements
+        // Note: In a real implementation, you would replace this with your actual Stripe publishable key
+        const stripe = Stripe('pk_test_your_publishable_key');
+        const elements = stripe.elements();
+        
+        // Create card Element and mount it
+        const cardElement = elements.create('card');
+        cardElement.mount('#card-element');
+        
+        // Handle form submission
+        const form = document.getElementById('payment-form');
+        const submitButton = document.getElementById('submit-button');
+        const cardErrors = document.getElementById('card-errors');
+        
+        form.addEventListener('submit', async function(event) {
+            event.preventDefault();
+            
+            // Disable the submit button to prevent multiple submissions
+            submitButton.disabled = true;
+            submitButton.textContent = 'Processing...';
+            
+            // Check which payment method is selected
+            const activeMethod = document.querySelector('.payment-method.active');
+            const paymentType = activeMethod.getAttribute('data-method');
+            
+            if (paymentType === 'credit_card') {
+                // Create payment method with Stripe
+                const {paymentMethod, error} = await stripe.createPaymentMethod({
+                    type: 'card',
+                    card: cardElement,
+                    billing_details: {
+                        name: form.first_name.value + ' ' + form.last_name.value,
+                        email: form.email.value,
+                        address: {
+                            line1: form.address.value,
+                            city: form.city.value,
+                            state: form.state.value,
+                            postal_code: form.zip_code.value,
+                            country: form.country.value
+                        }
+                    }
+                });
+                
+                if (error) {
+                    // Display error
+                    cardErrors.textContent = error.message;
+                    submitButton.disabled = false;
+                    submitButton.textContent = 'Complete Subscription';
+                } else {
+                    // Submit the form with the payment method ID
+                    const hiddenInput = document.createElement('input');
+                    hiddenInput.setAttribute('type', 'hidden');
+                    hiddenInput.setAttribute('name', 'payment_method_id');
+                    hiddenInput.setAttribute('value', paymentMethod.id);
+                    form.appendChild(hiddenInput);
+                    
+                    form.submit();
+                }
+            } else if (paymentType === 'paypal') {
+                // In a real implementation, you would handle PayPal payment here
+                // For now, we'll just submit the form
+                form.submit();
+            } else if (paymentType === 'upi') {
+                const upiId = document.getElementById('upi_id').value;
+                if (!validateUPI(upiId)) {
+                    alert('Please enter a valid UPI ID (e.g. name@upi, name@paytm, name@ybl)');
+                    document.getElementById('upi_id').focus();
+                    submitButton.disabled = false;
+                    submitButton.textContent = 'Complete Subscription';
+                    return;
+                }
+                
+                // Create Razorpay payment
+                const options = {
+                    key: '', // Will be set from environment variables
+                    amount: {{ plan_price * 100 }}, // Amount in paise
+                    currency: 'INR',
+                    name: 'Cell Vault',
+                    description: '{{ plan_name }} Subscription',
+                    prefill: {
+                        contact: current_user.phone || '',
+                        email: current_user.email
+                    },
+                    handler: function(response) {
+                        // Add payment details to form data
+                        const razorpayInput = document.createElement('input');
+                        razorpayInput.setAttribute('type', 'hidden');
+                        razorpayInput.setAttribute('name', 'razorpay_payment_id');
+                        razorpayInput.setAttribute('value', response.razorpay_payment_id);
+                        form.appendChild(razorpayInput);
+                        
+                        form.submit();
+                    }
+                };
+                
+                const rzp = new Razorpay(options);
+                rzp.open();
+            }
+        });
+        
+        // In a real implementation, you would initialize PayPal buttons here
+        // This is just a placeholder
+        
+        function initiateUPIPayment() {
+            // This would be replaced with actual UPI payment initiation logic
+            const upiId = document.getElementById('upi_id').value;
+            if (!upiId) {
+                alert('Please enter a valid UPI ID');
+                return;
+            }
+            
+            // For demo purposes, we'll just submit the form
+            document.getElementById('payment-form').submit();
+        }
+        /*
+        paypal.Buttons({
+            createOrder: function(data, actions) {
+                return actions.order.create({
+                    purchase_units: [{
+                        amount: {
+                            value: '{{ plan_price }}'
+                        }
+                    }]
+                });
+            },
+            onApprove: function(data, actions) {
+                return actions.order.capture().then(function(details) {
+                    // Handle successful payment
+                    const hiddenInput = document.createElement('input');
+                    hiddenInput.setAttribute('type', 'hidden');
+                    hiddenInput.setAttribute('name', 'paypal_order_id');
+                    hiddenInput.setAttribute('value', data.orderID);
+                    form.appendChild(hiddenInput);
+                    
+                    form.submit();
+                });
+            }
+        }).render('#paypal-button-container');
+        */
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block title %}Verify Email{% endblock %}
+
+{% block styles %}
+<style>
+    body {
+        background: linear-gradient(135deg, var(--primary), var(--dark));
+    }
+    .app-container {
+        display: block;
+    }
+    .content-container {
+        margin-left: 0;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="auth-container">
+    <div class="auth-card">
+        <div class="auth-header">
+            <h2><i class="fas fa-dna"></i> Cell Vault</h2>
+            <p>Verify Your Email</p>
+        </div>
+        <div class="auth-body">
+            <p class="text-center mb-4">We've sent a verification code to <strong>{{ session.email_for_verification }}</strong>. Please enter it below to verify your email address.</p>
+            <form method="POST" action="">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {{ form.hidden_tag() }}
+                <div class="form-group mb-3">
+                    {{ form.otp.label(class="form-label") }}
+                    {% if form.otp.errors %}
+                        {{ form.otp(class="form-control is-invalid") }}
+                        <div class="invalid-feedback">
+                            {% for error in form.otp.errors %}
+                                <span>{{ error }}</span>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        {{ form.otp(class="form-control", placeholder="Enter 6-digit code") }}
+                    {% endif %}
+                </div>
+                <div class="d-grid mb-3">
+                    {{ form.submit(class="btn btn-primary btn-lg") }}
+                </div>
+            </form>
+            <div class="text-center">
+                <p>Didn't receive the code? <a href="{{ url_for('resend_verification') }}">Resend verification code</a></p>
+            </div>
+        </div>
+        <div class="auth-footer">
+            <p>Already verified? <a href="{{ url_for('login') }}">Login</a></p>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        anime({
+            targets: '.auth-card',
+            scale: [0.9, 1],
+            opacity: [0, 1],
+            duration: 800,
+            easing: 'easeOutExpo'
+        });
+        
+        anime({
+            targets: '.form-group, .d-grid',
+            translateY: [20, 0],
+            opacity: [0, 1],
+            delay: anime.stagger(100, {start: 300}),
+            duration: 800,
+            easing: 'easeOutQuad'
+        });
+    });
+</script>
+{% endblock %}

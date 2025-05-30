@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block title %}Edit Storage Location{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="row">
+        <div class="col-md-8 offset-md-2">
+            <div class="card">
+                <div class="card-header bg-primary text-white">
+                    <h4 class="mb-0">Edit Storage Location for {{ cell_line.name }}</h4>
+                </div>
+                <div class="card-body">
+                    <form method="POST" action="{{ url_for('edit_storage_location', storage_id=storage_location.id) }}">
+                        {{ form.hidden_tag() }}
+                        <div class="mb-3">
+                            {{ form.room_number.label(class="form-label") }}
+                            {{ form.room_number(class="form-control") }}
+                            {% if form.room_number.errors %}
+                                <div class="text-danger">
+                                    {% for error in form.room_number.errors %}
+                                        <span>{{ error }}</span>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                        </div>
+                        <div class="mb-3">
+                            {{ form.freezer_name.label(class="form-label") }}
+                            {{ form.freezer_name(class="form-control") }}
+                            {% if form.freezer_name.errors %}
+                                <div class="text-danger">
+                                    {% for error in form.freezer_name.errors %}
+                                        <span>{{ error }}</span>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                        </div>
+                        <div class="mb-3">
+                            {{ form.rack_number.label(class="form-label") }}
+                            {{ form.rack_number(class="form-control") }}
+                            {% if form.rack_number.errors %}
+                                <div class="text-danger">
+                                    {% for error in form.rack_number.errors %}
+                                        <span>{{ error }}</span>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                        </div>
+                        <div class="mb-3">
+                            {{ form.box_number.label(class="form-label") }}
+                            {{ form.box_number(class="form-control") }}
+                            {% if form.box_number.errors %}
+                                <div class="text-danger">
+                                    {% for error in form.box_number.errors %}
+                                        <span>{{ error }}</span>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                        </div>
+                        <div class="mb-3">
+                            {{ form.vial_position.label(class="form-label") }}
+                            {{ form.vial_position(class="form-control") }}
+                            {% if form.vial_position.errors %}
+                                <div class="text-danger">
+                                    {% for error in form.vial_position.errors %}
+                                        <span>{{ error }}</span>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                        </div>
+                        <div class="d-grid gap-2">
+                            {{ form.submit(class="btn btn-primary") }}
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

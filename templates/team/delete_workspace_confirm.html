@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container mt-4">
+    <div class="card border-danger">
+        <div class="card-header bg-danger text-white">
+            <h3 class="mb-0">Confirm Workspace Deletion</h3>
+        </div>
+        <div class="card-body">
+            <h5 class="card-title">Are you sure you want to delete the workspace "{{ workspace.name }}"?</h5>
+            <p class="card-text text-danger">This action cannot be undone. All data associated with this workspace will be permanently deleted.</p>
+            
+            <div class="alert alert-warning">
+                <ul>
+                    <li>All workspace members will lose access</li>
+                    <li>All cell lines, batches, and documents in this workspace will be deleted</li>
+                    <li>All storage locations associated with this workspace will be removed</li>
+                </ul>
+            </div>
+            
+            <form method="POST" action="{{ url_for('team.delete_workspace', workspace_id=workspace.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="d-flex justify-content-end mt-3">
+                    <a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}" class="btn btn-secondary me-2">Cancel</a>
+                    <button type="submit" class="btn btn-danger">Delete Workspace</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

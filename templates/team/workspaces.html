@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2>Your Workspaces</h2>
+        <a href="{{ url_for('team.new_workspace') }}" class="btn btn-success"><i class="fas fa-plus"></i> Create New Workspace</a>
+    </div>
+    
+    {% if workspaces %}
+        <div class="row">
+            {% for workspace in workspaces %}
+                <div class="col-md-4 mb-4">
+                    <div class="card">
+                        <div class="card-body">
+                            <h5 class="card-title">{{ workspace.name }}</h5>
+                            <p class="card-text">{{ workspace.description }}</p>
+                            <a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}" class="btn btn-primary">View Workspace</a>
+                        </div>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+    {% else %}
+        <div class="alert alert-info">
+            You don't have any workspaces yet. <a href="{{ url_for('team.new_workspace') }}" class="alert-link">Create your first workspace</a>.
+        </div>
+    {% endif %}
+    
+    {% if pending_invitations %}
+        <h3 class="mt-4">Pending Invitations</h3>
+        <div class="list-group">
+            {% for invite in pending_invitations %}
+                <div class="list-group-item">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <h5>Invitation to {{ invite.workspace.name }}</h5>
+                            <p>Role: {{ invite.role.name }}</p>
+                            <p>Expires: {{ invite.expires_at.strftime('%Y-%m-%d %H:%M') }}</p>
+                        </div>
+                        <a href="{{ url_for('team.accept_invitation', token=invite.token) }}" class="btn btn-success">Accept</a>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

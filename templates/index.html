@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+
+{% block title %}Welcome{% endblock %}
+
+{% block styles %}
+<style>
+    body {
+        background: linear-gradient(135deg, var(--primary), var(--dark));
+    }
+    .app-container {
+        display: block;
+    }
+    .content-container {
+        margin-left: 0;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="landing-container">
+    <div class="landing-header">
+        <div class="landing-logo">
+            <i class="fas fa-dna"></i> Cell Vault
+        </div>
+        <div class="landing-nav">
+            <a href="{{ url_for('pricing') }}">Pricing</a>
+            <a href="{{ url_for('login') }}">Login</a>
+            <a href="{{ url_for('register') }}">Register</a>
+        </div>
+    </div>
+
+    <div class="landing-hero">
+        <div class="landing-content">
+            <h1 class="landing-title">Welcome to Cell Vault</h1>
+            <p class="landing-subtitle">The ultimate cell line management system for laboratories and biotech companies</p>
+            <div class="landing-buttons">
+                <a href="{{ url_for('get_started') }}" class="landing-btn landing-btn-primary">Get Started</a>
+                <a href="{{ url_for('login') }}" class="landing-btn landing-btn-outline">Login</a>
+            </div>
+        </div>
+    </div>
+
+    <div class="landing-features">
+        <h2 class="landing-features-title">Key Features</h2>
+        <div class="features-grid">
+            <div class="feature-card">
+                <div class="feature-icon">
+                    <i class="fas fa-flask"></i>
+                </div>
+                <h3 class="feature-title">Cell Line Registration</h3>
+                <p class="feature-description">Register and track detailed information about your cell lines including source, species, cell type, and genetic modifications.</p>
+            </div>
+
+            <div class="feature-card">
+                <div class="feature-icon">
+                    <i class="fas fa-map-marked-alt"></i>
+                </div>
+                <h3 class="feature-title">Storage Location Tracking</h3>
+                <p class="feature-description">Keep track of where your cell lines are stored with detailed freezer maps and location information.</p>
+            </div>
+
+            <div class="feature-card">
+                <div class="feature-icon">
+                    <i class="fas fa-boxes"></i>
+                </div>
+                <h3 class="feature-title">Inventory Management</h3>
+                <p class="feature-description">Monitor vial counts, track usage history, and receive alerts when stocks are running low.</p>
+            </div>
+
+            <div class="feature-card">
+                <div class="feature-icon">
+                    <i class="fas fa-file-alt"></i>
+                </div>
+                <h3 class="feature-title">Documentation</h3>
+                <p class="feature-description">Upload and manage certificates, test reports, and protocols associated with your cell lines.</p>
+            </div>
+
+            <div class="feature-card">
+                <div class="feature-icon">
+                    <i class="fas fa-chart-bar"></i>
+                </div>
+                <h3 class="feature-title">Analytics</h3>
+                <p class="feature-description">Visualize usage statistics, vial stock trends, and contamination incident rates over time.</p>
+            </div>
+
+            <div class="feature-card">
+                <div class="feature-icon">
+                    <i class="fas fa-users"></i>
+                </div>
+                <h3 class="feature-title">User Workspace Isolation</h3>
+                <p class="feature-description">Each user gets their own secure workspace with strict data isolation and privacy.</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="landing-footer">
+        <p>&copy; 2023 Cell Vault. All rights reserved.</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        // Animate feature cards on scroll
+        const featureCards = document.querySelectorAll('.feature-card');
+        
+        anime({
+            targets: '.landing-title',
+            translateY: [50, 0],
+            opacity: [0, 1],
+            duration: 1000,
+            easing: 'easeOutQuad'
+        });
+        
+        anime({
+            targets: '.landing-subtitle',
+            translateY: [30, 0],
+            opacity: [0, 1],
+            duration: 1000,
+            delay: 300,
+            easing: 'easeOutQuad'
+        });
+        
+        anime({
+            targets: '.landing-buttons',
+            translateY: [20, 0],
+            opacity: [0, 1],
+            duration: 1000,
+            delay: 600,
+            easing: 'easeOutQuad'
+        });
+        
+        anime({
+            targets: '.feature-card',
+            translateY: [50, 0],
+            opacity: [0, 1],
+            delay: anime.stagger(100, {start: 800}),
+            duration: 800,
+            easing: 'easeOutQuad'
+        });
+    });
+</script>
+{% endblock %}
