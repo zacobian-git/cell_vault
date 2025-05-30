@@ -1,0 +1,87 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="row">
+        <div class="col-md-12">
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb">
+                    <li class="breadcrumb-item"><a href="{{ url_for('dashboard') }}">Dashboard</a></li>
+                    <li class="breadcrumb-item"><a href="{{ url_for('team.workspaces') }}">Workspaces</a></li>
+                    <li class="breadcrumb-item"><a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}">{{ workspace.name }}</a></li>
+                    <li class="breadcrumb-item active">Share Cell Line Data</li>
+                </ol>
+            </nav>
+            
+            <div class="card shadow-sm">
+                <div class="card-header bg-primary text-white">
+                    <h4 class="mb-0">Share Cell Line & Culture Data with Team Members</h4>
+                </div>
+                <div class="card-body">
+                    <p class="text-muted">Select the cell lines you want to share and the team members who should have access to them.</p>
+                    
+                    <form method="POST" action="{{ url_for('shared.admin_share', workspace_id=workspace.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        {{ form.hidden_tag() }}
+                        
+                        <div class="form-group mb-4">
+                            <label class="form-label fw-bold">{{ form.cell_lines.label }}</label>
+                            <div class="border p-3 rounded">
+                                {% for subfield in form.cell_lines %}
+                                <div class="form-check">
+                                    {{ subfield(class="form-check-input") }}
+                                    {{ subfield.label(class="form-check-label") }}
+                                </div>
+                                {% endfor %}
+                            </div>
+                            {% if form.cell_lines.errors %}
+                            <div class="text-danger">
+                                {% for error in form.cell_lines.errors %}
+                                <span>{{ error }}</span>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                        </div>
+                        
+                        <div class="form-group mb-4">
+                            <label class="form-label fw-bold">{{ form.members.label }}</label>
+                            <div class="border p-3 rounded">
+                                {% for subfield in form.members %}
+                                <div class="form-check">
+                                    {{ subfield(class="form-check-input") }}
+                                    {{ subfield.label(class="form-check-label") }}
+                                </div>
+                                {% endfor %}
+                            </div>
+                            {% if form.members.errors %}
+                            <div class="text-danger">
+                                {% for error in form.members.errors %}
+                                <span>{{ error }}</span>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                        </div>
+                        
+                        <div class="form-group mb-4">
+                            <label class="form-label fw-bold">{{ form.notes.label }}</label>
+                            {{ form.notes(class="form-control", rows=3, placeholder="Optional message to provide context about the shared data") }}
+                            {% if form.notes.errors %}
+                            <div class="text-danger">
+                                {% for error in form.notes.errors %}
+                                <span>{{ error }}</span>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                        </div>
+                        
+                        <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                            <a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}" class="btn btn-secondary me-md-2">Cancel</a>
+                            {{ form.submit(class="btn btn-primary") }}
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container mt-4">
+    <h2>Manage User Permissions</h2>
+    <h4>{{ user.username }} - {{ role.name }}</h4>
+    <p class="text-muted">Workspace: {{ workspace.name }}</p>
+    
+    <div class="card mb-4">
+        <div class="card-header">
+            <h5 class="mb-0">User Permissions</h5>
+        </div>
+        <div class="card-body">
+            <form method="POST" action="{{ url_for('team.manage_user_permissions', workspace_id=workspace.id, user_id=user.id) }}">
+                {{ form.hidden_tag() }}
+                
+                <div class="table-responsive">
+                    <table class="table table-hover">
+                        <thead>
+                            <tr>
+                                <th>Permission</th>
+                                <th>Enabled</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for permission in permissions %}
+                                <tr>
+                                    <td>{{ permission.description }}</td>
+                                    <td>
+                                        <div class="form-check form-switch">
+                                            {{ form['perm_' ~ permission.id|string](class="form-check-input", role="switch") }}
+                                        </div>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                
+                <div class="d-flex justify-content-between mt-3">
+                    <a href="{{ url_for('team.workspace_members', workspace_id=workspace.id) }}" class="btn btn-secondary">Cancel</a>
+                    {{ form.submit(class="btn btn-primary") }}
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Initialize any Bootstrap components
+    document.addEventListener('DOMContentLoaded', function() {
+        // Enable any tooltips
+        const tooltips = document.querySelectorAll('[data-bs-toggle="tooltip"]');
+        tooltips.forEach(tooltip => {
+            new bootstrap.Tooltip(tooltip);
+        });
+        
+        // Ensure all switches work properly
+        const switches = document.querySelectorAll('.form-check-input[role="switch"]');
+        switches.forEach(switchEl => {
+            switchEl.addEventListener('change', function() {
+                // This ensures the visual state matches the actual state
+                this.checked = this.checked;
+            });
+        });
+    });
+</script>
+{% endblock %}

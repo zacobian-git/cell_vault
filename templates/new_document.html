@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+
+{% block title %}Upload Document{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="form-container">
+        <h2 class="mb-4"><i class="fas fa-file-upload me-2"></i> Upload Document</h2>
+        <p class="mb-4">Uploading document for: <strong>{{ cell_line.name }}</strong></p>
+        
+        <form method="POST" action="" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {{ form.hidden_tag() }}
+            
+            <div class="row">
+                <div class="col-md-6">
+                    <div class="form-group mb-3">
+                        {{ form.title.label(class="form-label") }}
+                        {% if form.title.errors %}
+                            {{ form.title(class="form-control is-invalid") }}
+                            <div class="invalid-feedback">
+                                {% for error in form.title.errors %}
+                                    <span>{{ error }}</span>
+                                {% endfor %}
+                            </div>
+                        {% else %}
+                            {{ form.title(class="form-control", placeholder="Document title") }}
+                        {% endif %}
+                    </div>
+                </div>
+                
+                <div class="col-md-6">
+                    <div class="form-group mb-3">
+                        {{ form.document_type.label(class="form-label") }}
+                        {% if form.document_type.errors %}
+                            {{ form.document_type(class="form-control is-invalid") }}
+                            <div class="invalid-feedback">
+                                {% for error in form.document_type.errors %}
+                                    <span>{{ error }}</span>
+                                {% endfor %}
+                            </div>
+                        {% else %}
+                            {{ form.document_type(class="form-select") }}
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            
+            <div class="form-group mb-3">
+                {{ form.file.label(class="form-label") }}
+                {% if form.file.errors %}
+                    {{ form.file(class="form-control is-invalid") }}
+                    <div class="invalid-feedback">
+                        {% for error in form.file.errors %}
+                            <span>{{ error }}</span>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    {{ form.file(class="form-control") }}
+                    <small class="text-muted">Accepted formats: PDF, JPG, PNG, DOC, DOCX</small>
+                {% endif %}
+            </div>
+            
+            <div class="form-group mb-3">
+                {{ form.description.label(class="form-label") }}
+                {% if form.description.errors %}
+                    {{ form.description(class="form-control is-invalid") }}
+                    <div class="invalid-feedback">
+                        {% for error in form.description.errors %}
+                            <span>{{ error }}</span>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    {{ form.description(class="form-control", rows=3, placeholder="Document description (optional)") }}
+                {% endif %}
+            </div>
+            
+            <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                <a href="{{ url_for('cell_line_detail', cell_line_id=cell_line.id) }}" class="btn btn-secondary me-md-2">
+                    <i class="fas fa-times me-2"></i> Cancel
+                </a>
+                {{ form.submit(class="btn btn-primary") }}
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        // Animate form entrance
+        anime({
+            targets: '.form-container',
+            translateY: [20, 0],
+            opacity: [0, 1],
+            duration: 800,
+            easing: 'easeOutExpo'
+        });
+        
+        // Animate form fields
+        anime({
+            targets: '.form-group',
+            translateX: [-20, 0],
+            opacity: [0, 1],
+            delay: anime.stagger(50, {start: 300}),
+            duration: 800,
+            easing: 'easeOutQuad'
+        });
+        
+        // File input animation
+        const fileInput = document.querySelector('input[type="file"]');
+        if (fileInput) {
+            fileInput.addEventListener('change', function() {
+                if (this.files.length > 0) {
+                    anime({
+                        targets: this,
+                        scale: [1, 1.02, 1],
+                        duration: 300,
+                        easing: 'easeOutQuad'
+                    });
+                }
+            });
+        }
+    });
+</script>
+{% endblock %}

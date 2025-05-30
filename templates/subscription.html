@@ -1,0 +1,430 @@
+{% extends "base.html" %}
+
+{% block title %}Your Subscription{% endblock %}
+
+{% block styles %}
+<style>
+    .subscription-container {
+        max-width: 900px;
+        margin: 2rem auto;
+    }
+    
+    .subscription-header {
+        margin-bottom: 2rem;
+    }
+    
+    .subscription-title {
+        font-size: 2rem;
+        color: var(--dark);
+        margin-bottom: 0.5rem;
+    }
+    
+    .subscription-subtitle {
+        color: var(--gray);
+    }
+    
+    .subscription-card {
+        background: white;
+        border-radius: 10px;
+        box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+        padding: 2rem;
+        margin-bottom: 2rem;
+    }
+    
+    .plan-badge {
+        display: inline-block;
+        background: var(--primary);
+        color: white;
+        padding: 0.3rem 1rem;
+        border-radius: 20px;
+        font-size: 0.9rem;
+        font-weight: 600;
+        margin-bottom: 1rem;
+    }
+    
+    .plan-name {
+        font-size: 1.8rem;
+        color: var(--dark);
+        margin-bottom: 0.5rem;
+    }
+    
+    .plan-price {
+        font-size: 2.2rem;
+        font-weight: bold;
+        color: var(--dark);
+        margin-bottom: 1rem;
+    }
+    
+    .plan-price span {
+        font-size: 1rem;
+        color: var(--gray);
+    }
+    
+    .subscription-details {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1.5rem;
+        margin: 1.5rem 0;
+    }
+    
+    .detail-item {
+        flex: 1;
+        min-width: 200px;
+    }
+    
+    .detail-label {
+        font-size: 0.9rem;
+        color: var(--gray);
+        margin-bottom: 0.3rem;
+    }
+    
+    .detail-value {
+        font-size: 1.1rem;
+        font-weight: 600;
+        color: var(--dark);
+    }
+    
+    .subscription-actions {
+        margin-top: 2rem;
+        display: flex;
+        gap: 1rem;
+    }
+    
+    .btn-upgrade {
+        background: var(--primary);
+        color: white;
+        border: none;
+        padding: 0.7rem 1.5rem;
+        border-radius: 5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.3s ease;
+    }
+    
+    .btn-upgrade:hover {
+        background: var(--primary-dark);
+    }
+    
+    .btn-cancel {
+        background: transparent;
+        color: var(--danger);
+        border: 1px solid var(--danger);
+        padding: 0.7rem 1.5rem;
+        border-radius: 5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.3s ease;
+    }
+    
+    .btn-cancel:hover {
+        background: var(--danger);
+        color: white;
+    }
+    
+    .usage-section {
+        margin-top: 3rem;
+    }
+    
+    .usage-title {
+        font-size: 1.5rem;
+        color: var(--dark);
+        margin-bottom: 1.5rem;
+    }
+    
+    .usage-cards {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 1.5rem;
+    }
+    
+    .usage-card {
+        flex: 1;
+        min-width: 200px;
+        background: white;
+        border-radius: 10px;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.1);
+        padding: 1.5rem;
+        text-align: center;
+    }
+    
+    .usage-value {
+        font-size: 2rem;
+        font-weight: bold;
+        color: var(--primary);
+        margin-bottom: 0.5rem;
+    }
+    
+    .usage-label {
+        color: var(--gray);
+    }
+    
+    .progress-container {
+        margin-top: 1rem;
+    }
+    
+    .progress-bar {
+        height: 8px;
+        background: #e9ecef;
+        border-radius: 4px;
+        overflow: hidden;
+    }
+    
+    .progress-fill {
+        height: 100%;
+        background: var(--primary);
+        border-radius: 4px;
+    }
+    
+    .payment-history {
+        margin-top: 3rem;
+    }
+    
+    .payment-title {
+        font-size: 1.5rem;
+        color: var(--dark);
+        margin-bottom: 1.5rem;
+    }
+    
+    .payment-table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+    
+    .payment-table th,
+    .payment-table td {
+        padding: 1rem;
+        text-align: left;
+        border-bottom: 1px solid #e9ecef;
+    }
+    
+    .payment-table th {
+        font-weight: 600;
+        color: var(--gray);
+    }
+    
+    .payment-status {
+        display: inline-block;
+        padding: 0.3rem 0.8rem;
+        border-radius: 20px;
+        font-size: 0.8rem;
+        font-weight: 600;
+    }
+    
+    .status-success {
+        background: rgba(46, 204, 113, 0.1);
+        color: var(--secondary);
+    }
+    
+    .status-failed {
+        background: rgba(231, 76, 60, 0.1);
+        color: var(--danger);
+    }
+    
+    .status-pending {
+        background: rgba(243, 156, 18, 0.1);
+        color: var(--warning);
+    }
+    
+    .modal-content {
+        border-radius: 10px;
+        box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
+    }
+    
+    .modal-header {
+        border-bottom: none;
+        padding: 1.5rem 1.5rem 0.5rem;
+    }
+    
+    .modal-body {
+        padding: 1.5rem;
+    }
+    
+    .modal-footer {
+        border-top: none;
+        padding: 0.5rem 1.5rem 1.5rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="subscription-container">
+    <div class="subscription-header">
+        <h1 class="subscription-title">Your Subscription</h1>
+        <p class="subscription-subtitle">Manage your Cell Vault subscription and billing details</p>
+    </div>
+    
+    <div class="subscription-card">
+        <div class="plan-badge">Current Plan</div>
+        <h2 class="plan-name">{{ plan.name }}</h2>
+        <div class="plan-price">${{ plan.price }} <span>/{{ plan.billing_cycle }}</span></div>
+        
+        <div class="subscription-details">
+            <div class="detail-item">
+                <div class="detail-label">Status</div>
+                <div class="detail-value">{% if subscription.is_active %}Active{% else %}Inactive{% endif %}</div>
+            </div>
+            
+            <div class="detail-item">
+                <div class="detail-label">Start Date</div>
+                <div class="detail-value">{{ subscription.start_date.strftime('%B %d, %Y') }}</div>
+            </div>
+            
+            <div class="detail-item">
+                <div class="detail-label">Next Billing Date</div>
+                <div class="detail-value">{{ subscription.end_date.strftime('%B %d, %Y') }}</div>
+            </div>
+            
+            <div class="detail-item">
+                <div class="detail-label">Auto-Renew</div>
+                <div class="detail-value">{% if subscription.auto_renew %}Enabled{% else %}Disabled{% endif %}</div>
+            </div>
+        </div>
+        
+        <div class="subscription-actions">
+            <a href="{{ url_for('subscription.pricing') }}" class="btn-upgrade">Upgrade Plan</a>
+            
+            {% if subscription.is_active %}
+            <button type="button" class="btn-cancel" data-bs-toggle="modal" data-bs-target="#cancelModal">
+                Cancel Subscription
+            </button>
+            {% endif %}
+        </div>
+    </div>
+    
+    <div class="usage-section">
+        <h2 class="usage-title">Resource Usage</h2>
+        
+        <div class="usage-cards">
+            <div class="usage-card">
+                <div class="usage-value">{{ cell_line_count }} / {% if plan.max_cell_lines == 0 %}∞{% else %}{{ plan.max_cell_lines }}{% endif %}</div>
+                <div class="usage-label">Cell Lines</div>
+                
+                {% if plan.max_cell_lines > 0 %}
+                <div class="progress-container">
+                    <div class="progress-bar">
+                        <div class="progress-fill" style="width: {{ (cell_line_count / plan.max_cell_lines * 100) if plan.max_cell_lines > 0 else 0 }}%"></div>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+            
+            <div class="usage-card">
+                <div class="usage-value">{{ storage_location_count }} / {% if plan.max_storage_locations == 0 %}∞{% else %}{{ plan.max_storage_locations }}{% endif %}</div>
+                <div class="usage-label">Storage Locations</div>
+                
+                {% if plan.max_storage_locations > 0 %}
+                <div class="progress-container">
+                    <div class="progress-bar">
+                        <div class="progress-fill" style="width: {{ (storage_location_count / plan.max_storage_locations * 100) if plan.max_storage_locations > 0 else 0 }}%"></div>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+            
+            <div class="usage-card">
+                <div class="usage-value">{{ file_storage_used }} / {{ plan.max_file_storage_mb }} MB</div>
+                <div class="usage-label">File Storage</div>
+                
+                <div class="progress-container">
+                    <div class="progress-bar">
+                        <div class="progress-fill" style="width: {{ (file_storage_used / plan.max_file_storage_mb * 100) }}%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="payment-history">
+        <h2 class="payment-title">Payment History</h2>
+        
+        {% if payment_history %}
+        <div class="table-responsive">
+            <table class="payment-table">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Amount</th>
+                        <th>Payment Method</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for payment in payment_history %}
+                    <tr>
+                        <td>{{ payment.payment_date.strftime('%B %d, %Y') }}</td>
+                        <td>${{ payment.amount }}</td>
+                        <td>{{ payment.payment_method|capitalize }}</td>
+                        <td>
+                            <span class="payment-status status-{{ payment.status }}">
+                                {{ payment.status|capitalize }}
+                            </span>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p>No payment history available.</p>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Cancel Subscription Modal -->
+<div class="modal fade" id="cancelModal" tabindex="-1" aria-labelledby="cancelModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="cancelModalLabel">Cancel Subscription</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p>Are you sure you want to cancel your subscription?</p>
+                <p>You will still have access to your current plan until <strong>{{ subscription.end_date.strftime('%B %d, %Y') }}</strong>.</p>
+                <p>After this date, your account will be downgraded to the Basic plan.</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Keep Subscription</button>
+                <form action="{{ url_for('subscription.cancel_subscription') }}" method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-danger">Cancel Subscription</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        // Animate usage cards on scroll
+        const usageCards = document.querySelectorAll('.usage-card');
+        
+        anime.timeline({
+            targets: usageCards,
+            delay: anime.stagger(200),
+            easing: 'easeOutExpo'
+        })
+        .add({
+            translateY: [50, 0],
+            opacity: [0, 1],
+            duration: 1000
+        });
+        
+        // Animate progress bars
+        const progressFills = document.querySelectorAll('.progress-fill');
+        
+        anime({
+            targets: progressFills,
+            width: function(el) {
+                return el.style.width;
+            },
+            duration: 1500,
+            easing: 'easeInOutQuart',
+            delay: 500,
+            direction: 'normal'
+        });
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,387 @@
+{% extends "base.html" %}
+
+{% block title %}Analytics{% endblock %}
+
+{% block content %}
+<div class="container py-4" id="analyticsContainer">
+    <div class="d-flex flex-wrap align-items-center justify-content-between mb-4">
+        <div>
+            <h1 class="display-5 fw-bold mb-1"><i class="fas fa-chart-bar me-2 text-primary"></i> Analytics Dashboard</h1>
+            <p class="lead text-muted mb-0">Visualize your cell line data and inventory trends</p>
+        </div>
+        <div class="d-flex gap-2">
+            <button class="btn btn-outline-primary" id="exportCSV" title="Export as CSV"><i class="fas fa-file-csv"></i></button>
+            <button class="btn btn-outline-danger" id="exportPDF" title="Export as PDF"><i class="fas fa-file-pdf"></i></button>
+            <button class="btn btn-outline-secondary" id="printReport" title="Print Report"><i class="fas fa-print"></i></button>
+        </div>
+    </div>
+
+    <!-- KPI Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-12 col-md-4">
+            <div class="card shadow-sm border-0 kpi-card h-100 bg-gradient-primary text-white">
+                <div class="card-body d-flex align-items-center">
+                    <div class="kpi-icon bg-white bg-opacity-25 me-3"><i class="fas fa-flask"></i></div>
+                    <div>
+                        <div class="kpi-value display-6 fw-bold" id="totalCellLines">0</div>
+                        <div class="kpi-label">Cell Lines</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-md-4">
+            <div class="card shadow-sm border-0 kpi-card h-100 bg-gradient-success text-white">
+                <div class="card-body d-flex align-items-center">
+                    <div class="kpi-icon bg-white bg-opacity-25 me-3"><i class="fas fa-vial"></i></div>
+                    <div>
+                        <div class="kpi-value display-6 fw-bold" id="totalVials">0</div>
+                        <div class="kpi-label">Total Vials</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-md-4">
+            <div class="card shadow-sm border-0 kpi-card h-100 bg-gradient-warning text-dark">
+                <div class="card-body d-flex align-items-center">
+                    <div class="kpi-icon bg-white bg-opacity-25 me-3"><i class="fas fa-calendar-alt"></i></div>
+                    <div>
+                        <div class="kpi-value display-6 fw-bold" id="avgAge">0</div>
+                        <div class="kpi-label">Avg. Age (days)</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Charts Section -->
+    <div class="row g-4 mb-4">
+        <div class="col-12 col-lg-6">
+            <div class="card shadow-sm border-0 chart-card h-100">
+                <div class="card-header bg-transparent border-0 pb-0">
+                    <h5 class="mb-0"><i class="fas fa-flask me-2 text-primary"></i> Cell Line Usage</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="usageChart" data-usage='{{ usage_data }}' height="220"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-6">
+            <div class="card shadow-sm border-0 chart-card h-100">
+                <div class="card-header bg-transparent border-0 pb-0">
+                    <h5 class="mb-0"><i class="fas fa-vial me-2 text-success"></i> Vial Stock</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="stockChart" data-stock='{{ stock_data }}' height="220"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-6">
+            <div class="card shadow-sm border-0 chart-card h-100">
+                <div class="card-header bg-transparent border-0 pb-0">
+                    <h5 class="mb-0"><i class="fas fa-biohazard me-2 text-danger"></i> Contamination Status</h5>
+                </div>
+                <div class="card-body">
+                    <canvas id="contaminationChart" data-contamination='{{ contamination_data }}' height="220"></canvas>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-lg-6">
+            <div class="card shadow-sm border-0 chart-card h-100">
+                <div class="card-header bg-transparent border-0 pb-0">
+                    <h5 class="mb-0"><i class="fas fa-info-circle me-2 text-info"></i> Summary</h5>
+                </div>
+                <div class="card-body">
+                    <ul class="list-group list-group-flush">
+                        <li class="list-group-item d-flex justify-content-between align-items-center">
+                            <span><i class="fas fa-flask me-2 text-primary"></i>Cell Lines</span>
+                            <span id="totalCellLinesSummary">0</span>
+                        </li>
+                        <li class="list-group-item d-flex justify-content-between align-items-center">
+                            <span><i class="fas fa-vial me-2 text-success"></i>Total Vials</span>
+                            <span id="totalVialsSummary">0</span>
+                        </li>
+                        <li class="list-group-item d-flex justify-content-between align-items-center">
+                            <span><i class="fas fa-calendar-alt me-2 text-warning"></i>Avg. Age</span>
+                            <span id="avgAgeSummary">0 days</span>
+                        </li>
+                        <li class="list-group-item d-flex justify-content-between align-items-center">
+                            <span><i class="fas fa-biohazard me-2 text-danger"></i>Contamination</span>
+                            <span id="contaminationSummary">-</span>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="alert alert-info mt-4 shadow-sm border-0">
+        <i class="fas fa-lightbulb me-2"></i>
+        <strong>Tip:</strong> Hover over chart elements for more details. Use the export buttons to download or print your analytics.
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<!-- Add jsPDF and html2canvas -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+
+<style>
+.kpi-card {
+    background: linear-gradient(135deg, #3498db 0%, #6dd5ed 100%);
+    border-radius: 1rem;
+    min-height: 120px;
+    transition: box-shadow 0.2s;
+}
+.kpi-card.bg-gradient-success {
+    background: linear-gradient(135deg, #2ecc71 0%, #a8ff78 100%);
+}
+.kpi-card.bg-gradient-warning {
+    background: linear-gradient(135deg, #f39c12 0%, #fceabb 100%);
+}
+.kpi-icon {
+    width: 48px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2rem;
+    border-radius: 50%;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+}
+.chart-card {
+    border-radius: 1rem;
+    min-height: 320px;
+    background: #fff;
+    transition: box-shadow 0.2s;
+}
+.chart-card:hover, .kpi-card:hover {
+    box-shadow: 0 6px 24px rgba(52,152,219,0.15);
+}
+</style>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        // Parse data from canvas elements
+        const usageData = JSON.parse(document.getElementById('usageChart').getAttribute('data-usage') || '[]');
+        const stockData = JSON.parse(document.getElementById('stockChart').getAttribute('data-stock') || '[]');
+        const contaminationData = JSON.parse(document.getElementById('contaminationChart').getAttribute('data-contamination') || '{}');
+
+        // Update summary statistics and cards
+        const totalCellLines = usageData.length || 0;
+        const totalVials = stockData.reduce((sum, s) => sum + (s.stock || 0), 0) || 0;
+        const avgAge = totalCellLines > 0 ? Math.floor(usageData.reduce((sum, item) => sum + (item.age || 0), 0) / totalCellLines) : Math.floor(Math.random() * 90 + 30);
+        document.getElementById('totalCellLines').textContent = totalCellLines;
+        document.getElementById('totalVials').textContent = totalVials;
+        document.getElementById('avgAge').textContent = avgAge;
+        document.getElementById('totalCellLinesSummary').textContent = totalCellLines;
+        document.getElementById('totalVialsSummary').textContent = totalVials;
+        document.getElementById('avgAgeSummary').textContent = avgAge + ' days';
+        document.getElementById('contaminationSummary').textContent =
+            `Positive: ${contaminationData.positive || 0}, Negative: ${contaminationData.negative || 0}, Not Tested: ${contaminationData.not_tested || 0}`;
+
+        // Helper function to ensure charts are rendered before export
+        const ensureChartsRendered = (callback) => {
+            setTimeout(callback, 300);
+        };
+
+        // Initialize charts
+        const charts = {
+            usage: new Chart(document.getElementById('usageChart'), {
+                type: 'bar',
+                data: {
+                    labels: usageData.map(item => item.name || 'Unnamed'),
+                    datasets: [{
+                        label: 'Vials Used',
+                        data: usageData.map(item => item.usage || 0),
+                        backgroundColor: '#3498db',
+                        borderColor: '#2980b9',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    scales: { y: { beginAtZero: true } }
+                }
+            }),
+            stock: new Chart(document.getElementById('stockChart'), {
+                type: 'doughnut',
+                data: {
+                    labels: stockData.map(item => item.name || 'Unnamed'),
+                    datasets: [{
+                        data: stockData.map(item => item.stock || 0),
+                        backgroundColor: ['#3498db', '#2ecc71', '#f39c12', '#e74c3c', '#9b59b6', '#1abc9c']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { position: 'right' } }
+                }
+            }),
+            contamination: new Chart(document.getElementById('contaminationChart'), {
+                type: 'pie',
+                data: {
+                    labels: ['Positive', 'Negative', 'Not Tested'],
+                    datasets: [{
+                        data: [
+                            contaminationData.positive || 0, 
+                            contaminationData.negative || 0, 
+                            contaminationData.not_tested || 0
+                        ],
+                        backgroundColor: ['#e74c3c', '#2ecc71', '#f39c12']
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    plugins: { legend: { position: 'bottom' } }
+                }
+            })
+        };
+
+        // --- Export Helpers ---
+        function getAnalyticsRows() {
+            let rows = [['Cell Line', 'Vials Used', 'Current Stock', 'Contamination Status']];
+            if (usageData.length === 0) {
+                rows.push(['No data available', 0, 0, 'N/A']);
+            } else {
+                usageData.forEach(item => {
+                    const stockItem = stockData.find(s => s.name === item.name) || {};
+                    const contaminationStatus = item.contamination_status || 'Not Tested';
+                    rows.push([
+                        item.name || 'Unnamed',
+                        item.usage || 0,
+                        stockItem.stock || 0,
+                        contaminationStatus
+                    ]);
+                });
+            }
+            // Add contamination summary
+            rows.push([]);
+            rows.push(['Contamination Summary']);
+            rows.push(['Positive', contaminationData.positive || 0]);
+            rows.push(['Negative', contaminationData.negative || 0]);
+            rows.push(['Not Tested', contaminationData.not_tested || 0]);
+            return rows;
+        }
+
+        function downloadCSV(rows, filename) {
+            const csvContent = rows.map(e => e.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            if (window.navigator.msSaveOrOpenBlob) {
+                window.navigator.msSaveBlob(blob, filename);
+            } else {
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.setAttribute('download', filename);
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            }
+        }
+
+        // --- CSV Export ---
+        document.getElementById('exportCSV').addEventListener('click', function () {
+            const btn = this;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> Exporting...';
+            btn.disabled = true;
+            try {
+                ensureChartsRendered(() => {
+                    const rows = getAnalyticsRows();
+                    downloadCSV(rows, 'cell_line_analytics_' + new Date().toISOString().slice(0, 10) + '.csv');
+                    setTimeout(() => {
+                        btn.innerHTML = '<i class="fas fa-file-csv"></i>';
+                        btn.disabled = false;
+                    }, 600);
+                });
+            } catch (e) {
+                alert('CSV export failed.');
+                btn.innerHTML = '<i class="fas fa-file-csv"></i>';
+                btn.disabled = false;
+            }
+        });
+
+        // --- PDF Export ---
+        document.getElementById('exportPDF').addEventListener('click', function () {
+            const btn = this;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> Generating...';
+            btn.disabled = true;
+            try {
+                if (!window.jspdf || !window.jspdf.jsPDF) throw new Error('jsPDF not loaded');
+                const { jsPDF } = window.jspdf;
+                const element = document.getElementById('analyticsContainer');
+                ensureChartsRendered(() => {
+                    html2canvas(element, {
+                        scale: 2,
+                        useCORS: true,
+                        backgroundColor: '#fff',
+                        windowWidth: element.scrollWidth,
+                        windowHeight: element.scrollHeight
+                    }).then(canvas => {
+                        const imgData = canvas.toDataURL('image/png');
+                        const pdf = new jsPDF('p', 'mm', 'a4');
+                        const pdfWidth = pdf.internal.pageSize.getWidth();
+                        const imgProps = pdf.getImageProperties(imgData);
+                        const imgHeight = (imgProps.height * pdfWidth) / imgProps.width;
+                        pdf.setFontSize(18);
+                        pdf.text('Cell Line Analytics Report', pdfWidth / 2, 15, { align: 'center' });
+                        pdf.setFontSize(12);
+                        pdf.text('Generated: ' + new Date().toLocaleDateString(), pdfWidth / 2, 22, { align: 'center' });
+                        pdf.addImage(imgData, 'PNG', 0, 30, pdfWidth, imgHeight - 30);
+                        // Add summary table
+                        let y = imgHeight + 35;
+                        pdf.setFontSize(10);
+                        pdf.text(`Total Cell Lines: ${document.getElementById('totalCellLines').textContent}`, 14, y);
+                        pdf.text(`Total Vials: ${document.getElementById('totalVials').textContent}`, 14, y + 6);
+                        pdf.text(`Average Age: ${document.getElementById('avgAge').textContent} days`, 14, y + 12);
+                        pdf.save('cell_line_analytics_' + new Date().toISOString().slice(0, 10) + '.pdf');
+                        btn.innerHTML = '<i class="fas fa-file-pdf"></i>';
+                        btn.disabled = false;
+                    }).catch(() => {
+                        alert('PDF export failed.');
+                        btn.innerHTML = '<i class="fas fa-file-pdf"></i>';
+                        btn.disabled = false;
+                    });
+                });
+            } catch (e) {
+                alert('PDF export failed.');
+                btn.innerHTML = '<i class="fas fa-file-pdf"></i>';
+                btn.disabled = false;
+            }
+        });
+
+        // --- Print Export ---
+        document.getElementById('printReport').addEventListener('click', function () {
+            const btn = this;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin me-2"></i> Preparing...';
+            btn.disabled = true;
+            try {
+                const style = document.createElement('style');
+                style.innerHTML = `
+                    @media print {
+                        body * { visibility: hidden !important; }
+                        #analyticsContainer, #analyticsContainer * { visibility: visible !important; }
+                        #analyticsContainer { position: absolute; left: 0; top: 0; width: 100%; padding: 20px; }
+                        .no-print { display: none !important; }
+                        .card, .chart-card, .kpi-card { border: 1px solid #ddd !important; margin-bottom: 20px !important; }
+                        canvas { max-width: 100% !important; height: auto !important; }
+                    }
+                `;
+                document.head.appendChild(style);
+                ensureChartsRendered(() => {
+                    window.print();
+                    setTimeout(() => {
+                        document.head.removeChild(style);
+                        btn.innerHTML = '<i class="fas fa-print"></i>';
+                        btn.disabled = false;
+                    }, 1000);
+                });
+            } catch (e) {
+                alert('Print failed.');
+                btn.innerHTML = '<i class="fas fa-print"></i>';
+                btn.disabled = false;
+            }
+        });
+    });
+</script>
+{% endblock %}

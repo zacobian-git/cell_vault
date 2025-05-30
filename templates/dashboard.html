@@ -1,0 +1,556 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="dashboard-container">
+    <h1 class="mb-4">Dashboard</h1>
+    
+    <!-- Stats Overview -->
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="stats-card primary" style="background-color: #e3f2fd;">
+                <div class="stats-icon">
+                    <i class="fas fa-flask"></i>
+                </div>
+                <div class="stats-number">{{ cell_lines|length }}</div>
+                <div class="stats-title">Cell Lines</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="stats-card success" style="background-color: #e8f5e9;">
+                <div class="stats-icon">
+                    <i class="fas fa-vial"></i>
+                </div>
+                <div class="stats-number">
+                    {{ total_vials }}
+                </div>
+                <div class="stats-title">Total Vials</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="stats-card warning" style="background-color: #fff8e1;">
+                <div class="stats-icon">
+                    <i class="fas fa-map-marker-alt"></i>
+                </div>
+                <div class="stats-number">
+                    {{ total_locations }}
+                </div>
+                <div class="stats-title">Storage Locations</div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="stats-card info" style="background-color: #2cf105;">
+                <div class="stats-icon">
+                    <i class="fas fa-flask-vial"></i>
+                </div>
+                <div class="stats-number">{{ total_active_cultures }}</div>
+                <div class="stats-title">Active Cultures</div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Low Stock Alerts Row -->
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="stats-card danger" style="background-color: #ffebee;">
+                <div class="stats-icon">
+                    <i class="fas fa-exclamation-triangle"></i>
+                </div>
+                <div class="stats-number">{{ low_stock_alerts|length }}</div>
+                <div class="stats-title">Low Stock Alerts</div>
+            </div>
+        </div>
+        <div class="col-md-9"></div>
+    </div>
+    
+    <!-- Alerts Section -->
+    {% if low_stock_alerts %}
+    <div class="card mb-4">
+        <div class="card-header">
+            <i class="fas fa-exclamation-circle me-2"></i> Alerts
+        </div>
+        <div class="card-body">
+            <div class="alert alert-warning" role="alert">
+                <h5 class="alert-heading">Low Stock Alerts</h5>
+                <p>The following cell lines are running low on vials:</p>
+                <ul class="mb-0">
+                    {% for alert in low_stock_alerts %}
+                    <li class="low-stock-alert">
+                        <strong>{{ alert.cell_line }}</strong>: Only {{ alert.vials }} vials remaining
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+    
+    <!-- Cell Lines Section -->
+    <div class="row mb-4">
+        <div class="col-md-8">
+            <div class="card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <div>
+                        <i class="fas fa-flask me-2"></i> {% if is_showing_workspace_data %}Workspace{% else %}Your{% endif %} Cell Lines
+                    </div>
+                    <a href="{{ url_for('new_cell_line') }}" class="btn btn-sm btn-primary">
+                        <i class="fas fa-plus"></i> Add New
+                    </a>
+                </div>
+                {% if is_showing_workspace_data %}
+                <div class="alert alert-info m-3" role="alert">
+                    <div class="d-flex align-items-center">
+                        <div class="flex-shrink-0">
+                            <i class="fas fa-users-cog fa-2x me-3"></i>
+                        </div>
+                        <div class="flex-grow-1">
+                            <h5 class="alert-heading mb-1">Team Workspace View</h5>
+                            <p class="mb-0">You are viewing cell lines from all members in your workspace. Team collaboration is enabled.</p>
+                        </div>
+                        <div class="flex-shrink-0">
+                            <a href="{{ url_for('team.workspaces') }}" class="btn btn-sm btn-outline-info">Manage Team</a>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
+                <div class="card-body">
+                    {% if cell_lines %}
+                    <div class="table-responsive">
+                        <table class="table table-hover">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Species</th>
+                                    <th>Cell Type</th>
+                                    <th>Vials</th>
+                                    <th>Status</th>
+                                    {% if is_showing_workspace_data %}<th>Owner</th>{% endif %}
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for cell_line in cell_lines %}
+                                <tr>
+                                    <td>{{ cell_line.name }}</td>
+                                    <td>{{ cell_line.species }}</td>
+                                    <td>{{ cell_line.cell_type }}</td>
+                                    <td>
+                                        <span class="badge bg-info">{{ vials_by_cell_line.get(cell_line.id, 0) }} vials</span>
+                                        <button class="btn btn-sm btn-outline-secondary ms-1" type="button" data-bs-toggle="collapse" data-bs-target="#batchDetails{{ cell_line.id }}" aria-expanded="false">
+                                            <i class="fas fa-info-circle"></i>
+                                        </button>
+                                    </td>
+                                    <td>
+                                        {% if cell_line.contamination_status == 'negative' %}
+                                        <span class="badge bg-success">Clean</span>
+                                        {% elif cell_line.contamination_status == 'positive' %}
+                                        <span class="badge bg-danger">Contaminated</span>
+                                        {% else %}
+                                        <span class="badge bg-warning">Not Tested</span>
+                                        {% endif %}
+                                    </td>
+                                    {% if is_showing_workspace_data %}
+                                    <td>
+                                        <span class="badge bg-secondary">{{ cell_line_owners.get(cell_line.id, 'Unknown') }}</span>
+                                    </td>
+                                    {% endif %}
+                                    <td>
+                                        <a href="{{ url_for('cell_line_detail', cell_line_id=cell_line.id) }}" class="btn btn-sm btn-primary">
+                                            <i class="fas fa-eye"></i>
+                                        </a>
+                                    </td>
+                                </tr>
+                                <tr class="collapse" id="batchDetails{{ cell_line.id }}">
+                                    <td colspan="6" class="p-0">
+                                        <div class="p-3 bg-light">
+                                            <h6 class="mb-2">Batch Details</h6>
+                                            {% if batch_details_by_cell_line.get(cell_line.id) %}
+                                            <div class="table-responsive">
+                                                <table class="table table-sm table-bordered mb-0">
+                                                    <thead>
+                                                        <tr>
+                                                            <th>Batch #</th>
+                                                            <th>Vials</th>
+                                                            <th>Cryopreservation Date</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {% for batch in batch_details_by_cell_line.get(cell_line.id) %}
+                                                        <tr>
+                                                            <td>{{ batch.batch_number }}</td>
+                                                            <td>{{ batch.vial_count }}</td>
+                                                            <td>{{ batch.cryopreservation_date.strftime('%Y-%m-%d') if batch.cryopreservation_date else 'N/A' }}</td>
+                                                        </tr>
+                                                        {% endfor %}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                            {% else %}
+                                            <p class="text-muted mb-0">No batch information available.</p>
+                                            {% endif %}
+                                        </div>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="text-center py-4">
+                        <div class="mb-3">
+                            <i class="fas fa-flask fa-3x text-muted"></i>
+                        </div>
+                        <h5>No Cell Lines Yet</h5>
+                        <p class="text-muted">Get started by registering your first cell line.</p>
+                        <a href="{{ url_for('new_cell_line') }}" class="btn btn-primary">
+                            <i class="fas fa-plus me-2"></i> Register Cell Line
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        
+        <!-- Recent Activity Section -->
+        <div class="col-md-4">
+            <div class="card culture-card">
+                <div class="card-header">
+                    <i class="fas fa-history me-2"></i> Recent Activity
+                </div>
+                <div class="card-body p-0">
+                    {% if recent_logs %}
+                    <ul class="list-group list-group-flush">
+                        {% for log in recent_logs %}
+                        <li class="list-group-item">
+                            <div class="d-flex w-100 justify-content-between">
+                                <h6 class="mb-1">{{ log.cell_line.name }}</h6>
+                                <small class="text-muted">{{ log.date.strftime('%Y-%m-%d') }}</small>
+                            </div>
+                            <p class="mb-1">{{ log.vials_used }} vial(s) used for {{ log.purpose }}</p>
+                            <small>By {{ log.user.username }}</small>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    {% else %}
+                    <div class="text-center py-4">
+                        <p class="text-muted mb-0">No recent activity</p>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Culture Tracking Section -->
+    <div class="row mb-4">
+        <div class="col-md-8">
+            <div class="card culture-card">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <div>
+                        <i class="fas fa-flask-vial me-2"></i> Active Cultures
+                    </div>
+                    <a href="{{ url_for('culture.new_culture') }}" class="btn btn-sm btn-primary">
+                        <i class="fas fa-plus"></i> Start New Culture
+                    </a>
+                </div>
+                <div class="card-body p-0">
+                    {% if active_cultures %}
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Cell Line</th>
+                                    <th>Started</th>
+                                    <th>Flask Type</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for culture in active_cultures %}
+                                <tr>
+                                    <td>{{ culture.cell_line.name }}</td>
+                                    <td>{{ culture.start_date.strftime('%Y-%m-%d') }}</td>
+                                    <td>{{ culture.flask_type }}/{{ culture.flask_size }}</td>
+                                    <td>
+                                        <a href="{{ url_for('culture.culture_detail', culture_id=culture.id) }}" class="btn btn-sm btn-info">
+                                            <i class="fas fa-eye"></i>
+                                        </a>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="text-center py-4">
+                        <p class="text-muted mb-0">No active cultures</p>
+                        <a href="{{ url_for('culture.new_culture') }}" class="btn btn-sm btn-outline-primary mt-2">
+                            <i class="fas fa-plus me-1"></i> Start New Culture
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+                <div class="card-footer text-center">
+                    <a href="{{ url_for('culture.cultures') }}" class="btn btn-sm btn-outline-secondary">
+                        View All Cultures
+                    </a>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Recent Activity Section Removed to Fix Duplicate -->
+        <div class="col-md-4">
+            <div class="card culture-card">
+                <div class="card-header">
+                    <i class="fas fa-calendar-check me-2"></i> Upcoming Tasks
+                </div>
+                <div class="card-body p-0">
+                    <div class="text-center py-4">
+                        <p class="text-muted mb-0">No upcoming tasks</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Recent Culture Observations -->
+    <div class="row mb-4">
+        <div class="col-md-12">
+            <div class="card culture-card">
+                <div class="card-header">
+                    <i class="fas fa-microscope me-2"></i> Recent Culture Observations
+                </div>
+                <div class="card-body p-0">
+                    {% if recent_observations %}
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Cell Line</th>
+                                    <th>Date</th>
+                                    <th>Confluency</th>
+                                    <th>Viability</th>
+                                    <th>Media Change</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for obs in recent_observations %}
+                                <tr>
+                                    <td>{{ obs.culture.cell_line.name }}</td>
+                                    <td>{{ obs.observation_date.strftime('%Y-%m-%d') }}</td>
+                                    <td>{{ obs.confluency or 'N/A' }}</td>
+                                    <td>{{ obs.viability or 'N/A' }}</td>
+                                    <td>
+                                        {% if obs.media_change %}
+                                        <span class="badge bg-success">Yes</span>
+                                        {% else %}
+                                        <span class="badge bg-secondary">No</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <a href="{{ url_for('culture.culture_detail', culture_id=obs.culture_id) }}" class="btn btn-sm btn-info">
+                                            <i class="fas fa-eye"></i>
+                                        </a>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="text-center py-4">
+                        <p class="text-muted mb-0">No recent observations</p>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    </div>
+    
+    <!-- Vial Distribution and Quick Access -->
+    <div class="row mb-4">
+        <!-- Vial Distribution -->
+        <div class="col-md-3 mb-3">
+            <div class="card h-100">
+                <div class="card-header">
+                    <i class="fas fa-chart-pie me-2"></i> Vial Distribution by Species
+                </div>
+                <div class="card-body d-flex align-items-center justify-content-center">
+                    <canvas id="vialDistributionChart" height="180"></canvas>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Quick Access -->
+        <div class="col-md-9 mb-3">  <!-- Changed from col-md-5 to col-md-9 -->
+            <div class="card h-100">
+                <div class="card-header">
+                    <i class="fas fa-bolt me-2"></i> Quick Access
+                </div>
+                <div class="card-body py-4">
+                    <div class="row">
+                        <div class="col-md-4 mb-2">
+                            <a href="{{ url_for('new_cell_line') }}" class="btn btn-outline-primary w-100 h-100 d-flex flex-column align-items-center justify-content-center py-3">
+                                <i class="fas fa-flask fa-lg mb-1"></i>
+                                <span>Register Cell Line</span>
+                            </a>
+                        </div>
+                        <div class="col-md-4 mb-2">  
+                            <a href="{{ url_for('freezer_map') }}" class="btn btn-outline-primary w-100 h-100 d-flex flex-column align-items-center justify-content-center py-3">
+                                <i class="fas fa-map-marked-alt fa-lg mb-1"></i>
+                                <span>Freezer Map</span>
+                            </a>
+                        </div>
+                        <div class="col-md-4 mb-2">  
+                            <a href="{{ url_for('analytics') }}" class="btn btn-outline-primary w-100 h-100 d-flex flex-column align-items-center justify-content-center py-3">
+                                <i class="fas fa-chart-bar fa-lg mb-1"></i>
+                                <span>Analytics</span>
+                            </a>
+                        </div>
+                        <div class="col-md-4 mb-2">  
+                            <a href="{{ url_for('search') }}?query=" class="btn btn-outline-primary w-100 h-100 d-flex flex-column align-items-center justify-content-center py-3">
+                                <i class="fas fa-search fa-lg mb-1"></i>
+                                <span>Advanced Search</span>
+                            </a>
+                        </div>
+                        <div class="col-md-4 mb-2">  
+                            <a href="{{ url_for('team.workspaces') }}" class="btn btn-outline-primary w-100 h-100 d-flex flex-column align-items-center justify-content-center py-3">
+                                <i class="fas fa-users fa-lg mb-1"></i>
+                                <span>Team Workspaces</span>
+                            </a>
+                        </div>
+                        <div class="col-md-4 mb-2">  <!-- Added culture tracking quick access -->
+                            <a href="{{ url_for('culture.new_culture') }}" class="btn btn-outline-primary w-100 h-100 d-flex flex-column align-items-center justify-content-center py-3">
+                                <i class="fas fa-flask-vial fa-lg mb-1"></i>
+                                <span>Start New Culture</span>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+    // Initialize vial distribution chart
+    document.addEventListener('DOMContentLoaded', function() {
+        const ctx = document.getElementById('vialDistributionChart').getContext('2d');
+        
+        // Prepare data from the server
+        const speciesLabels = [];
+        const vialCounts = [];
+        const backgroundColors = [
+            'rgba(54, 162, 235, 0.7)',
+            'rgba(255, 99, 132, 0.7)',
+            'rgba(255, 206, 86, 0.7)',
+            'rgba(75, 192, 192, 0.7)',
+            'rgba(153, 102, 255, 0.7)',
+            'rgba(255, 159, 64, 0.7)'
+        ];
+        
+        {% for species, count in vials_by_species.items() %}
+            speciesLabels.push('{{ species|capitalize }}');
+            vialCounts.push({{ count }});
+        {% endfor %}
+        
+        // Create the chart
+        new Chart(ctx, {
+            type: 'pie',
+            data: {
+                labels: speciesLabels,
+                datasets: [{
+                    data: vialCounts,
+                    backgroundColor: backgroundColors,
+                    borderColor: 'white',
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: true,
+                plugins: {
+                    legend: {
+                        position: 'right',
+                        labels: {
+                            boxWidth: 12,
+                            font: {
+                                size: 11
+                            }
+                        }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                const label = context.label || '';
+                                const value = context.raw || 0;
+                                const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                const percentage = Math.round((value / total) * 100);
+                                return `${label}: ${value} vials (${percentage}%)`;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        
+        // Animate stats cards
+        anime({
+            targets: '.stats-card',
+            scale: [0.9, 1],
+            opacity: [0, 1],
+            delay: anime.stagger(100),
+            duration: 800,
+            easing: 'easeOutExpo'
+        });
+        
+        // Animate table rows
+        anime({
+            targets: 'tbody tr',
+            translateX: [-20, 0],
+            opacity: [0, 1],
+            delay: anime.stagger(50),
+            duration: 800,
+            easing: 'easeOutQuad'
+        });
+        
+        // Animate recent activity items
+        anime({
+            targets: '.list-group-item',
+            translateY: [20, 0],
+            opacity: [0, 1],
+            delay: anime.stagger(100),
+            duration: 800,
+            easing: 'easeOutQuad'
+        });
+        
+        // Animate quick access buttons
+        anime({
+            targets: '.btn-outline-primary',
+            scale: [0.9, 1],
+            opacity: [0, 1],
+            delay: anime.stagger(100, {start: 500}),
+            duration: 800,
+            easing: 'easeOutElastic(1, .5)'
+        });
+        
+        // Pulse animation for low stock alerts
+        if (document.querySelector('.low-stock-alert')) {
+            anime({
+                targets: '.low-stock-alert',
+                scale: [1, 1.03, 1],
+                duration: 2000,
+                loop: true,
+                easing: 'easeInOutQuad'
+            });
+        }
+    });
+</script>
+{% endblock %}
+
+{% endblock %}

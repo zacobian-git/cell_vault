@@ -1,0 +1,61 @@
+<!-- Notification Dropdown Component -->
+<li class="nav-item dropdown">
+    <a class="nav-link dropdown-toggle position-relative" href="#" id="notificationDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+        <i class="fas fa-bell"></i>
+        {% if notification_count > 0 %}
+        <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
+            {{ notification_count }}
+            <span class="visually-hidden">unread notifications</span>
+        </span>
+        {% endif %}
+    </a>
+    <ul class="dropdown-menu dropdown-menu-end notification-dropdown" aria-labelledby="notificationDropdown" style="width: 300px;">
+        <li>
+            <h6 class="dropdown-header d-flex justify-content-between align-items-center">
+                Notifications
+                {% if notification_count > 0 %}
+                <form action="{{ url_for('team.mark_all_notifications_read') }}" method="post" class="d-inline">
+                    <button type="submit" class="btn btn-sm btn-link p-0 text-decoration-none">Mark all as read</button>
+                </form>
+                {% endif %}
+            </h6>
+        </li>
+        
+        {% if notifications %}
+            {% for notification in notifications %}
+            <li>
+                <a class="dropdown-item {% if not notification.is_read %}fw-bold{% endif %}" href="#">
+                    <div class="d-flex w-100 justify-content-between">
+                        <small class="text-muted">{{ notification.created_at.strftime('%m/%d %H:%M') }}</small>
+                        <form action="{{ url_for('team.mark_notification_read_from_list', notification_id=notification.id) }}" method="post" class="d-inline">
+                            <button type="submit" class="btn btn-sm btn-link p-0 text-decoration-none">
+                                <i class="fas fa-check"></i>
+                            </button>
+                        </form>
+                    </div>
+                    <p class="mb-0 text-truncate">{{ notification.message }}</p>
+                </a>
+            </li>
+            {% endfor %}
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item text-center" href="{{ url_for('team.view_notifications') }}">View all notifications</a></li>
+        {% else %}
+            <li><span class="dropdown-item text-muted">No notifications</span></li>
+        {% endif %}
+    </ul>
+</li>
+
+<style>
+    .notification-dropdown {
+        max-height: 400px;
+        overflow-y: auto;
+        opacity: 0;
+        transform: translateY(-10px);
+        transition: all 0.3s ease;
+    }
+    
+    .notification-dropdown.show {
+        opacity: 1;
+        transform: translateY(0);
+    }
+</style>

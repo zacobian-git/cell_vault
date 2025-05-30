@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block title %}Edit Batch{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <div class="row">
+        <div class="col-md-8 offset-md-2">
+            <div class="card">
+                <div class="card-header bg-primary text-white">
+                    <h4 class="mb-0">Edit Batch for {{ cell_line.name }}</h4>
+                </div>
+                <div class="card-body">
+                    <form method="POST" action="{{ url_for('edit_batch', batch_id=batch.id) }}">
+                        {{ form.hidden_tag() }}
+                        <div class="mb-3">
+                            {{ form.batch_number.label(class="form-label") }}
+                            {{ form.batch_number(class="form-control") }}
+                            {% if form.batch_number.errors %}
+                                <div class="text-danger">
+                                    {% for error in form.batch_number.errors %}
+                                        <span>{{ error }}</span>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                        </div>
+                        <div class="mb-3">
+                            {{ form.thawing_date.label(class="form-label") }}
+                            {{ form.thawing_date(class="form-control", type="date") }}
+                            {% if form.thawing_date.errors %}
+                                <div class="text-danger">
+                                    {% for error in form.thawing_date.errors %}
+                                        <span>{{ error }}</span>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                        </div>
+                        <div class="mb-3">
+                            {{ form.expansion_details.label(class="form-label") }}
+                            {{ form.expansion_details(class="form-control", rows=3) }}
+                            {% if form.expansion_details.errors %}
+                                <div class="text-danger">
+                                    {% for error in form.expansion_details.errors %}
+                                        <span>{{ error }}</span>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                        </div>
+                        <div class="mb-3">
+                            {{ form.cryopreservation_date.label(class="form-label") }}
+                            {{ form.cryopreservation_date(class="form-control", type="date") }}
+                            {% if form.cryopreservation_date.errors %}
+                                <div class="text-danger">
+                                    {% for error in form.cryopreservation_date.errors %}
+                                        <span>{{ error }}</span>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                        </div>
+                        <div class="mb-3">
+                            {{ form.vial_count.label(class="form-label") }}
+                            {{ form.vial_count(class="form-control") }}
+                            {% if form.vial_count.errors %}
+                                <div class="text-danger">
+                                    {% for error in form.vial_count.errors %}
+                                        <span>{{ error }}</span>
+                                    {% endfor %}
+                                </div>
+                            {% endif %}
+                        </div>
+                        <div class="d-grid gap-2">
+                            {{ form.submit(class="btn btn-primary") }}
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

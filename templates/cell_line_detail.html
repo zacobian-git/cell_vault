@@ -1,0 +1,576 @@
+{% extends "base.html" %}
+
+{% block title %}{{ cell_line.name }}{% endblock %}
+
+{% block content %}
+<div class="detail-header mb-4">
+    <h1 class="fw-bold display-5">{{ cell_line.name }}</h1>
+    <p class="lead text-secondary">{{ cell_line.species }} | {{ cell_line.cell_type }}</p>
+    <div class="detail-actions d-flex flex-wrap gap-2 mt-3">
+        {% if cell_line.user_id == current_user.id or (current_user.has_permission('edit_cell_line') and current_user.role_info.name in ['admin', 'member']) %}
+        <a href="{{ url_for('edit_cell_line', cell_line_id=cell_line.id) }}" class="btn btn-outline-secondary">
+            <i class="fas fa-edit me-2"></i> Edit Cell Line
+        </a>
+        {% endif %}
+        {% if cell_line.user_id == current_user.id or (current_user.has_permission('create_storage') and current_user.role_info.name in ['admin', 'member']) %}
+        <a href="{{ url_for('new_storage_location', cell_line_id=cell_line.id) }}" class="btn btn-outline-info">
+            <i class="fas fa-map-marker-alt me-2"></i> Add Storage Location
+        </a>
+        {% endif %}
+        {% if cell_line.user_id == current_user.id or (current_user.has_permission('create_batch') and current_user.role_info.name in ['admin', 'member']) %}
+        <a href="{{ url_for('new_batch', cell_line_id=cell_line.id) }}" class="btn btn-outline-success">
+            <i class="fas fa-boxes me-2"></i> Add Batch
+        </a>
+        {% endif %}
+        {% if cell_line.user_id == current_user.id or (current_user.has_permission('create_usage_log') and current_user.role_info.name in ['admin', 'member']) %}
+        <a href="{{ url_for('new_usage_log', cell_line_id=cell_line.id) }}" class="btn btn-outline-warning">
+            <i class="fas fa-clipboard-list me-2"></i> Log Usage
+        </a>
+        {% endif %}
+        {% if cell_line.user_id == current_user.id or (current_user.has_permission('upload_document') and current_user.role_info.name in ['admin', 'member']) %}
+        <a href="{{ url_for('new_document', cell_line_id=cell_line.id) }}" class="btn btn-outline-primary">
+            <i class="fas fa-file-upload me-2"></i> Upload Document
+        </a>
+        {% endif %}
+        {% if cell_line.user_id == current_user.id or (current_user.has_permission('delete_cell_line') and current_user.role_info.name == 'admin') %}
+        <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteModal">
+            <i class="fas fa-trash-alt me-2"></i> Delete Cell Line
+        </button>
+        {% endif %}
+    </div>
+    
+    <!-- Delete Confirmation Modal -->
+    <div class="modal fade" id="deleteModal" tabindex="-1" aria-labelledby="deleteModalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="deleteModalLabel">Delete Cell Line</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    Are you sure you want to delete this cell line and all its related data (storage locations, batches, usage logs, documents)?
+                    <div class="alert alert-danger mt-3">
+                        <i class="fas fa-exclamation-triangle me-2"></i> This action cannot be undone!
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <form action="{{ url_for('delete_cell_line', cell_line_id=cell_line.id) }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-danger">Delete Permanently</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="detail-tabs">
+    <ul class="nav nav-tabs nav-justified mb-3" id="cellLineTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="info-tab" data-bs-toggle="tab" data-bs-target="#info" type="button" role="tab" aria-controls="info" aria-selected="true">
+                <i class="fas fa-info-circle me-2"></i> Serial Information
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="batches-tab" data-bs-toggle="tab" data-bs-target="#batches" type="button" role="tab" aria-controls="batches" aria-selected="false">
+                <i class="fas fa-boxes me-2"></i> Batches
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="storage-tab" data-bs-toggle="tab" data-bs-target="#storage" type="button" role="tab" aria-controls="storage" aria-selected="false">
+                <i class="fas fa-map-marker-alt me-2"></i> Storage
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="usage-tab" data-bs-toggle="tab" data-bs-target="#usage" type="button" role="tab" aria-controls="usage" aria-selected="false">
+                <i class="fas fa-clipboard-list me-2"></i> Usage History
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="documents-tab" data-bs-toggle="tab" data-bs-target="#documents" type="button" role="tab" aria-controls="documents" aria-selected="false">
+                <i class="fas fa-file-alt me-2"></i> Documents
+            </button>
+        </li>
+    </ul>
+    <div class="tab-content" id="cellLineTabsContent">
+        <!-- Information Tab -->
+        <div class="tab-pane fade show active" id="info" role="tabpanel" aria-labelledby="info-tab">
+            <div class="row g-4">
+                <div class="col-md-6">
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body">
+                            <h4 class="mb-3 fw-semibold"><i class="fas fa-dna me-2"></i>Cell Line Details</h4>
+                            <table class="table table-borderless mb-0">
+                                <tbody>
+                                    <tr>
+                                        <th width="30%">Name</th>
+                                        <td>{{ cell_line.name }}</td>
+                                    </tr>
+                                    <tr>
+                                        <th>Source</th>
+                                        <td>{{ cell_line.source }}</td>
+                                    </tr>
+                                    <tr>
+                                        <th>Species</th>
+                                        <td>{{ cell_line.species }}</td>
+                                    </tr>
+                                    <tr>
+                                        <th>Cell Type</th>
+                                        <td>{{ cell_line.cell_type }}</td>
+                                    </tr>
+                                    <tr>
+                                        <th>Passage Number</th>
+                                        <td>{{ cell_line.passage_number }}</td>
+                                    </tr>
+                                    <tr>
+                                        <th>Growth Medium</th>
+                                        <td>{{ cell_line.growth_medium or 'Not specified' }}</td>
+                                    </tr>
+                                    <tr>
+                                        <th>Culture Conditions</th>
+                                        <td>{{ cell_line.culture_conditions or 'Not specified' }}</td>
+                                    </tr>
+                                    <tr>
+                                        <th>Doubling Time</th>
+                                        <td>{{ cell_line.doubling_time or 'Not specified' }}</td>
+                                    </tr>
+                                    <tr>
+                                        <th>Genetic Modifications</th>
+                                        <td>{{ cell_line.genetic_modification or 'None' }}</td>
+                                    </tr>
+                                    <tr>
+                                        <th>Contamination Status</th>
+                                        <td>
+                                            {% if cell_line.contamination_status == 'negative' %}
+                                            <span class="badge bg-success">Negative (Clean)</span>
+                                            {% elif cell_line.contamination_status == 'positive' %}
+                                            <span class="badge bg-danger">Positive (Contaminated)</span>
+                                            {% else %}
+                                            <span class="badge bg-warning">Not Tested</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <th>Registration Date</th>
+                                        <td>{{ cell_line.date_created.strftime('%Y-%m-%d') }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="card shadow-sm border-0 mt-4">
+                        <div class="card-body">
+                            <h4 class="mb-3 mt-2 fw-semibold"><i class="fas fa-info-circle me-2"></i>Additional Information</h4>
+                            <table class="table table-borderless mb-0">
+                                <tbody>
+                                    <tr>
+                                        <th width="30%">Description</th>
+                                        <td>{{ cell_line.description or 'No description provided.' }}</td>
+                                    </tr>
+                                    <tr>
+                                        <th>Special Properties</th>
+                                        <td>{{ cell_line.special_properties or 'None specified.' }}</td>
+                                    </tr>
+                                    <tr>
+                                        <th>Applications</th>
+                                        <td>{{ cell_line.applications or 'None specified.' }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="card shadow-sm border-0 mb-4">
+                        <div class="card-body">
+                            <h4 class="mb-3 fw-semibold"><i class="fas fa-warehouse me-2"></i>Inventory Summary</h4>
+                            <div class="row text-center">
+                                <div class="col-md-4">
+                                    <h2 class="mb-0 text-primary">{{ batches|length }}</h2>
+                                    <p class="text-muted">Batches</p>
+                                </div>
+                                <div class="col-md-4">
+                                    <h2 class="mb-0 text-success">
+                                            {{ batches|sum(attribute='vial_count') }}
+                                    </h2>
+                                    <p class="text-muted">Vials Available</p>
+                                </div>
+                                <div class="col-md-4">
+                                    <h2 class="mb-0 text-info">{{ storage_locations|length }}</h2>
+                                    <p class="text-muted">Storage Locations</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="card shadow-sm border-0" style="background: linear-gradient(135deg, #f8fafc 60%, #e0e7ef 100%);">
+                        <div class="card-body d-flex flex-column align-items-center">
+                            <h4 class="mb-3 fw-semibold"><i class="fas fa-qrcode me-2"></i>QR Code</h4>
+                            <div class="qr-container p-3 rounded-3 border border-2 border-info bg-white" style="display: flex; justify-content: center; align-items: center; min-height: 220px;">
+                                <div class="qr-code" id="cellLineQR" style="width: 200px; height: 200px;"></div>
+                            </div>
+                        </div>
+                    </div>
+                    {% set cellLineData = {
+    'id': cell_line.id,
+    'name': cell_line.name,
+    'species': cell_line.species,
+    'cell_type': cell_line.cell_type,
+    'source': cell_line.source,
+    'passage_number': cell_line.passage_number,
+    'growth_medium': cell_line.growth_medium or 'Not specified',
+    'culture_conditions': cell_line.culture_conditions or 'Not specified',
+    'doubling_time': cell_line.doubling_time or 'Not specified',
+    'contamination_status': cell_line.contamination_status,
+    'genetic_modification': cell_line.genetic_modification or 'None',
+    'registration_date': cell_line.date_created.strftime('%Y-%m-%d')
+} %}
+                    <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js"></script>
+                    <script>
+                        document.addEventListener('DOMContentLoaded', function() {
+                            if (typeof QRCode === 'undefined') {
+                                document.getElementById('cellLineQR').innerHTML = '<p class="text-danger">QR Code library failed to load</p>';
+                                return;
+                            }
+                            const cellLineData = {{ cellLineData|tojson }};
+                            try {
+                                const qrElement = document.getElementById('cellLineQR');
+                                qrElement.innerHTML = '';
+                                const canvas = document.createElement('canvas');
+                                qrElement.appendChild(canvas);
+                                QRCode.toCanvas(
+                                    canvas,
+                                    JSON.stringify(cellLineData),
+                                    { 
+                                        width: 200,
+                                        margin: 1,
+                                        color: {
+                                            dark: '#0d6efd',
+                                            light: '#ffffff'
+                                        }
+                                    },
+                                    function (error) {
+                                        if (error) {
+                                            qrElement.innerHTML = '<p class="text-danger">Failed to generate QR code</p>';
+                                        }
+                                    }
+                                );
+                            } catch (error) {
+                                document.getElementById('cellLineQR').innerHTML = '<p class="text-danger">QR code generation failed</p>';
+                            }
+                        });
+                    </script>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Storage Locations Tab -->
+        <div class="tab-pane fade" id="storage" role="tabpanel" aria-labelledby="storage-tab">
+            <div class="card shadow-sm border-0">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h4 class="fw-semibold"><i class="fas fa-map-marker-alt me-2"></i>Storage Locations</h4>
+                        <a href="{{ url_for('new_storage_location', cell_line_id=cell_line.id) }}" class="btn btn-info">
+                            <i class="fas fa-plus me-2"></i> Add Location
+                        </a>
+                    </div>
+                    {% if storage_locations %}
+                    <div class="table-responsive">
+                        <table class="table align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Room</th>
+                                    <th>Freezer</th>
+                                    <th>Rack/Shelf/Box</th>
+                                    <th>Position</th>
+                                    <th>Date Added</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for location in storage_locations %}
+                                <tr>
+                                    <td>{{ location.room_number }}</td>
+                                    <td>{{ location.freezer_name }}</td>
+                                    <td>{{ location.rack_shelf_box }}</td>
+                                    <td>{{ location.vial_position }}</td>
+                                    <td>{{ location.date_added.strftime('%Y-%m-%d') }}</td>
+                                    <td>
+                                        <div class="btn-group">
+                                            <a href="{{ url_for('edit_storage_location', storage_id=location.id) }}" class="btn btn-sm btn-outline-secondary">
+                                                <i class="fas fa-edit"></i> Edit
+                                            </a>
+                                            <form action="{{ url_for('delete_storage_location', storage_id=location.id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete this storage location?');">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger">
+                                                    <i class="fas fa-trash-alt"></i> Delete
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="text-center py-4">
+                        <div class="mb-3">
+                            <i class="fas fa-map-marker-alt fa-3x text-muted"></i>
+                        </div>
+                        <h5>No Storage Locations</h5>
+                        <p class="text-muted">Add storage locations to track where your cell line vials are stored.</p>
+                        <a href="{{ url_for('new_storage_location', cell_line_id=cell_line.id) }}" class="btn btn-info">
+                            <i class="fas fa-plus me-2"></i> Add Storage Location
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        
+        <!-- Batches Tab -->
+        <div class="tab-pane fade" id="batches" role="tabpanel" aria-labelledby="batches-tab">
+            <div class="card shadow-sm border-0">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h4 class="fw-semibold"><i class="fas fa-boxes me-2"></i>Batches</h4>
+                        <a href="{{ url_for('new_batch', cell_line_id=cell_line.id) }}" class="btn btn-success">
+                            <i class="fas fa-plus me-2"></i> Add Batch
+                        </a>
+                    </div>
+                    {% if batches %}
+                    <div class="table-responsive">
+                        <table class="table align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Batch Number</th>
+                                    <th>Thawing Date</th>
+                                    <th>Cryopreservation Date</th>
+                                    <th>Vials Available</th>
+                                    <th>Date Added</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for batch in batches %}
+                                <tr>
+                                    <td>{{ batch.batch_number }}</td>
+                                    <td>{{ batch.thawing_date.strftime('%Y-%m-%d') if batch.thawing_date else 'N/A' }}</td>
+                                    <td>{{ batch.cryopreservation_date.strftime('%Y-%m-%d') if batch.cryopreservation_date else 'N/A' }}</td>
+                                    <td>
+                                        <span id="vial-count-{{ batch.id }}">{{ batch.vial_count }}</span>
+                                    </td>
+                                    <td>{{ batch.date_added.strftime('%Y-%m-%d') }}</td>
+                                    <td>
+                                        <div class="btn-group">
+                                            <a href="{{ url_for('edit_batch', batch_id=batch.id) }}" class="btn btn-sm btn-outline-secondary">
+                                                <i class="fas fa-edit"></i> Edit
+                                            </a>
+                                            <form action="{{ url_for('delete_batch', batch_id=batch.id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete this batch?');">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger">
+                                                    <i class="fas fa-trash-alt"></i> Delete
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="text-center py-4">
+                        <div class="mb-3">
+                            <i class="fas fa-boxes fa-3x text-muted"></i>
+                        </div>
+                        <h5>No Batches</h5>
+                        <p class="text-muted">Add batch information to track vial inventory and cryopreservation details.</p>
+                        <a href="{{ url_for('new_batch', cell_line_id=cell_line.id) }}" class="btn btn-success">
+                            <i class="fas fa-plus me-2"></i> Add Batch
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        
+        <!-- Usage History Tab -->
+        <div class="tab-pane fade" id="usage" role="tabpanel" aria-labelledby="usage-tab">
+            <div class="card shadow-sm border-0">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h4 class="fw-semibold"><i class="fas fa-clipboard-list me-2"></i>Usage History</h4>
+                        <a href="{{ url_for('new_usage_log', cell_line_id=cell_line.id) }}" class="btn btn-warning">
+                            <i class="fas fa-plus me-2"></i> Log Usage
+                        </a>
+                    </div>
+                    {% if usage_logs %}
+                    <div class="table-responsive">
+                        <table class="table align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Purpose</th>
+                                    <th>Vials Used</th>
+                                    <th>Notes</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for log in usage_logs %}
+                                <tr>
+                                    <td>{{ log.date.strftime('%Y-%m-%d') }}</td>
+                                    <td>{{ log.purpose }}</td>
+                                    <td>{{ log.vials_used }}</td>
+                                    <td>{{ log.notes or 'N/A' }}</td>
+                                    <td>
+                                        <div class="btn-group">
+                                            <a href="{{ url_for('edit_usage_log', usage_id=log.id) }}" class="btn btn-sm btn-outline-secondary">
+                                                <i class="fas fa-edit"></i> Edit
+                                            </a>
+                                            <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteUsageModal{{ log.id }}">
+                                                <i class="fas fa-trash"></i> Delete
+                                            </button>
+                                        </div>
+                                        
+                                        <!-- Delete Usage Log Modal -->
+                                        <div class="modal fade" id="deleteUsageModal{{ log.id }}" tabindex="-1" aria-labelledby="deleteUsageModalLabel{{ log.id }}" aria-hidden="true">
+                                            <div class="modal-dialog">
+                                                <div class="modal-content">
+                                                    <div class="modal-header">
+                                                        <h5 class="modal-title" id="deleteUsageModalLabel{{ log.id }}">Confirm Deletion</h5>
+                                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                                    </div>
+                                                    <div class="modal-body">
+                                                        Are you sure you want to delete this usage log? This action cannot be undone.
+                                                    </div>
+                                                    <div class="modal-footer">
+                                                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                                                        <form action="{{ url_for('delete_usage_log', usage_id=log.id) }}" method="POST">
+                                                            <button type="submit" class="btn btn-danger">Delete</button>
+                                                        </form>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="text-center py-4">
+                        <div class="mb-3">
+                            <i class="fas fa-clipboard-list fa-3x text-muted"></i>
+                        </div>
+                        <h5>No Usage History</h5>
+                        <p class="text-muted">Log usage to track when and why cell line vials are used.</p>
+                        <a href="{{ url_for('new_usage_log', cell_line_id=cell_line.id) }}" class="btn btn-warning">
+                            <i class="fas fa-plus me-2"></i> Log Usage
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        
+        <!-- Documents Tab -->
+        <div class="tab-pane fade" id="documents" role="tabpanel" aria-labelledby="documents-tab">
+            <div class="card shadow-sm border-0">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h4 class="fw-semibold"><i class="fas fa-file-alt me-2"></i>Documents</h4>
+                        <a href="{{ url_for('new_document', cell_line_id=cell_line.id) }}" class="btn btn-primary">
+                            <i class="fas fa-plus me-2"></i> Upload Document
+                        </a>
+                    </div>
+                    {% if documents %}
+                    <div class="row g-3">
+                        {% for document in documents %}
+                        <div class="col-md-4">
+                            <div class="card h-100 border-0 shadow-sm">
+                                <div class="card-header bg-light border-0">
+                                    <h5 class="mb-0">{{ document.title }}</h5>
+                                </div>
+                                <div class="card-body">
+                                    <p><strong>Type:</strong> {{ document.document_type }}</p>
+                                    <p><strong>Uploaded:</strong> {{ document.upload_date.strftime('%Y-%m-%d') }}</p>
+                                    <p>{{ document.description or 'No description provided.' }}</p>
+                                </div>
+                                <div class="card-footer bg-white border-0">
+                                    {% if document.file_path %}
+                                    <a href="{{ url_for('uploaded_file', filename=document.file_path) }}" class="btn btn-outline-primary w-100" target="_blank">
+                                        <i class="fas fa-download me-2"></i> Download
+                                    </a>
+                                    {% else %}
+                                    <button class="btn btn-outline-secondary w-100" disabled>
+                                        <i class="fas fa-file-alt me-2"></i> No File
+                                    </button>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="text-center py-4">
+                        <div class="mb-3">
+                            <i class="fas fa-file-alt fa-3x text-muted"></i>
+                        </div>
+                        <h5>No Documents</h5>
+                        <p class="text-muted">Upload documents such as STR authentication, mycoplasma test reports, or certificates.</p>
+                        <a href="{{ url_for('new_document', cell_line_id=cell_line.id) }}" class="btn btn-primary">
+                            <i class="fas fa-plus me-2"></i> Upload Document
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        // Animate tab transitions
+        const tabLinks = document.querySelectorAll('.nav-link[data-bs-toggle="tab"]');
+        tabLinks.forEach(tab => {
+            tab.addEventListener('shown.bs.tab', function(event) {
+                const targetId = event.target.getAttribute('data-bs-target');
+                const targetContent = document.querySelector(targetId);
+                anime({
+                    targets: targetContent,
+                    opacity: [0, 1],
+                    translateY: [10, 0],
+                    duration: 500,
+                    easing: 'easeOutQuad'
+                });
+            });
+        });
+        
+        // Animate tables
+        anime({
+            targets: 'tbody tr',
+            translateX: [-20, 0],
+            opacity: [0, 1],
+            delay: anime.stagger(50),
+            duration: 800,
+            easing: 'easeOutQuad'
+        });
+        
+        // Animate document cards
+        anime({
+            targets: '.card',
+            scale: [0.95, 1],
+            opacity: [0, 1],
+            delay: anime.stagger(100),
+            duration: 800,
+            easing: 'easeOutExpo'
+        });
+    });
+</script>
+{% endblock %}

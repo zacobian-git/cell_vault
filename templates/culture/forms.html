@@ -1,0 +1,310 @@
+{% extends "base.html" %}
+
+{% block title %}
+    {% if 'observation' in request.path %}
+        Add Observation
+    {% elif 'passaging' in request.path %}
+        Log Passaging
+    {% elif 'cryothaw' in request.path %}
+        Log Cryo/Thaw
+    {% else %}
+        Culture Form
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="container">
+    <nav aria-label="breadcrumb" class="mb-4">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{{ url_for('culture.cultures') }}">Cultures</a></li>
+            <li class="breadcrumb-item"><a href="{{ url_for('culture.culture_detail', culture_id=culture.id) }}">{{ culture.cell_line.name }} Culture</a></li>
+            <li class="breadcrumb-item active">
+                {% if 'observation' in request.path %}
+                    Add Observation
+                {% elif 'passaging' in request.path %}
+                    Log Passaging
+                {% elif 'cryothaw' in request.path %}
+                    Log Cryo/Thaw
+                {% endif %}
+            </li>
+        </ol>
+    </nav>
+
+    <div class="card">
+        <div class="card-header {% if 'observation' in request.path %}bg-success{% elif 'passaging' in request.path %}bg-info{% elif 'cryothaw' in request.path %}bg-warning{% else %}bg-primary{% endif %} text-white">
+            <h5 class="mb-0">
+                {% if 'observation' in request.path %}
+                    <i class="fas fa-clipboard-check"></i> Add Observation
+                {% elif 'passaging' in request.path %}
+                    <i class="fas fa-code-branch"></i> Log Passaging
+                {% elif 'cryothaw' in request.path %}
+                    <i class="fas fa-snowflake"></i> Log Cryo/Thaw
+                {% endif %}
+                for {{ culture.cell_line.name }}
+            </h5>
+        </div>
+        <div class="card-body">
+            <form method="POST">
+                {{ form.hidden_tag() }}
+                
+                {% if 'observation' in request.path %}
+                    <!-- Observation Form Fields -->
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <div class="form-group mb-3">
+                                {{ form.observation_date.label(class="form-label") }}
+                                {% if form.observation_date.errors %}
+                                    {{ form.observation_date(class="form-control is-invalid") }}
+                                    <div class="invalid-feedback">
+                                        {% for error in form.observation_date.errors %}
+                                            {{ error }}
+                                        {% endfor %}
+                                    </div>
+                                {% else %}
+                                    {{ form.observation_date(class="form-control") }}
+                                {% endif %}
+                                <small class="form-text text-muted">Format: YYYY-MM-DD HH:MM</small>
+                            </div>
+                            
+                            <div class="form-group mb-3">
+                                {{ form.confluency.label(class="form-label") }}
+                                {{ form.confluency(class="form-control", placeholder="e.g., 70%") }}
+                            </div>
+                            
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="form-group mb-3">
+                                        {{ form.cell_count.label(class="form-label") }}
+                                        {{ form.cell_count(class="form-control", placeholder="e.g., 2.5 x 10^6") }}
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="form-group mb-3">
+                                        {{ form.viability.label(class="form-label") }}
+                                        {{ form.viability(class="form-control", placeholder="e.g., 95%") }}
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="form-group mb-3">
+                                {{ form.next_observation.label(class="form-label") }}
+                                {{ form.next_observation(class="form-control") }}
+                                <small class="form-text text-muted">Format: YYYY-MM-DD HH:MM</small>
+                            </div>
+                        </div>
+                        
+                        <div class="col-md-6">
+                            <div class="form-group mb-3">
+                                {{ form.morphology.label(class="form-label") }}
+                                {{ form.morphology(class="form-control", rows=3, placeholder="Describe cell appearance, shape, etc.") }}
+                            </div>
+                            
+                            <div class="form-check mb-3">
+                                {{ form.media_change(class="form-check-input") }}
+                                {{ form.media_change.label(class="form-check-label") }}
+                            </div>
+                            
+                            <div class="form-group mb-3" id="mediaCompositionGroup">
+                                {{ form.media_composition.label(class="form-label") }}
+                                {{ form.media_composition(class="form-control", rows=2, placeholder="Only if media was changed") }}
+                            </div>
+                            
+                            <div class="form-group mb-3">
+                                {{ form.notes.label(class="form-label") }}
+                                {{ form.notes(class="form-control", rows=3) }}
+                            </div>
+                        </div>
+                    </div>
+                    
+                {% elif 'passaging' in request.path %}
+                    <!-- Passaging Form Fields -->
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <div class="form-group mb-3">
+                                {{ form.passage_date.label(class="form-label") }}
+                                {% if form.passage_date.errors %}
+                                    {{ form.passage_date(class="form-control is-invalid") }}
+                                    <div class="invalid-feedback">
+                                        {% for error in form.passage_date.errors %}
+                                            {{ error }}
+                                        {% endfor %}
+                                    </div>
+                                {% else %}
+                                    {{ form.passage_date(class="form-control") }}
+                                {% endif %}
+                                <small class="form-text text-muted">Format: YYYY-MM-DD HH:MM</small>
+                            </div>
+                            
+                            <div class="form-group mb-3">
+                                {{ form.trypsinization_volume.label(class="form-label") }}
+                                {{ form.trypsinization_volume(class="form-control", placeholder="e.g., 2 mL") }}
+                            </div>
+                        </div>
+                        
+                        <div class="col-md-6">
+                            <div class="form-group mb-3">
+                                {{ form.split_ratio.label(class="form-label") }}
+                                {% if form.split_ratio.errors %}
+                                    {{ form.split_ratio(class="form-control is-invalid") }}
+                                    <div class="invalid-feedback">
+                                        {% for error in form.split_ratio.errors %}
+                                            {{ error }}
+                                        {% endfor %}
+                                    </div>
+                                {% else %}
+                                    {{ form.split_ratio(class="form-control", placeholder="e.g., 1:3 or 1:5") }}
+                                {% endif %}
+                            </div>
+                            
+                            <div class="form-group mb-3">
+                                {{ form.new_passage_number.label(class="form-label") }}
+                                {% if form.new_passage_number.errors %}
+                                    {{ form.new_passage_number(class="form-control is-invalid") }}
+                                    <div class="invalid-feedback">
+                                        {% for error in form.new_passage_number.errors %}
+                                            {{ error }}
+                                        {% endfor %}
+                                    </div>
+                                {% else %}
+                                    {{ form.new_passage_number(class="form-control") }}
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="form-group mb-3">
+                        {{ form.notes.label(class="form-label") }}
+                        {{ form.notes(class="form-control", rows=3) }}
+                    </div>
+                    
+                {% elif 'cryothaw' in request.path %}
+                    <!-- Cryo/Thaw Form Fields -->
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <div class="form-group mb-3">
+                                {{ form.log_date.label(class="form-label") }}
+                                {% if form.log_date.errors %}
+                                    {{ form.log_date(class="form-control is-invalid") }}
+                                    <div class="invalid-feedback">
+                                        {% for error in form.log_date.errors %}
+                                            {{ error }}
+                                        {% endfor %}
+                                    </div>
+                                {% else %}
+                                    {{ form.log_date(class="form-control") }}
+                                {% endif %}
+                                <small class="form-text text-muted">Format: YYYY-MM-DD HH:MM</small>
+                            </div>
+                            
+                            <div class="form-group mb-3">
+                                {{ form.log_type.label(class="form-label") }}
+                                {% if form.log_type.errors %}
+                                    {{ form.log_type(class="form-control is-invalid") }}
+                                    <div class="invalid-feedback">
+                                        {% for error in form.log_type.errors %}
+                                            {{ error }}
+                                        {% endfor %}
+                                    </div>
+                                {% else %}
+                                    {{ form.log_type(class="form-control") }}
+                                {% endif %}
+                            </div>
+                            
+                            <div class="form-group mb-3">
+                                {{ form.vial_id.label(class="form-label") }}
+                                {% if form.vial_id.errors %}
+                                    {{ form.vial_id(class="form-control is-invalid") }}
+                                    <div class="invalid-feedback">
+                                        {% for error in form.vial_id.errors %}
+                                            {{ error }}
+                                        {% endfor %}
+                                    </div>
+                                {% else %}
+                                    {{ form.vial_id(class="form-control", placeholder="e.g., CV-001 or unique identifier") }}
+                                {% endif %}
+                            </div>
+                        </div>
+                        
+                        <div class="col-md-6">
+                            <div class="form-group mb-3">
+                                {{ form.cell_density.label(class="form-label") }}
+                                {{ form.cell_density(class="form-control", placeholder="e.g., 1 x 10^6 cells/mL") }}
+                            </div>
+                            
+                            <div class="form-group mb-3" id="freezingMediaGroup">
+                                {{ form.freezing_media.label(class="form-label") }}
+                                {{ form.freezing_media(class="form-control", rows=2, placeholder="e.g., 90% FBS + 10% DMSO") }}
+                            </div>
+                            
+                            <div class="form-group mb-3" id="storageLocationGroup">
+                                {{ form.storage_location.label(class="form-label") }}
+                                {{ form.storage_location(class="form-control", placeholder="e.g., LN2 Tank 1, Box A, Position A3") }}
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="form-group mb-3">
+                        {{ form.notes.label(class="form-label") }}
+                        {{ form.notes(class="form-control", rows=3) }}
+                    </div>
+                {% endif %}
+                
+                <div class="form-group text-center">
+                    <button type="submit" class="btn {% if 'observation' in request.path %}btn-success{% elif 'passaging' in request.path %}btn-info{% elif 'cryothaw' in request.path %}btn-warning{% else %}btn-primary{% endif %}">
+                        {% if 'observation' in request.path %}
+                            <i class="fas fa-clipboard-check"></i> Save Observation
+                        {% elif 'passaging' in request.path %}
+                            <i class="fas fa-code-branch"></i> Save Passaging Log
+                        {% elif 'cryothaw' in request.path %}
+                            <i class="fas fa-snowflake"></i> Save Cryo/Thaw Log
+                        {% endif %}
+                    </button>
+                    <a href="{{ url_for('culture.culture_detail', culture_id=culture.id) }}" class="btn btn-secondary">
+                        <i class="fas fa-times"></i> Cancel
+                    </a>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        // For observation form - show/hide media composition based on media change checkbox
+        const mediaChangeCheckbox = document.getElementById('media_change');
+        const mediaCompositionGroup = document.getElementById('mediaCompositionGroup');
+        
+        if (mediaChangeCheckbox && mediaCompositionGroup) {
+            // Initial state
+            mediaCompositionGroup.style.display = mediaChangeCheckbox.checked ? 'block' : 'none';
+            
+            // Toggle on change
+            mediaChangeCheckbox.addEventListener('change', function() {
+                mediaCompositionGroup.style.display = this.checked ? 'block' : 'none';
+            });
+        }
+        
+        // For cryo/thaw form - show/hide fields based on log type
+        const logTypeSelect = document.getElementById('log_type');
+        const freezingMediaGroup = document.getElementById('freezingMediaGroup');
+        const storageLocationGroup = document.getElementById('storageLocationGroup');
+        
+        if (logTypeSelect && freezingMediaGroup && storageLocationGroup) {
+            // Function to toggle visibility
+            function toggleCryoFields() {
+                const isFreezingSelected = logTypeSelect.value === 'freezing';
+                freezingMediaGroup.style.display = isFreezingSelected ? 'block' : 'none';
+                storageLocationGroup.style.display = isFreezingSelected ? 'block' : 'none';
+            }
+            
+            // Initial state
+            toggleCryoFields();
+            
+            // Toggle on change
+            logTypeSelect.addEventListener('change', toggleCryoFields);
+        }
+    });
+</script>
+{% endblock %}

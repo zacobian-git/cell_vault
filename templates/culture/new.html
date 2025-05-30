@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+
+{% block title %}Start New Culture{% endblock %}
+
+{% block content %}
+<div class="container">
+    <nav aria-label="breadcrumb" class="mb-4">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{{ url_for('culture.cultures') }}">Cultures</a></li>
+            <li class="breadcrumb-item active">Start New Culture</li>
+        </ol>
+    </nav>
+
+    <div class="card">
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0"><i class="fas fa-flask-vial"></i> Start New Culture</h5>
+        </div>
+        <div class="card-body">
+            <form method="POST" action="{{ url_for('culture.new_culture') }}">
+                {{ form.hidden_tag() }}
+                
+                <div class="row mb-3">
+                    <div class="col-md-6">
+                        <div class="form-group mb-3">
+                            {{ form.cell_line_id.label(class="form-label") }}
+                            {% if form.cell_line_id.errors %}
+                                {{ form.cell_line_id(class="form-control is-invalid") }}
+                                <div class="invalid-feedback">
+                                    {% for error in form.cell_line_id.errors %}
+                                        {{ error }}
+                                    {% endfor %}
+                                </div>
+                            {% else %}
+                                {{ form.cell_line_id(class="form-control") }}
+                            {% endif %}
+                        </div>
+                        
+                        <div class="form-group mb-3">
+                            {{ form.seeding_density.label(class="form-label") }}
+                            {% if form.seeding_density.errors %}
+                                {{ form.seeding_density(class="form-control is-invalid") }}
+                                <div class="invalid-feedback">
+                                    {% for error in form.seeding_density.errors %}
+                                        {{ error }}
+                                    {% endfor %}
+                                </div>
+                            {% else %}
+                                {{ form.seeding_density(class="form-control", placeholder="e.g., 5x10^5 cells/mL or 2 million cells total") }}
+                            {% endif %}
+                        </div>
+                        
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="form-group mb-3">
+                                    {{ form.flask_type.label(class="form-label") }}
+                                    {% if form.flask_type.errors %}
+                                        {{ form.flask_type(class="form-control is-invalid") }}
+                                        <div class="invalid-feedback">
+                                            {% for error in form.flask_type.errors %}
+                                                {{ error }}
+                                            {% endfor %}
+                                        </div>
+                                    {% else %}
+                                        {{ form.flask_type(class="form-control", placeholder="e.g., T-flask, Dish, Well plate") }}
+                                    {% endif %}
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="form-group mb-3">
+                                    {{ form.flask_size.label(class="form-label") }}
+                                    {% if form.flask_size.errors %}
+                                        {{ form.flask_size(class="form-control is-invalid") }}
+                                        <div class="invalid-feedback">
+                                            {% for error in form.flask_size.errors %}
+                                                {{ error }}
+                                            {% endfor %}
+                                        </div>
+                                    {% else %}
+                                        {{ form.flask_size(class="form-control", placeholder="e.g., T25, 100mm, 6-well") }}
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="form-group mb-3">
+                            {{ form.initial_confluency.label(class="form-label") }}
+                            {% if form.initial_confluency.errors %}
+                                {{ form.initial_confluency(class="form-control is-invalid") }}
+                                <div class="invalid-feedback">
+                                    {% for error in form.initial_confluency.errors %}
+                                        {{ error }}
+                                    {% endfor %}
+                                </div>
+                            {% else %}
+                                {{ form.initial_confluency(class="form-control", placeholder="e.g., 20% or 1.5 million cells") }}
+                            {% endif %}
+                        </div>
+                    </div>
+                    
+                    <div class="col-md-6">
+                        <div class="form-group mb-3">
+                            {{ form.media_composition.label(class="form-label") }}
+                            {% if form.media_composition.errors %}
+                                {{ form.media_composition(class="form-control is-invalid", rows=4) }}
+                                <div class="invalid-feedback">
+                                    {% for error in form.media_composition.errors %}
+                                        {{ error }}
+                                    {% endfor %}
+                                </div>
+                            {% else %}
+                                {{ form.media_composition(class="form-control", rows=4, placeholder="e.g., DMEM + 10% FBS + 1% Pen/Strep") }}
+                            {% endif %}
+                            <small class="form-text text-muted">Include base media, serum percentage, and any supplements</small>
+                        </div>
+                        
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="form-group mb-3">
+                                    {{ form.co2_conditions.label(class="form-label") }}
+                                    {% if form.co2_conditions.errors %}
+                                        {{ form.co2_conditions(class="form-control is-invalid") }}
+                                        <div class="invalid-feedback">
+                                            {% for error in form.co2_conditions.errors %}
+                                                {{ error }}
+                                            {% endfor %}
+                                        </div>
+                                    {% else %}
+                                        {{ form.co2_conditions(class="form-control", placeholder="e.g., 5% CO₂") }}
+                                    {% endif %}
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="form-group mb-3">
+                                    {{ form.temperature.label(class="form-label") }}
+                                    {% if form.temperature.errors %}
+                                        {{ form.temperature(class="form-control is-invalid") }}
+                                        <div class="invalid-feedback">
+                                            {% for error in form.temperature.errors %}
+                                                {{ error }}
+                                            {% endfor %}
+                                        </div>
+                                    {% else %}
+                                        {{ form.temperature(class="form-control", placeholder="e.g., 37°C") }}
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="form-group mb-3">
+                            {{ form.notes.label(class="form-label") }}
+                            {{ form.notes(class="form-control", rows=3) }}
+                            <small class="form-text text-muted">Any additional information about this culture</small>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="form-group text-center">
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-flask-vial"></i> Start Culture
+                    </button>
+                    <a href="{{ url_for('culture.cultures') }}" class="btn btn-secondary">
+                        <i class="fas fa-times"></i> Cancel
+                    </a>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

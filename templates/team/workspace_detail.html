@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="container mt-4">
+    <h2 class="display-4 text-center mb-4">{{ workspace.name }}</h2>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <h5 class="card-title text-primary">Workspace Details</h5>
+            <p class="card-text text-secondary">{{ workspace.description }}</p>
+            <p class="text-muted">Created on: {{ workspace.created_at.strftime('%Y-%m-%d') }}</p>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center bg-light">
+            <h5 class="card-title mb-0 text-primary">Members</h5>
+            <div>
+                <a href="{{ url_for('team.workspace_members', workspace_id=workspace.id) }}" class="btn btn-sm btn-outline-primary me-2">View All Members</a>
+                {% if is_admin %}
+                <a href="{{ url_for('team.manage_user_permissions', workspace_id=workspace.id, user_id=workspace.owner_id) }}" class="btn btn-sm btn-outline-info">Manage Permissions</a>
+                {% endif %}
+            </div>
+        </div>
+        <div class="card-body">
+            <ul class="list-group">
+                {% for member in workspace.members %}
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        <div class="d-flex align-items-center">
+                            <img src="{{ member.user.profile_picture and url_for('static', filename='uploads/' + member.user.profile_picture) or url_for('static', filename='images/default_avatar.png') }}" alt="{{ member.user.username }}" class="rounded-circle me-3" style="width: 40px; height: 40px;">
+                            <span>{{ member.user.username }}</span>
+                        </div>
+                        <span class="badge bg-primary rounded-pill">{{ member.role.name }}</span>
+                    </li>
+                {% endfor %}
+            </ul>
+        </div>
+    </div>
+
+    <!-- Shared Cell Lines Management (visible to workspace owners/admins) -->
+    {% if is_owner or is_admin %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center bg-light">
+            <h5 class="card-title mb-0 text-primary">Cell Line Sharing</h5>
+            <div>
+                <a href="{{ url_for('shared.admin_share', workspace_id=workspace.id) }}" class="btn btn-sm btn-primary">
+                    <i class="fas fa-share-alt"></i> Share Cell Lines
+                </a>
+                <a href="{{ url_for('shared.admin_shared_data', workspace_id=workspace.id) }}" class="btn btn-sm btn-outline-secondary ms-2">
+                    <i class="fas fa-cog"></i> Manage Shared Data
+                </a>
+            </div>
+        </div>
+        <div class="card-body">
+            <p class="text-muted">Share your cell lines with team members and manage existing shared data.</p>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Shared Cell Lines (visible to members/viewers) -->
+    {% if not is_owner and is_member and shared_cell_lines %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center bg-light">
+            <h5 class="card-title mb-0 text-primary">Admin's Cell Lines</h5>
+        </div>
+        <div class="card-body">
+            <ul class="list-group">
+                {% for cell_line in shared_cell_lines %}
+                    <li class="list-group-item">
+                        <div>
+                            <h6 class="mb-1">{{ cell_line.name }}</h6>
+                            <p class="mb-0 text-muted">Species: {{ cell_line.species }}</p>
+                            <p class="mb-0 text-muted">Cell Type: {{ cell_line.cell_type }}</p>
+                            <p class="mb-0 text-muted">Passage Number: {{ cell_line.passage_number }}</p>
+                            <p class="mb-0 text-muted">Contamination Status: {{ cell_line.contamination_status }}</p>
+                            <p class="text-muted">Created on: {{ cell_line.date_created.strftime('%Y-%m-%d') }}</p>
+                        </div>
+                        <a href="{{ url_for('cell_line.cell_line_detail', cell_line_id=cell_line.id) }}" class="btn btn-sm btn-outline-primary mt-2">View Details</a>
+                    </li>
+                {% endfor %}
+            </ul>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Member Cell Lines (visible to admins/owners) -->
+    {% if (is_owner or is_admin) and member_cell_lines %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center bg-light">
+            <h5 class="card-title mb-0 text-primary">Member Cell Lines</h5>
+        </div>
+        <div class="card-body">
+            <ul class="list-group">
+                {% for cell_line in member_cell_lines %}
+                    <li class="list-group-item">
+                        <div>
+                            <h6 class="mb-1">{{ cell_line.name }}</h6>
+                            <p class="mb-0 text-muted">Owner: {{ cell_line.owner.username }}</p>
+                            <p class="mb-0 text-muted">Species: {{ cell_line.species }}</p>
+                            <p class="mb-0 text-muted">Cell Type: {{ cell_line.cell_type }}</p>
+                            <p class="mb-0 text-muted">Passage Number: {{ cell_line.passage_number }}</p>
+                            <p class="mb-0 text-muted">Contamination Status: {{ cell_line.contamination_status }}</p>
+                            <p class="text-muted">Created on: {{ cell_line.date_created.strftime('%Y-%m-%d') }}</p>
+                        </div>
+                        <a href="{{ url_for('cell_line.cell_line_detail', cell_line_id=cell_line.id) }}" class="btn btn-sm btn-outline-primary mt-2">View Details</a>
+                    </li>
+                {% endfor %}
+            </ul>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if is_admin and pending_invitations %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <h5 class="card-title text-primary">Pending Invitations</h5>
+            <ul class="list-group">
+                {% for invitation in pending_invitations %}
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        <div>
+                            <span>{{ invitation.email }}</span>
+                            <span class="badge bg-secondary ms-2">{{ invitation.role.name }}</span>
+                        </div>
+                        <span class="badge bg-info">Expires: {{ invitation.expires_at.strftime('%Y-%m-%d') }}</span>
+                    </li>
+                {% endfor %}
+            </ul>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+        {% if is_admin %}
+        <a href="{{ url_for('team.invite_user', workspace_id=workspace.id) }}" class="btn btn-primary me-md-2">Invite Team Member</a>
+        <a href="{{ url_for('team.manage_user_permissions', workspace_id=workspace.id, user_id=workspace.owner_id) }}" class="btn btn-info me-md-2">Manage Permissions</a>
+        {% endif %}
+        <a href="{{ url_for('team.edit_workspace', workspace_id=workspace.id) }}" class="btn btn-secondary me-md-2">Edit</a>
+        <a href="{{ url_for('team.delete_workspace', workspace_id=workspace.id) }}" class="btn btn-danger">Delete</a>
+    </div>
+</div>
+{% endblock %}
