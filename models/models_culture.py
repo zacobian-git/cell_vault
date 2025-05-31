@@ -4,7 +4,7 @@ from core.db import db
 
 class Culture(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id'), nullable=False)
+    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete="CASCADE"), nullable=False)
     start_date = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     seeding_density = db.Column(db.String(100), nullable=False)
     flask_type = db.Column(db.String(100), nullable=False)
@@ -14,7 +14,7 @@ class Culture(db.Model):
     co2_conditions = db.Column(db.String(50), nullable=False)
     temperature = db.Column(db.String(50), nullable=False)
     notes = db.Column(db.Text, nullable=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
     is_active = db.Column(db.Boolean, default=True)  # To track if culture is still ongoing
     date_created = db.Column(db.DateTime, default=datetime.utcnow)
     
@@ -30,7 +30,7 @@ class Culture(db.Model):
 
 class CultureObservation(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    culture_id = db.Column(db.Integer, db.ForeignKey('culture.id'), nullable=False)
+    culture_id = db.Column(db.Integer, db.ForeignKey('culture.id', ondelete="CASCADE"), nullable=False)
     observation_date = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     morphology = db.Column(db.Text, nullable=True)
     cell_count = db.Column(db.String(100), nullable=True)
@@ -41,7 +41,7 @@ class CultureObservation(db.Model):
     media_change_date = db.Column(db.DateTime, nullable=True)
     next_observation = db.Column(db.DateTime, nullable=True)
     notes = db.Column(db.Text, nullable=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
     date_created = db.Column(db.DateTime, default=datetime.utcnow)
     
     # Relationships
@@ -52,13 +52,13 @@ class CultureObservation(db.Model):
 
 class PassagingLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    culture_id = db.Column(db.Integer, db.ForeignKey('culture.id'), nullable=False)
+    culture_id = db.Column(db.Integer, db.ForeignKey('culture.id', ondelete="CASCADE"), nullable=False)
     passage_date = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     trypsinization_volume = db.Column(db.String(50), nullable=True)
     split_ratio = db.Column(db.String(50), nullable=False)
     new_passage_number = db.Column(db.Integer, nullable=False)
     notes = db.Column(db.Text, nullable=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
     date_created = db.Column(db.DateTime, default=datetime.utcnow)
     
     # Relationships
@@ -69,7 +69,7 @@ class PassagingLog(db.Model):
 
 class CryoThawLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    culture_id = db.Column(db.Integer, db.ForeignKey('culture.id'), nullable=False)
+    culture_id = db.Column(db.Integer, db.ForeignKey('culture.id', ondelete="CASCADE"), nullable=False)
     log_date = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     log_type = db.Column(db.String(20), nullable=False)  # 'freezing' or 'thawing'
     vial_id = db.Column(db.String(100), nullable=False)
@@ -77,7 +77,7 @@ class CryoThawLog(db.Model):
     freezing_media = db.Column(db.Text, nullable=True)
     storage_location = db.Column(db.String(255), nullable=True)  # Reference to storage location if applicable
     notes = db.Column(db.Text, nullable=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
     date_created = db.Column(db.DateTime, default=datetime.utcnow)
     
     # Relationships

@@ -299,16 +299,37 @@
             </div>
         </div>
         
-        <!-- Recent Activity Section Removed to Fix Duplicate -->
+        <!-- Upcoming Tasks Section -->
         <div class="col-md-4">
             <div class="card culture-card">
                 <div class="card-header">
                     <i class="fas fa-calendar-check me-2"></i> Upcoming Tasks
                 </div>
                 <div class="card-body p-0">
+                    {% set upcoming_tasks = [] %}
+                    {% for culture in active_cultures %}
+                        {% set next_obs = (culture.observations | selectattr('next_observation') | select('truthy') | sort(attribute='next_observation') | list | first) %}
+                        {% if next_obs and next_obs.next_observation and next_obs.next_observation > now %}
+                            {% set _ = upcoming_tasks.append({'culture': culture, 'next_obs': next_obs}) %}
+                        {% endif %}
+                    {% endfor %}
+                    {% if upcoming_tasks %}
+                        <ul class="list-group list-group-flush">
+                            {% for task in upcoming_tasks|sort(attribute='next_obs.next_observation') %}
+                            <li class="list-group-item d-flex justify-content-between align-items-center">
+                                <div>
+                                    <strong>{{ task.culture.cell_line.name }}</strong><br>
+                                    <span class="text-muted small">Next Observation: {{ task.next_obs.next_observation.strftime('%Y-%m-%d %H:%M') }}</span>
+                                </div>
+                                <a href="{{ url_for('culture.culture_detail', culture_id=task.culture.id) }}" class="btn btn-sm btn-outline-primary">View</a>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                    {% else %}
                     <div class="text-center py-4">
                         <p class="text-muted mb-0">No upcoming tasks</p>
                     </div>
+                    {% endif %}
                 </div>
             </div>
         </div>

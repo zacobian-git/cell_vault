@@ -16,15 +16,15 @@ class SubscriptionPlan(db.Model):
     date_created = db.Column(db.DateTime, default=datetime.utcnow)
     
     # Relationships
-    subscriptions = db.relationship('UserSubscription', backref='plan', lazy=True)
+    subscriptions = db.relationship('UserSubscription', backref='plan', lazy=True, cascade="all, delete-orphan")
     
     def __repr__(self):
         return f"SubscriptionPlan('{self.name}', '${self.price}/{self.billing_cycle}')"
 
 class UserSubscription(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    plan_id = db.Column(db.Integer, db.ForeignKey('subscription_plan.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
+    plan_id = db.Column(db.Integer, db.ForeignKey('subscription_plan.id', ondelete="CASCADE"), nullable=False)
     start_date = db.Column(db.DateTime, default=datetime.utcnow)
     end_date = db.Column(db.DateTime, nullable=False)
     is_active = db.Column(db.Boolean, default=True)
@@ -38,8 +38,8 @@ class UserSubscription(db.Model):
 
 class PaymentHistory(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    subscription_id = db.Column(db.Integer, db.ForeignKey('user_subscription.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
+    subscription_id = db.Column(db.Integer, db.ForeignKey('user_subscription.id', ondelete="CASCADE"), nullable=False)
     amount = db.Column(db.Float, nullable=False)
     payment_date = db.Column(db.DateTime, default=datetime.utcnow)
     payment_method = db.Column(db.String(50), nullable=False)  # credit_card, paypal, etc.

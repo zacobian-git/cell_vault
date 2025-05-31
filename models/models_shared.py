@@ -5,9 +5,9 @@ from core.db import db
 class SharedCellLineData(db.Model):
     """Model for cell line data shared by admins with team members"""
     id = db.Column(db.Integer, primary_key=True)
-    admin_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)  # Who shared the data
-    member_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)  # Receiver of the data
-    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id'), nullable=False)  # Linked to actual cell line
+    admin_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)  # Who shared the data
+    member_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)  # Receiver of the data
+    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete="CASCADE"), nullable=False)  # Linked to actual cell line
     notes = db.Column(db.Text, nullable=True)  # Optional message from admin
     shared_at = db.Column(db.DateTime, default=datetime.utcnow)
     last_viewed_at = db.Column(db.DateTime, nullable=True)  # Track when member last viewed this data

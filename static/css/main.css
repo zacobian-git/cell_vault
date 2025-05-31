@@ -105,7 +105,7 @@ body {
     box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: center;
     padding: 0 20px;
     position: sticky;
     top: 0;
@@ -113,8 +113,8 @@ body {
 }
 
 .search-container {
-    flex: 1;
-    max-width: 500px;
+    flex: 0 1 500px;
+    margin: 0 auto;
 }
 
 .search-container .input-group {
@@ -492,10 +492,12 @@ body {
     
     .content-header {
         padding: 0 10px;
+        justify-content: center;
     }
     
     .search-container {
-        max-width: 200px;
+        max-width: 100%;
+        flex: 1 1 100%;
     }
 }
 
@@ -521,10 +523,12 @@ body {
         align-items: stretch;
         height: auto;
         padding: 10px;
+        justify-content: center;
     }
     .search-container {
         max-width: 100%;
         margin-bottom: 10px;
+        flex: 1 1 100%;
     }
     .user-info {
         justify-content: flex-end;
