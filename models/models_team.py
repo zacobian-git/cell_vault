@@ -14,8 +14,8 @@ class Role(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     
     # Relationships
-    permissions = db.relationship('Permission', backref='role', lazy=True)
-    users = db.relationship('User', backref='role_info', lazy=True)
+    permissions = db.relationship('Permission', backref='role', lazy=True, cascade="all, delete-orphan")
+    users = db.relationship('User', backref='role_info', lazy=True, cascade="all, delete-orphan")
     
     def __repr__(self):
         return f"Role('{self.name}')"
@@ -24,7 +24,7 @@ class Permission(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(50), nullable=False)  # create_cell_line, edit_cell_line, delete_cell_line, etc.
     description = db.Column(db.String(255), nullable=True)
-    role_id = db.Column(db.Integer, db.ForeignKey('role.id'), nullable=False)
+    role_id = db.Column(db.Integer, db.ForeignKey('role.id', ondelete="CASCADE"), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     
     def __repr__(self):
@@ -32,9 +32,9 @@ class Permission(db.Model):
 
 class UserPermission(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    permission_id = db.Column(db.Integer, db.ForeignKey('permission.id'), nullable=False)
-    workspace_id = db.Column(db.Integer, db.ForeignKey('workspace.id'), nullable=False)  # Add this line
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
+    permission_id = db.Column(db.Integer, db.ForeignKey('permission.id', ondelete="CASCADE"), nullable=False)
+    workspace_id = db.Column(db.Integer, db.ForeignKey('workspace.id', ondelete="CASCADE"), nullable=False)  # Add this line
     is_enabled = db.Column(db.Boolean, default=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -49,9 +49,9 @@ class UserPermission(db.Model):
 
 class WorkspaceMember(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    workspace_id = db.Column(db.Integer, db.ForeignKey('workspace.id'), nullable=False)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    role_id = db.Column(db.Integer, db.ForeignKey('role.id'), nullable=False)
+    workspace_id = db.Column(db.Integer, db.ForeignKey('workspace.id', ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
+    role_id = db.Column(db.Integer, db.ForeignKey('role.id', ondelete="CASCADE"), nullable=False)
     joined_at = db.Column(db.DateTime, default=datetime.utcnow)
     
     # Relationships
@@ -65,9 +65,9 @@ class Invitation(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     email = db.Column(db.String(120), nullable=False)
     token = db.Column(db.String(100), unique=True, nullable=False, default=lambda: str(uuid.uuid4()))
-    workspace_id = db.Column(db.Integer, db.ForeignKey('workspace.id'), nullable=False)
-    role_id = db.Column(db.Integer, db.ForeignKey('role.id'), nullable=False)
-    inviter_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    workspace_id = db.Column(db.Integer, db.ForeignKey('workspace.id', ondelete="CASCADE"), nullable=False)
+    role_id = db.Column(db.Integer, db.ForeignKey('role.id', ondelete="CASCADE"), nullable=False)
+    inviter_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     expires_at = db.Column(db.DateTime, default=lambda: datetime.utcnow() + timedelta(hours=48))
     is_accepted = db.Column(db.Boolean, default=False)
@@ -96,9 +96,9 @@ class Invitation(db.Model):
 
 class ActivityLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    workspace_id = db.Column(db.Integer, db.ForeignKey('workspace.id'), nullable=False)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    target_user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)  # User affected by the action
+    workspace_id = db.Column(db.Integer, db.ForeignKey('workspace.id', ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
+    target_user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=True)  # User affected by the action
     action = db.Column(db.String(255), nullable=False)
     details = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
@@ -115,8 +115,8 @@ class ActivityLog(db.Model):
 class TeamNotification(db.Model):
     """Model for team-related notifications"""
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)  # Recipient
-    activity_log_id = db.Column(db.Integer, db.ForeignKey('activity_log.id'), nullable=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)  # Recipient
+    activity_log_id = db.Column(db.Integer, db.ForeignKey('activity_log.id', ondelete="CASCADE"), nullable=True)
     message = db.Column(db.Text, nullable=False)
     is_read = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)

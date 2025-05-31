@@ -24,12 +24,12 @@ class User(db.Model, UserMixin):
     is_admin = db.Column(db.Boolean, default=False)  # Global admin flag
     
     # Relationships
-    cell_lines = db.relationship('CellLine', backref='owner', lazy=True)
-    storage_locations = db.relationship('StorageLocation', backref='owner', lazy=True)
-    batches = db.relationship('Batch', backref='owner', lazy=True)
-    usage_logs = db.relationship('UsageLog', backref='user', lazy=True)
-    documents = db.relationship('Document', backref='owner', lazy=True)
-    protocols = db.relationship('Protocol', backref='owner', lazy=True)
+    cell_lines = db.relationship('CellLine', backref='owner', lazy=True, cascade="all, delete-orphan")
+    storage_locations = db.relationship('StorageLocation', backref='owner', lazy=True, cascade="all, delete-orphan")
+    batches = db.relationship('Batch', backref='owner', lazy=True, cascade="all, delete-orphan")
+    usage_logs = db.relationship('UsageLog', backref='user', lazy=True, cascade="all, delete-orphan")
+    documents = db.relationship('Document', backref='owner', lazy=True, cascade="all, delete-orphan")
+    protocols = db.relationship('Protocol', backref='owner', lazy=True, cascade="all, delete-orphan")
     # Workspace relationship is defined in the Workspace model
     # Team-related relationships are defined in models_team.py
     
@@ -95,13 +95,13 @@ class CellLine(db.Model):
     special_properties = db.Column(db.Text, nullable=True)  # special characteristics
     applications = db.Column(db.Text, nullable=True)  # research applications
     date_created = db.Column(db.DateTime, default=datetime.utcnow)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
     
     # Relationships
-    storage_locations = db.relationship('StorageLocation', backref='cell_line', lazy=True)
-    batches = db.relationship('Batch', backref='cell_line', lazy=True)
-    usage_logs = db.relationship('UsageLog', backref='cell_line', lazy=True)
-    documents = db.relationship('Document', backref='cell_line', lazy=True)
+    storage_locations = db.relationship('StorageLocation', backref='cell_line', lazy=True, cascade="all, delete-orphan")
+    batches = db.relationship('Batch', backref='cell_line', lazy=True, cascade="all, delete-orphan")
+    usage_logs = db.relationship('UsageLog', backref='cell_line', lazy=True, cascade="all, delete-orphan")
+    documents = db.relationship('Document', backref='cell_line', lazy=True, cascade="all, delete-orphan")
     
     def __repr__(self):
         return f"CellLine('{self.name}', '{self.species}', '{self.cell_type}')"
@@ -113,8 +113,8 @@ class StorageLocation(db.Model):
     rack_shelf_box = db.Column(db.String(100), nullable=False)
     vial_position = db.Column(db.String(20), nullable=False)  # e.g., A3, B2
     date_added = db.Column(db.DateTime, default=datetime.utcnow)
-    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id'), nullable=False)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
     
     def __repr__(self):
         return f"StorageLocation('{self.freezer_name}', '{self.rack_shelf_box}', '{self.vial_position}')"
@@ -127,8 +127,8 @@ class Batch(db.Model):
     cryopreservation_date = db.Column(db.Date, nullable=True)
     vial_count = db.Column(db.Integer, nullable=False)
     date_added = db.Column(db.DateTime, default=datetime.utcnow)
-    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id'), nullable=False)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
     
     def __repr__(self):
         return f"Batch('{self.batch_number}', '{self.vial_count} vials')"
@@ -139,8 +139,8 @@ class UsageLog(db.Model):
     vials_used = db.Column(db.Integer, nullable=False)
     notes = db.Column(db.Text, nullable=True)
     date = db.Column(db.DateTime, default=datetime.utcnow)
-    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id'), nullable=False)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
     
     # Removed duplicate relationship to resolve conflict with User.usage_logs backref
     
@@ -154,8 +154,8 @@ class Document(db.Model):
     file_path = db.Column(db.String(255), nullable=True)
     description = db.Column(db.Text, nullable=True)
     upload_date = db.Column(db.DateTime, default=datetime.utcnow)
-    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id'), nullable=False)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
     
     def __repr__(self):
         return f"Document('{self.title}', '{self.document_type}')"
@@ -167,7 +167,7 @@ class Protocol(db.Model):
     content = db.Column(db.Text, nullable=False)
     date_created = db.Column(db.DateTime, default=datetime.utcnow)
     last_updated = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
     
     def __repr__(self):
         return f"Protocol('{self.title}', '{self.protocol_type}')"
