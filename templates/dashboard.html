@@ -7,9 +7,9 @@
     <h1 class="mb-4">Dashboard</h1>
     
     <!-- Stats Overview -->
-    <div class="row mb-4">
-        <div class="col-md-3">
-            <div class="stats-card primary" style="background-color: #e3f2fd;">
+    <div class="row mb-4 g-2 justify-content-center">
+        <div class="col-6 col-sm-4 col-md-3 col-lg-2">
+            <div class="stats-card primary text-center" style="background-color: #e3f2fd; min-width: 120px;">
                 <div class="stats-icon">
                     <i class="fas fa-flask"></i>
                 </div>
@@ -17,8 +17,8 @@
                 <div class="stats-title">Cell Lines</div>
             </div>
         </div>
-        <div class="col-md-3">
-            <div class="stats-card success" style="background-color: #e8f5e9;">
+        <div class="col-6 col-sm-4 col-md-3 col-lg-2">
+            <div class="stats-card success text-center" style="background-color: #e8f5e9; min-width: 120px;">
                 <div class="stats-icon">
                     <i class="fas fa-vial"></i>
                 </div>
@@ -28,8 +28,8 @@
                 <div class="stats-title">Total Vials</div>
             </div>
         </div>
-        <div class="col-md-3">
-            <div class="stats-card warning" style="background-color: #fff8e1;">
+        <div class="col-6 col-sm-4 col-md-3 col-lg-2">
+            <div class="stats-card warning text-center" style="background-color: #fff8e1; min-width: 120px;">
                 <div class="stats-icon">
                     <i class="fas fa-map-marker-alt"></i>
                 </div>
@@ -39,8 +39,8 @@
                 <div class="stats-title">Storage Locations</div>
             </div>
         </div>
-        <div class="col-md-3">
-            <div class="stats-card info" style="background-color: #2cf105;">
+        <div class="col-6 col-sm-4 col-md-3 col-lg-2">
+            <div class="stats-card info text-center" style="background-color: #2cf105; min-width: 120px;">
                 <div class="stats-icon">
                     <i class="fas fa-flask-vial"></i>
                 </div>
@@ -48,12 +48,10 @@
                 <div class="stats-title">Active Cultures</div>
             </div>
         </div>
-    </div>
     
-    <!-- Low Stock Alerts Row -->
-    <div class="row mb-4">
-        <div class="col-md-3">
-            <div class="stats-card danger" style="background-color: #ffebee;">
+        <!-- Low Stock Alerts Row -->
+        <div class="col-6 col-sm-4 col-md-3 col-lg-2">
+            <div class="stats-card info text-center" style="background-color: #ff0101; min-width: 120px;">
                 <div class="stats-icon">
                     <i class="fas fa-exclamation-triangle"></i>
                 </div>
@@ -571,6 +569,24 @@
             });
         }
     });
+</script>
+<script>
+// Animate notification bell on hover
+// (CSS handles the animation, but this ensures re-trigger on every hover)
+document.addEventListener('DOMContentLoaded', function() {
+    var bell = document.querySelector('.notification-bell');
+    if (bell) {
+        bell.addEventListener('mouseenter', function() {
+            bell.classList.remove('bell-animate');
+            // Force reflow to restart animation
+            void bell.offsetWidth;
+            bell.classList.add('bell-animate');
+        });
+        bell.addEventListener('animationend', function() {
+            bell.classList.remove('bell-animate');
+        });
+    }
+});
 </script>
 {% endblock %}
 

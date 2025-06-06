@@ -100,7 +100,7 @@
                 <div class="col-md-6">
                     <div class="card shadow-sm border-0">
                         <div class="card-body">
-                            <h4 class="mb-3 fw-semibold"><i class="fas fa-dna me-2"></i>Cell Line Details</h4>
+                            <h4 class="mb-3 fw-semibold"><i class="fas fa-dna me-2"></i>Cell Line Details & Additional Information</h4>
                             <table class="table table-borderless mb-0">
                                 <tbody>
                                     <tr>
@@ -155,17 +155,8 @@
                                         <th>Registration Date</th>
                                         <td>{{ cell_line.date_created.strftime('%Y-%m-%d') }}</td>
                                     </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                    <div class="card shadow-sm border-0 mt-4">
-                        <div class="card-body">
-                            <h4 class="mb-3 mt-2 fw-semibold"><i class="fas fa-info-circle me-2"></i>Additional Information</h4>
-                            <table class="table table-borderless mb-0">
-                                <tbody>
                                     <tr>
-                                        <th width="30%">Description</th>
+                                        <th>Description</th>
                                         <td>{{ cell_line.description or 'No description provided.' }}</td>
                                     </tr>
                                     <tr>
@@ -184,8 +175,8 @@
                 <div class="col-md-6">
                     <div class="card shadow-sm border-0 mb-4">
                         <div class="card-body">
-                            <h4 class="mb-3 fw-semibold"><i class="fas fa-warehouse me-2"></i>Inventory Summary</h4>
-                            <div class="row text-center">
+                            <h4 class="mb-3 fw-semibold"><i class="fas fa-warehouse me-2"></i>Inventory Summary & QR Code</h4>
+                            <div class="row text-center mb-4">
                                 <div class="col-md-4">
                                     <h2 class="mb-0 text-primary">{{ batches|length }}</h2>
                                     <p class="text-muted">Batches</p>
@@ -201,13 +192,11 @@
                                     <p class="text-muted">Storage Locations</p>
                                 </div>
                             </div>
-                        </div>
-                    </div>
-                    <div class="card shadow-sm border-0" style="background: linear-gradient(135deg, #f8fafc 60%, #e0e7ef 100%);">
-                        <div class="card-body d-flex flex-column align-items-center">
-                            <h4 class="mb-3 fw-semibold"><i class="fas fa-qrcode me-2"></i>QR Code</h4>
-                            <div class="qr-container p-3 rounded-3 border border-2 border-info bg-white" style="display: flex; justify-content: center; align-items: center; min-height: 220px;">
-                                <div class="qr-code" id="cellLineQR" style="width: 200px; height: 200px;"></div>
+                            <div class="border-top pt-4 mt-3">
+                                <h4 class="mb-3 fw-semibold"><i class="fas fa-qrcode me-2"></i>QR Code</h4>
+                                <div class="qr-container p-3 rounded-3 border border-2 border-info bg-white d-flex justify-content-center align-items-center" style="min-height: 220px;">
+                                    <div class="qr-code" id="cellLineQR" style="width: 200px; height: 200px;"></div>
+                                </div>
                             </div>
                         </div>
                     </div>

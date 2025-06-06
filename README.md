@@ -1,92 +1,59 @@
 # Cell Vault
 
-A comprehensive web application for cell line handling and storage management, designed for laboratories and biotech companies.
+Cell Vault is a modern web application for managing cell line inventories, storage, and laboratory workflows. Built for research labs and biotech teams, it streamlines cell line tracking, storage mapping, documentation, and analytics—all in one secure platform.
 
-## Features
+## 🚀 Key Features
 
-### Core Features
-- **Cell Line Registration**: Track detailed information about cell lines including name, source, species, cell type, passage number, genetic modifications, and contamination status.
-- **Storage Location Tracking**: Manage freezer/fridge room numbers, freezer names, rack/shelf/box numbers, and vial positions.
-- **Inventory Management**: Monitor vial counts, track current passage numbers, and log usage history.
-- **Batch Information**: Record batch/lot numbers, thawing dates, expansion details, and cryopreservation dates.
+- **Cell Line Registry**: Store detailed metadata (name, species, passage, genetic mods, contamination status).
+- **Storage Mapping**: Visualize and manage freezers, racks, boxes, and vial positions.
+- **Batch & Inventory**: Track batch numbers, vial counts, passage history, and usage logs.
+- **Check-in/Check-out**: Log vial movements and maintain a complete audit trail.
+- **Document Management**: Upload certificates, test reports, and SOPs.
+- **User Roles & Workspaces**: Admin, Researcher, Technician roles with workspace isolation.
+- **Analytics Dashboard**: Usage stats, stock trends, and contamination incident rates.
+- **Alerts & Reminders**: Notifications for low stock, expiring samples, and due tests.
 
-### Operations & Workflow
-- **Vial Check-in/Check-out System**: Track when vials are taken out or returned.
-- **Freezer Map/Visualization**: Visual layout of freezers with clickable interface to see what is stored where.
-- **Culture History Log**: Keep records of expansions, passage history, and any incidents.
-- **Alerts and Reminders**: Get notified about low stock, old samples, and testing due dates.
+## 🛠️ Installation
 
-### Documentation
-- **Certificates Upload**: Upload STR authentication, mycoplasma test reports, etc.
-- **Protocols**: Store internal SOPs for thawing, culturing, freezing, and testing.
-
-### User & Access Management
-- **User Roles**: Admin, Researcher, and Technician roles with appropriate permissions.
-- **User Workspace Isolation**: Each user gets their own secure workspace with strict data isolation.
-- **Audit Trail**: Track who modified what and when.
-
-### Analytics
-- **Usage Statistics**: Visualize cell line usage over time.
-- **Vial Stock Trends**: Monitor inventory levels across cell lines.
-- **Contamination Incident Rate**: Track contamination incidents over time.
-
-## Installation
-
-1. Clone the repository:
-   ```
+1. **Clone the repository:**
+   ```powershell
    git clone https://github.com/yourusername/cell_vault.git
    cd cell_vault
    ```
-
-2. Create a virtual environment and activate it:
-   ```
+2. **Create and activate a virtual environment:**
+   ```powershell
    python -m venv venv
-   
-   # On Windows
-   venv\Scripts\activate
-   
-   # On macOS/Linux
-   source venv/bin/activate
+   .\venv\Scripts\activate
    ```
-
-3. Install the required packages:
-   ```
+3. **Install dependencies:**
+   ```powershell
    pip install -r requirements.txt
    ```
-
-4. Initialize the database:
-   ```
+4. **Initialize the database and run the app:**
+   ```powershell
    python app.py
    ```
+5. **Open in your browser:**
+   Visit [http://127.0.0.1:5000](http://127.0.0.1:5000)
 
-5. Access the application:
-   Open your web browser and navigate to `http://127.0.0.1:5000`
+## 📖 Usage
 
-## Usage
+- Register an account and log in.
+- Add cell lines and storage locations.
+- Manage batches, log vial usage, and upload documents.
+- Explore analytics and receive alerts.
 
-1. **Register an Account**: Create a new account to get started.
-2. **Add Cell Lines**: Register your cell lines with detailed information.
-3. **Track Storage Locations**: Add storage locations for your cell lines.
-4. **Manage Batches**: Record batch information and track vial counts.
-5. **Log Usage**: Document when and why cell line vials are used.
-6. **Upload Documents**: Store certificates and test reports.
-7. **View Analytics**: Analyze usage patterns and inventory trends.
+## 🧩 Tech Stack
+- **Backend:** Flask, SQLAlchemy, SQLite
+- **Frontend:** HTML, CSS, Bootstrap 5, JavaScript
+- **Visualization:** Anime.js, Chart.js
+- **Auth:** Flask-Login
 
-## Technologies Used
+## 📄 License
+MIT License. See `LICENSE` for details.
 
-- **Backend**: Flask, SQLite, SQLAlchemy
-- **Frontend**: HTML, CSS, JavaScript, Bootstrap 5
-- **Animations**: Anime.js
-- **Charts**: Chart.js
-- **Authentication**: Flask-Login
+## 🙏 Acknowledgements
+- Bootstrap, Font Awesome, Anime.js, Chart.js
 
-## License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## Acknowledgements
-
-- Font Awesome for icons
-- Bootstrap for UI components
-- Anime.js for animations
-- Chart.js for data visualization
+---
+For questions or support, open an issue or contact the maintainer.
