@@ -1,6 +1,6 @@
 <!-- Notification Dropdown Component -->
 <li class="nav-item dropdown">
-    <a class="nav-link dropdown-toggle position-relative" href="#" id="notificationDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+    <a class="nav-link dropdown-toggle position-relative notification-bell" href="#" id="notificationDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
         <i class="fas fa-bell"></i>
         {% if notification_count > 0 %}
         <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
@@ -9,12 +9,13 @@
         </span>
         {% endif %}
     </a>
-    <ul class="dropdown-menu dropdown-menu-end notification-dropdown" aria-labelledby="notificationDropdown" style="width: 300px;">
+    <ul class="dropdown-menu dropdown-menu-end notification-dropdown" aria-labelledby="notificationDropdown" style="width: 340px;">
         <li>
             <h6 class="dropdown-header d-flex justify-content-between align-items-center">
                 Notifications
                 {% if notification_count > 0 %}
                 <form action="{{ url_for('team.mark_all_notifications_read') }}" method="post" class="d-inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="btn btn-sm btn-link p-0 text-decoration-none">Mark all as read</button>
                 </form>
                 {% endif %}
@@ -24,23 +25,33 @@
         {% if notifications %}
             {% for notification in notifications %}
             <li>
-                <a class="dropdown-item {% if not notification.is_read %}fw-bold{% endif %}" href="#">
-                    <div class="d-flex w-100 justify-content-between">
-                        <small class="text-muted">{{ notification.created_at.strftime('%m/%d %H:%M') }}</small>
+                <div class="dropdown-item notification-item {% if not notification.is_read %}fw-bold{% endif %}">
+                    <div class="d-flex w-100 justify-content-between align-items-center mb-1">
+                        <span class="text-truncate" style="max-width: 220px;">{{ notification.message }}</span>
+                        <small class="text-muted ms-2">{{ notification.created_at.strftime('%b %d, %Y %H:%M') }}</small>
+                    </div>
+                    {% if notification.activity_log %}
+                        <div class="mb-1">
+                            <small class="text-secondary">Action: {{ notification.activity_log.action }}</small>
+                        </div>
+                    {% endif %}
+                    <div class="d-flex justify-content-end">
+                        {% if not notification.is_read %}
                         <form action="{{ url_for('team.mark_notification_read_from_list', notification_id=notification.id) }}" method="post" class="d-inline">
-                            <button type="submit" class="btn btn-sm btn-link p-0 text-decoration-none">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn btn-sm btn-link p-0 text-decoration-none" title="Mark as read">
                                 <i class="fas fa-check"></i>
                             </button>
                         </form>
+                        {% endif %}
                     </div>
-                    <p class="mb-0 text-truncate">{{ notification.message }}</p>
-                </a>
+                </div>
             </li>
             {% endfor %}
             <li><hr class="dropdown-divider"></li>
             <li><a class="dropdown-item text-center" href="{{ url_for('team.view_notifications') }}">View all notifications</a></li>
         {% else %}
-            <li><span class="dropdown-item text-muted">No notifications</span></li>
+            <li><span class="dropdown-item text-muted">No notifications at this time.</span></li>
         {% endif %}
     </ul>
 </li>
@@ -53,9 +64,42 @@
         transform: translateY(-10px);
         transition: all 0.3s ease;
     }
-    
     .notification-dropdown.show {
         opacity: 1;
         transform: translateY(0);
+    }
+    .notification-bell {
+        transition: transform 0.2s cubic-bezier(.4,2,.6,1);
+        display: inline-block;
+    }
+    .notification-bell:hover {
+        animation: bell-shake 0.7s cubic-bezier(.4,2,.6,1);
+        color: #0d6efd;
+    }
+    @keyframes bell-shake {
+        0% { transform: rotate(0); }
+        10% { transform: rotate(-15deg); }
+        20% { transform: rotate(10deg); }
+        30% { transform: rotate(-10deg); }
+        40% { transform: rotate(6deg); }
+        50% { transform: rotate(-4deg); }
+        60% { transform: rotate(2deg); }
+        70% { transform: rotate(-1deg); }
+        80% { transform: rotate(1deg); }
+        90% { transform: rotate(0); }
+        100% { transform: rotate(0); }
+    }
+    .notification-item {
+        white-space: normal;
+        word-break: break-word;
+        padding: 0.5rem 0.75rem;
+        border-radius: 0.25rem;
+        transition: background 0.2s;
+    }
+    .notification-item.fw-bold {
+        background: #e3f2fd;
+    }
+    .notification-item:hover {
+        background: #f1f3f4;
     }
 </style>

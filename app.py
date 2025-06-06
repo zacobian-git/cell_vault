@@ -717,8 +717,14 @@ def dashboard():
                                     .order_by(UsageLog.date.desc()).first()
             })
     
-    # Get recent activity with eager loading of cell_line relationship for all workspace users
-    recent_logs = UsageLog.query.filter(UsageLog.user_id.in_(workspace_user_ids)).join(UsageLog.cell_line).options(db.joinedload(UsageLog.cell_line)).order_by(UsageLog.date.desc()).limit(5).all()
+    # Get recent activity with eager loading of cell_line relationship for all workspace users, but only for the last 2 days
+    two_days_ago = datetime.now() - timedelta(days=2)
+    recent_logs = UsageLog.query \
+        .filter(UsageLog.user_id.in_(workspace_user_ids), UsageLog.date >= two_days_ago) \
+        .join(UsageLog.cell_line) \
+        .options(db.joinedload(UsageLog.cell_line)) \
+        .order_by(UsageLog.date.desc()) \
+        .all()
     
     # Get usage statistics for all workspace users
     usage_stats = db.session.query(
@@ -1746,5 +1752,5 @@ if __name__ == '__main__':
     with app.app_context():
         db.create_all()  # This will create tables for all models including subscription models
         init_subscription_plans()  # Initialize subscription plans
-    app.run(debug=True)
+    app.run(host='0.0.0.0', port=5000, debug=True)
 

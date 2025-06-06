@@ -245,7 +245,7 @@ def has_permission(user_id, workspace_id, permission_name):
         ).all()
         
         for perm in user_perms:
-            if perm.is_allowed:
+            if perm.is_enabled:
                 permissions.add(perm.permission.name)
             else:
                 permissions.discard(perm.permission.name)
@@ -609,7 +609,7 @@ def invite_user(workspace_id):
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
     
     # Check subscription plan limits for team members
-    from models_subscription import UserSubscription, SubscriptionPlan
+    from models.models_subscription import UserSubscription, SubscriptionPlan
     
     # Get current active subscription
     subscription = UserSubscription.query.filter_by(user_id=current_user.id, is_active=True).first()
@@ -709,7 +709,7 @@ def accept_invitation(token):
         return redirect(url_for('main.index'))
     
     # Check subscription plan limits for team members
-    from models_subscription import UserSubscription, SubscriptionPlan
+    from models.models_subscription import UserSubscription, SubscriptionPlan
     
     # Get workspace owner's subscription
     workspace = Workspace.query.get(invitation.workspace_id)
@@ -1177,13 +1177,13 @@ def update_member_role(workspace_id, user_id):
     # Ensure user is not the workspace owner
     if workspace.owner_id == user_id:
         flash('Cannot change the role of the workspace owner.', 'danger')
-        return redirect(url_for('team.workspace_members', workspace_id=workspace_id))
+        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
     
     # Get the new role ID from the form
     new_role_id = request.form.get('role_id')
     if not new_role_id:
         flash('No role selected.', 'danger')
-        return redirect(url_for('team.workspace_members', workspace_id=workspace_id))
+        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
     
     # Get the member
     member = WorkspaceMember.query.filter_by(
@@ -1250,7 +1250,7 @@ def update_member_role(workspace_id, user_id):
     db.session.commit()
     
     flash(f'Updated {target_user.username}\'s role to {new_role.name}.', 'success')
-    return redirect(url_for('team.workspace_members', workspace_id=workspace_id))
+    return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
 
 @team_bp.route('/workspace/<int:workspace_id>/member/<int:user_id>/remove', methods=['POST'])
 @login_required
@@ -1262,7 +1262,7 @@ def remove_workspace_member(workspace_id, user_id):
     # Ensure user is not the workspace owner
     if workspace.owner_id == user_id:
         flash('Cannot remove the workspace owner.', 'danger')
-        return redirect(url_for('team.workspace_members', workspace_id=workspace_id))
+        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
     
     # Get the member
     member = WorkspaceMember.query.filter_by(
@@ -1309,7 +1309,7 @@ def remove_workspace_member(workspace_id, user_id):
     db.session.commit()
     
     flash(f'Removed {target_user.username} from the workspace.', 'success')
-    return redirect(url_for('team.workspace_members', workspace_id=workspace_id))
+    return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
 
 @team_bp.route('/workspace/<int:workspace_id>/member/<int:user_id>/permissions', methods=['GET', 'POST'])
 @login_required
@@ -1400,7 +1400,7 @@ def manage_user_permissions(workspace_id, user_id):
             delattr(g, cache_key)
         
         flash('User permissions updated successfully!', 'success')
-        return redirect(url_for('team.workspace_members', workspace_id=workspace_id))
+        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
     
     # Ensure dynamic fields are added to the form before rendering
     # This is necessary for both GET requests and when form validation fails
@@ -1438,7 +1438,7 @@ def change_user_role(workspace_id, user_id):
     new_role_id = request.form.get('role_id', type=int)
     if not new_role_id:
         flash('Invalid role selected.', 'danger')
-        return redirect(url_for('team.workspace_members', workspace_id=workspace_id))
+        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
     
     # Get member
     member = WorkspaceMember.query.filter_by(
@@ -1475,7 +1475,7 @@ def change_user_role(workspace_id, user_id):
     db.session.commit()
     
     flash(f'User role updated successfully!', 'success')
-    return redirect(url_for('team.workspace_members', workspace_id=workspace_id))
+    return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
 
 @team_bp.route('/workspace/<int:workspace_id>/member/<int:user_id>/remove', methods=['POST'], endpoint='remove_member')
 @login_required
@@ -1487,17 +1487,17 @@ def remove_member(workspace_id, user_id):
         # Restrict to workspace owner only
         if workspace.owner_id != current_user.id:
             flash('Only the workspace owner can remove members.', 'danger')
-            return redirect(url_for('team.workspace_members', workspace_id=workspace_id))
+            return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
         
         # Check if current user is admin
         if not is_workspace_admin(workspace_id):
             flash('You do not have permission to remove members.', 'danger')
-            return redirect(url_for('team.workspace_members', workspace_id=workspace_id))
+            return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
         
         # Cannot remove workspace owner
         if workspace.owner_id == user_id:
             flash('Cannot remove the workspace owner.', 'danger')
-            return redirect(url_for('team.workspace_members', workspace_id=workspace_id))
+            return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
         
         # Get member
         member = WorkspaceMember.query.filter_by(
@@ -1515,66 +1515,38 @@ def remove_member(workspace_id, user_id):
         # Remove member
         db.session.delete(member)
         
-        # Remove all permissions for this user in this workspace
-        user_permissions = UserPermission.query.filter_by(
+        # Remove all permissions for this user in this workspace (bulk delete)
+        UserPermission.query.filter_by(
             user_id=user_id,
             workspace_id=workspace_id
-        ).all()
-        for perm in user_permissions:
-            db.session.delete(perm)
+        ).delete(synchronize_session=False)
+
+        # Helper to remove user_id from shared_with fields
+        def remove_from_shared(model):
+            items = model.query.filter_by(workspace_id=workspace_id).all()
+            for item in items:
+                if item.shared_with:
+                    users = [u for u in item.shared_with.split(',') if u]
+                    if str(user_id) in users:
+                        users = [u for u in users if u != str(user_id)]
+                        item.shared_with = ','.join(users) if users else None
         
-        # Revoke access to any shared resources and admin-related data
         from models import CellLine, StorageLocation, Document, Protocol
-        shared_cell_lines = CellLine.query.filter_by(workspace_id=workspace_id).all()
-        for cell_line in shared_cell_lines:
-            if cell_line.shared_with:
-                users = [u for u in cell_line.shared_with.split(',') if u]
-                if str(user_id) in users:
-                    try:
-                        users.remove(str(user_id))
-                    except ValueError:
-                        pass
-                    cell_line.shared_with = ','.join(users) if users else None
-        shared_docs = Document.query.filter_by(workspace_id=workspace_id).all()
-        for doc in shared_docs:
-            if doc.shared_with:
-                users = [u for u in doc.shared_with.split(',') if u]
-                if str(user_id) in users:
-                    try:
-                        users.remove(str(user_id))
-                    except ValueError:
-                        pass
-                    doc.shared_with = ','.join(users) if users else None
-        shared_locations = StorageLocation.query.filter_by(workspace_id=workspace_id).all()
-        for location in shared_locations:
-            if location.shared_with:
-                users = [u for u in location.shared_with.split(',') if u]
-                if str(user_id) in users:
-                    try:
-                        users.remove(str(user_id))
-                    except ValueError:
-                        pass
-                    location.shared_with = ','.join(users) if users else None
-        shared_protocols = Protocol.query.filter_by(workspace_id=workspace_id).all()
-        for protocol in shared_protocols:
-            if protocol.shared_with:
-                users = [u for u in protocol.shared_with.split(',') if u]
-                if str(user_id) in users:
-                    try:
-                        users.remove(str(user_id))
-                    except ValueError:
-                        pass
-                    protocol.shared_with = ','.join(users) if users else None
+        remove_from_shared(CellLine)
+        remove_from_shared(Document)
+        remove_from_shared(StorageLocation)
+        remove_from_shared(Protocol)
+
         db.session.commit()
         flash(f'Team member has been removed and their access to workspace resources has been revoked.', 'success')
-        return redirect(url_for('team.workspace_members', workspace_id=workspace_id))
+        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
     except Exception as e:
         import traceback
         db.session.rollback()
         print('Error removing member:', e)
         print(traceback.format_exc())
         flash('An error occurred while removing the member. Please try again or contact support.', 'danger')
-        return redirect(url_for('team.workspace_members', workspace_id=workspace_id))
+        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
 
 @team_bp.route('/invitation/<token>/cancel', methods=['POST'])
 @login_required
