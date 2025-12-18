@@ -22,6 +22,8 @@ pip install --upgrade pip setuptools wheel
 echo "📦 Installing Pillow..."
 pip install --only-binary=Pillow Pillow
 
+
+
 # Install remaining dependencies
 echo "📦 Installing remaining dependencies..."
 pip install -r requirements.txt
