@@ -5,9 +5,13 @@ set -o errexit  # exit on error
 
 echo "🚀 Starting Cell Vault build process..."
 
+# Check Python version
+echo "🐍 Python version:"
+python --version
+
 # Install Python dependencies
 echo "📦 Installing Python dependencies..."
-pip install --upgrade pip
+pip install --upgrade pip setuptools wheel
 pip install -r requirements.txt
 
 # Make sure the uploads directory exists
@@ -18,6 +22,17 @@ mkdir -p /tmp/uploads
 # Set executable permissions for Python scripts
 echo "🔧 Setting permissions..."
 chmod +x init_db.py
+
+# Test imports before database initialization
+echo "🧪 Testing imports..."
+python -c "
+try:
+    from app import app, db
+    print('✅ App imports successful')
+except Exception as e:
+    print(f'❌ Import error: {e}')
+    exit(1)
+"
 
 # Initialize database if DATABASE_URL is available
 if [ -n "$DATABASE_URL" ]; then

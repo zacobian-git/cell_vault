@@ -15,7 +15,7 @@
 ## Configuration
 - [ ] Build command set to `./build.sh`
 - [ ] Start command set to `gunicorn app:app --bind 0.0.0.0:$PORT`
-- [ ] Python version set to 3.11.5
+- [ ] Python version set to 3.11.9
 
 ## Environment Variables
 - [ ] `DATABASE_URL` (auto-configured from PostgreSQL service)
