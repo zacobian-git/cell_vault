@@ -10,7 +10,7 @@ Flask-Migrate==4.0.5
 Flask-Bcrypt==1.0.1
 Flask-Mail==0.9.1
 Python-dotenv==1.0.0
-Pillow==10.1.0
+
 qrcode==7.4.2
 Flask-RESTful==0.3.10
 Flask-Cors==4.0.0
