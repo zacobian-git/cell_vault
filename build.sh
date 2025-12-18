@@ -9,6 +9,11 @@ echo "🚀 Starting Cell Vault build process..."
 echo "🐍 Python version:"
 python --version
 
+# Ensure we're using Python 3.11
+if ! python --version | grep -q "3.11"; then
+    echo "⚠️  Warning: Expected Python 3.11, got $(python --version)"
+fi
+
 # Install Python dependencies
 echo "📦 Installing Python dependencies..."
 pip install --upgrade pip setuptools wheel
