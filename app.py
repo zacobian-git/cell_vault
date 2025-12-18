@@ -344,32 +344,43 @@ def select_subscription():
 
 @app.route('/register', methods=['GET', 'POST'])
 def register():
-    """Step 2: User registration after selecting a subscription plan"""
+    """User registration with automatic free plan assignment"""
     if current_user.is_authenticated:
         return redirect(url_for('dashboard'))
     
-    # Check if user has selected a plan
+    # Auto-assign free plan if none selected
     if 'selected_plan_id' not in session:
-        flash('Please select a subscription plan first.', 'warning')
-        return redirect(url_for('select_subscription'))
+        # Try to get the Basic/Free plan
+        basic_plan = SubscriptionPlan.query.filter_by(name='Basic').first()
+        if basic_plan:
+            session['selected_plan_id'] = basic_plan.id
+        else:
+            # Initialize plans if they don't exist
+            init_subscription_plans()
+            basic_plan = SubscriptionPlan.query.filter_by(name='Basic').first()
+            if basic_plan:
+                session['selected_plan_id'] = basic_plan.id
     
     form = RegistrationForm()
     if form.validate_on_submit():
+        print(f"Registration form submitted for: {form.email.data}")
         hashed_password = generate_password_hash(form.password.data)
         user = User(username=form.username.data, email=form.email.data, password=hashed_password, role=form.role.data)
         
+        # Create user workspace
+        user_workspace_id = str(uuid.uuid4())
+        user.workspace_id = user_workspace_id
+        
+        # Save user to database first
+        db.session.add(user)
+        db.session.commit()
+        
         # Generate and send OTP for email verification
         otp = generate_otp()
-        if send_otp_email(user.email, otp, 'verification'):
+        email_sent = send_otp_email(user.email, otp, 'verification')
+        
+        if email_sent:
             save_otp(user.email, otp, 'verification')
-            
-            # Create user workspace
-            user_workspace_id = str(uuid.uuid4())
-            user.workspace_id = user_workspace_id
-            
-            # Save user to database
-            db.session.add(user)
-            db.session.commit()
             
             # Store email and user ID in session for verification
             session['email_for_verification'] = user.email
@@ -381,8 +392,80 @@ def register():
             flash('Your account has been created! Please verify your email with the code sent to your inbox.', 'success')
             return redirect(url_for('verify_email'))
         else:
-            flash('There was an issue sending the verification email. Please try again.', 'danger')
-            return redirect(url_for('register'))
+            # Email failed, but account is created - allow manual verification later
+            flash('Your account has been created, but we could not send the verification email. You can still log in and verify later.', 'warning')
+            
+            # Auto-assign the selected plan since email verification failed
+            plan_id = session.get('selected_plan_id')
+            if plan_id:
+                plan = SubscriptionPlan.query.get(plan_id)
+                if plan:
+                    end_date = datetime.utcnow() + timedelta(days=365)
+                    new_subscription = UserSubscription(
+                        user_id=user.id,
+                        plan_id=plan_id,
+                        start_date=datetime.utcnow(),
+                        end_date=end_date,
+                        is_active=True
+                    )
+                    db.session.add(new_subscription)
+                    db.session.commit()
+            
+            return redirect(url_for('login'))
+    
+    return render_template('register.html', form=form)
+
+@app.route('/signup', methods=['GET', 'POST'])
+def signup():
+    """Direct signup route (alias for register)"""
+    return register()
+
+@app.route('/quick-signup', methods=['GET', 'POST'])
+def quick_signup():
+    """Quick signup without email verification (for testing)"""
+    if current_user.is_authenticated:
+        return redirect(url_for('dashboard'))
+    
+    form = RegistrationForm()
+    if form.validate_on_submit():
+        # Get or create basic plan
+        basic_plan = SubscriptionPlan.query.filter_by(name='Basic').first()
+        if not basic_plan:
+            init_subscription_plans()
+            basic_plan = SubscriptionPlan.query.filter_by(name='Basic').first()
+        
+        hashed_password = generate_password_hash(form.password.data)
+        user = User(
+            username=form.username.data, 
+            email=form.email.data, 
+            password=hashed_password, 
+            role=form.role.data,
+            is_email_verified=True  # Skip email verification
+        )
+        
+        # Create user workspace
+        user_workspace_id = str(uuid.uuid4())
+        user.workspace_id = user_workspace_id
+        
+        # Save user to database
+        db.session.add(user)
+        db.session.commit()
+        
+        # Auto-assign basic plan
+        if basic_plan:
+            end_date = datetime.utcnow() + timedelta(days=365)
+            new_subscription = UserSubscription(
+                user_id=user.id,
+                plan_id=basic_plan.id,
+                start_date=datetime.utcnow(),
+                end_date=end_date,
+                is_active=True
+            )
+            db.session.add(new_subscription)
+            db.session.commit()
+        
+        flash('Account created successfully! You can now log in.', 'success')
+        return redirect(url_for('login'))
     
     return render_template('register.html', form=form)
 

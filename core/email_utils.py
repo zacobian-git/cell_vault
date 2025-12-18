@@ -19,16 +19,17 @@ def generate_otp(length=6):
 # Function to send OTP via email
 def send_otp_email(user_email, otp, purpose='verification'):
     """Send OTP to user's email for verification or password reset"""
-    subject = 'Cell Vault - Email Verification' if purpose == 'verification' else 'Cell Vault - Password Reset'
-    
-    msg = Message(
-        subject=subject,
-        sender=os.environ.get('MAIL_USERNAME', 'cellvault@gmail.com'),
-        recipients=[user_email]
-    )
-    
-    if purpose == 'verification':
-        msg.body = f"""Hello,
+    try:
+        subject = 'Cell Vault - Email Verification' if purpose == 'verification' else 'Cell Vault - Password Reset'
+        
+        msg = Message(
+            subject=subject,
+            sender=os.environ.get('MAIL_USERNAME', 'cellvault@gmail.com'),
+            recipients=[user_email]
+        )
+        
+        if purpose == 'verification':
+            msg.body = f"""Hello,
 
 Thank you for registering with Cell Vault. Your verification code is: {otp}
 
@@ -38,8 +39,8 @@ If you did not request this code, please ignore this email.
 
 Best regards,
 Cell Vault Team"""
-    else:  # password reset
-        msg.body = f"""Hello,
+        else:  # password reset
+            msg.body = f"""Hello,
 
 You requested to reset your password for Cell Vault. Your password reset code is: {otp}
 
@@ -49,9 +50,12 @@ If you did not request this code, please ignore this email.
 
 Best regards,
 Cell Vault Team"""
-    
-    mail.send(msg)
-    return True
+        
+        mail.send(msg)
+        return True
+    except Exception as e:
+        print(f"Error sending email: {e}")
+        return False
 
 # Function to save OTP to database
 def save_otp(email, otp, purpose='verification'):
