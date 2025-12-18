@@ -12,6 +12,13 @@ python --version
 # Install Python dependencies
 echo "📦 Installing Python dependencies..."
 pip install --upgrade pip setuptools wheel
+
+# Install Pillow first with pre-compiled wheel
+echo "📦 Installing Pillow..."
+pip install --only-binary=Pillow Pillow
+
+# Install remaining dependencies
+echo "📦 Installing remaining dependencies..."
 pip install -r requirements.txt
 
 # Make sure the uploads directory exists
