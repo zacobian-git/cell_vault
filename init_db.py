@@ -1,33 +1,26 @@
 #!/usr/bin/env python3
 """
-Database initialization script for Cell Vault
-Run this after deployment to set up the database schema and initial data
+Database initialization script for Cell Vault.
+Run once after deployment: python init_db.py
+The app also auto-creates tables on every startup via app.py.
 """
 
-import os
 import sys
 from app import app, db
-from routes.subscription_routes import init_subscription_plans
+import models  # ensures all models are registered with SQLAlchemy
+
 
 def init_database():
-    """Initialize the database with tables and default data"""
     try:
         with app.app_context():
             print("Creating database tables...")
             db.create_all()
-            print("✓ Database tables created successfully")
-            
-            print("Initializing subscription plans...")
-            init_subscription_plans()
-            print("✓ Subscription plans initialized successfully")
-            
-            print("Database initialization completed!")
-            return True
-            
+            print("✓ All tables created successfully")
+        return True
     except Exception as e:
-        print(f"❌ Error during database initialization: {str(e)}")
+        print(f"❌ Database initialization failed: {e}")
         return False
 
+
 if __name__ == "__main__":
-    success = init_database()
-    sys.exit(0 if success else 1)
+    sys.exit(0 if init_database() else 1)

@@ -1,7 +1,7 @@
 from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify, abort
 from flask_login import login_required, current_user
 from models import CellLine, db
-from models.models_culture import Culture, CultureObservation, PassagingLog, CryoThawLog
+from models import Culture, CultureObservation, PassagingLog, CryoThawLog
 from datetime import datetime
 from flask_wtf import FlaskForm
 from wtforms import StringField, TextAreaField, SelectField, DateTimeField, FloatField, IntegerField, BooleanField, DateField, SubmitField
@@ -62,7 +62,7 @@ def has_culture_access(culture):
         return True
         
     # Check if user is a member of the workspace that contains this culture
-    from models. models_team import WorkspaceMember, Workspace
+    from models import WorkspaceMember, Workspace
     workspace_memberships = WorkspaceMember.query.filter_by(user_id=current_user.id).all()
     
     for membership in workspace_memberships:
@@ -84,7 +84,7 @@ def cultures():
     shared_cultures = []
     
     # Get workspaces where user is a member
-    from models.models_team import WorkspaceMember, Workspace
+    from models import WorkspaceMember, Workspace
     workspace_memberships = WorkspaceMember.query.filter_by(user_id=current_user.id).all()
     
     for membership in workspace_memberships:

@@ -1,8 +1,8 @@
 from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify, abort
 from flask_login import login_required, current_user
 from models import User, CellLine, Batch, StorageLocation, UsageLog, db
-from models.models_team import WorkspaceMember, Workspace, TeamNotification
-from models.models_shared import SharedCellLineData
+from models import WorkspaceMember, Workspace, TeamNotification
+from models import SharedCellLineData
 from datetime import datetime
 from flask_wtf import FlaskForm
 from wtforms import SelectField, TextAreaField, SelectMultipleField, SubmitField, widgets

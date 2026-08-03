@@ -5,7 +5,7 @@ from flask import url_for
 from flask_mail import Mail, Message
 from itsdangerous import URLSafeTimedSerializer
 from datetime import datetime, timedelta
-from models.models import User, OTPVerification
+from models import User, OTPVerification
 from core.db import db
 
 # Initialize Mail
