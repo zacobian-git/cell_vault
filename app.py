@@ -1,135 +1,69 @@
 import os
 from flask import Flask, render_template, redirect, url_for, flash, request, jsonify, send_from_directory, session
 from flask_mail import Mail
-from flask_sqlalchemy import SQLAlchemy
-from core.db import db
-from flask_login import LoginManager, UserMixin, login_user, logout_user, current_user, login_required
+from flask_login import LoginManager, login_user, logout_user, current_user, login_required
 from flask_wtf import FlaskForm
 from flask_wtf.file import FileField, FileAllowed
+from flask_wtf.csrf import CSRFProtect
 from wtforms import StringField, PasswordField, SubmitField, SelectField, TextAreaField, IntegerField, BooleanField, DateField
 from wtforms.validators import DataRequired, Email, Length, EqualTo, ValidationError
-from core.forms import ResetPasswordForm
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
-from flask import session, flash, redirect, url_for
+from authlib.integrations.flask_client import OAuth
 from datetime import datetime, timedelta
+from core.forms import ResetPasswordForm
 from core.email_utils import generate_otp, send_otp_email, save_otp, verify_otp
-import sqlite3
+from core.db import db
+from core.config import Config
 import json
 import uuid
-import stripe
-from authlib.integrations.flask_client import OAuth
-from flask_wtf.csrf import CSRFProtect
 
 # Initialize Flask app
 app = Flask(__name__)
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY')
-database_url = os.environ.get('DATABASE_URL', 'sqlite:///cell_vault.db')
-# Fix for Render's PostgreSQL URL format
-if database_url.startswith('postgres://'):
-    database_url = database_url.replace('postgres://', 'postgresql://', 1)
-app.config['SQLALCHEMY_DATABASE_URI'] = database_url
-app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-# Configure upload folder - use /tmp for Render's ephemeral filesystem
-if os.environ.get('RENDER'):
-    app.config['UPLOAD_FOLDER'] = '/tmp/uploads'
-else:
-    app.config['UPLOAD_FOLDER'] = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static/uploads')
-app.config['ALLOWED_EXTENSIONS'] = {'png', 'jpg', 'jpeg', 'gif'}
+app.config.from_object(Config)
 
-# Stripe configuration
-app.config['STRIPE_PUBLIC_KEY'] = os.environ.get('STRIPE_PUBLIC_KEY')
-app.config['STRIPE_SECRET_KEY'] = os.environ.get('STRIPE_SECRET_KEY')
+# Initialize extensions
+db.init_app(app)
+mail = Mail(app)
+csrf = CSRFProtect(app)
 
-# Razorpay configuration
-app.config['RAZORPAY_KEY_ID'] = os.environ.get
-
-# Initialize OAuth
-oauth = OAuth(app)
-google = oauth.register(
-    name='google',
-    client_id=os.environ.get('GOOGLE_CLIENT_ID'),
-    client_secret=os.environ.get('GOOGLE_CLIENT_SECRET'),
-    access_token_url='https://accounts.google.com/o/oauth2/token',
-    access_token_params=None,
-    authorize_url='https://accounts.google.com/o/oauth2/auth',
-    authorize_params=None,
-    api_base_url='https://www.googleapis.com/oauth2/v1/',
-    client_kwargs={'scope': 'openid email profile'}
-)
-
-# Email configuration
-app.config['MAIL_SERVER'] = 'smtp.gmail.com'
-app.config['MAIL_PORT'] = 587
-app.config['MAIL_USE_TLS'] = True
-app.config['MAIL_USERNAME'] = os.environ.get('MAIL_USERNAME', 'your_email@gmail.com')
-app.config['MAIL_PASSWORD'] = os.environ.get('MAIL_PASSWORD', 'your_app_password')
-
-# Ensure upload directory exists
-os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
-
-# Initialize login manager
 login_manager = LoginManager(app)
 login_manager.login_view = 'login'
 login_manager.login_message_category = 'info'
 
-# Initialize database
-db.init_app(app)
+# Register blueprints
+from routes.team_routes import team_bp, inject_notification_data
+from routes.culture_routes import culture_bp
+from routes.shared_routes import shared_bp
 
-# Initialize Flask-Mail
-mail = Mail(app)
+app.register_blueprint(team_bp)
+app.register_blueprint(culture_bp)
+app.register_blueprint(shared_bp)
+app.context_processor(inject_notification_data)
 
-# Initialize CSRF protection
-csrf = CSRFProtect(app)
+# Import all models so SQLAlchemy knows about every table
+from models import (
+    User, CellLine, StorageLocation, Batch, UsageLog, Document, Protocol,
+    OTPVerification, Role, Permission, UserPermission, Workspace,
+    WorkspaceMember, Invitation, ActivityLog, TeamNotification,
+    Culture, CultureObservation, PassagingLog, CryoThawLog, SharedCellLineData
+)
 
-# Add custom Jinja2 filters
-def json_loads(value):
-    """Custom filter to load JSON string"""
+# Auto-create all tables on startup
+with app.app_context():
+    db.create_all()
+
+# Custom Jinja2 filter
+@app.template_filter('json_loads')
+def json_loads_filter(value):
     return json.loads(value)
 
-app.jinja_env.filters['json_loads'] = json_loads
-
-# Error handling
+# Error handler
+@app.errorhandler(500)
 def handle_error(e):
     app.logger.error(f'Error during request: {str(e)}')
     db.session.rollback()
     return jsonify({'error': 'Internal server error'}), 500
-
-app.register_error_handler(500, handle_error)
-
-# Database transaction management
-def commit_or_rollback():
-    try:
-        db.session.commit()
-    except Exception as e:
-        db.session.rollback()
-        app.logger.error(f'Database transaction failed: {str(e)}')
-        raise
-
-# Import models
-from models import User, CellLine, StorageLocation, Batch, UsageLog, Document, Protocol
-from models.models_team import WorkspaceMember, Role
-from models.models_subscription import SubscriptionPlan, UserSubscription, PaymentHistory
-from models.models_workspace import Workspace
-from models.models_culture import Culture, CultureObservation, PassagingLog, CryoThawLog
-
-# Import and register blueprints from categorized route files
-from routes.subscription_routes import subscription_bp, init_subscription_plans
-app.register_blueprint(subscription_bp, url_prefix='/subscription')
-
-from routes.team_routes import team_bp, inject_notification_data
-app.register_blueprint(team_bp)
-app.context_processor(inject_notification_data)
-
-from routes.culture_routes import culture_bp
-app.register_blueprint(culture_bp)
-
-from routes.shared_routes import shared_bp
-app.register_blueprint(shared_bp)
-
-# Initialize Stripe with environment variable
-stripe.api_key = app.config['STRIPE_SECRET_KEY']
-
 
 @login_manager.user_loader
 def load_user(user_id):
@@ -321,46 +255,15 @@ def index():
 
 @app.route('/get-started')
 def get_started():
-    """Redirect to subscription plan selection as the first step"""
-    return redirect(url_for('select_subscription'))
-
-@app.route('/select-subscription', methods=['GET', 'POST'])
-def select_subscription():
-    """Step 1: Allow user to select a subscription plan"""
-    # Get all active subscription plans
-    plans = SubscriptionPlan.query.filter_by(is_active=True).all()
-    
-    if request.method == 'POST':
-        selected_plan_id = request.form.get('selected_plan')
-        if selected_plan_id:
-            # Store the selected plan ID in session
-            session['selected_plan_id'] = selected_plan_id
-            # Redirect to registration page
-            return redirect(url_for('register'))
-        else:
-            flash('Please select a subscription plan to continue.', 'warning')
-    
-    return render_template('subscription_select.html', plans=plans)
+    """Redirect to registration as the first step"""
+    return redirect(url_for('register'))
 
 @app.route('/register', methods=['GET', 'POST'])
 def register():
-    """User registration with automatic free plan assignment"""
+    """User registration"""
     if current_user.is_authenticated:
         return redirect(url_for('dashboard'))
-    
-    # Auto-assign free plan if none selected
-    if 'selected_plan_id' not in session:
-        # Try to get the Basic/Free plan
-        basic_plan = SubscriptionPlan.query.filter_by(name='Basic').first()
-        if basic_plan:
-            session['selected_plan_id'] = basic_plan.id
-        else:
-            # Initialize plans if they don't exist
-            init_subscription_plans()
-            basic_plan = SubscriptionPlan.query.filter_by(name='Basic').first()
-            if basic_plan:
-                session['selected_plan_id'] = basic_plan.id
-    
+
     form = RegistrationForm()
     if form.validate_on_submit():
         try:
@@ -369,19 +272,16 @@ def register():
             role_name = form.role.data
             role_obj = Role.query.filter_by(name=role_name).first()
             if not role_obj:
-                # Create default roles if they don't exist
                 role_obj = Role(name=role_name, description=f'{role_name.title()} role')
                 db.session.add(role_obj)
                 db.session.commit()
-            
+
             hashed_password = generate_password_hash(form.password.data)
             user = User(username=form.username.data, email=form.email.data, password=hashed_password, role=form.role.data, role_id=role_obj.id)
-            
+
             # Create user workspace
-            user_workspace_id = str(uuid.uuid4())
-            user.workspace_id = user_workspace_id
-            
-            # Save user to database first
+            user.workspace_id = str(uuid.uuid4())
+
             db.session.add(user)
             db.session.commit()
         except Exception as e:
@@ -389,51 +289,25 @@ def register():
             print(f"Error creating user: {e}")
             flash('An error occurred during registration. Please try again.', 'danger')
             return render_template('register.html', form=form)
-        
+
         try:
-            # Generate and send OTP for email verification
             otp = generate_otp()
             email_sent = send_otp_email(user.email, otp, 'verification')
-            
+
             if email_sent:
                 save_otp(user.email, otp, 'verification')
-                
-                # Store email and user ID in session for verification
                 session['email_for_verification'] = user.email
                 session['user_id_for_verification'] = user.id
-                
-                # Store selected plan ID for later assignment after verification
-                session['selected_plan_id_for_user'] = session.get('selected_plan_id')
-                
                 flash('Your account has been created! Please verify your email with the code sent to your inbox.', 'success')
                 return redirect(url_for('verify_email'))
             else:
-                # Email failed, but account is created - allow manual verification later
                 flash('Your account has been created, but we could not send the verification email. You can still log in and verify later.', 'warning')
-                
-                # Auto-assign the selected plan since email verification failed
-                plan_id = session.get('selected_plan_id')
-                if plan_id:
-                    plan = SubscriptionPlan.query.get(plan_id)
-                    if plan:
-                        end_date = datetime.utcnow() + timedelta(days=365)
-                        new_subscription = UserSubscription(
-                            user_id=user.id,
-                            plan_id=plan_id,
-                            start_date=datetime.utcnow(),
-                            end_date=end_date,
-                            is_active=True
-                        )
-                        db.session.add(new_subscription)
-                        db.session.commit()
-                
                 return redirect(url_for('login'))
         except Exception as e:
-            print(f"Error during email/subscription: {e}")
-            # Still allow login even if email/subscription fails
+            print(f"Error during email send: {e}")
             flash('Your account has been created! You can now log in.', 'success')
             return redirect(url_for('login'))
-    
+
     return render_template('register.html', form=form)
 
 @app.route('/signup', methods=['GET', 'POST'])
@@ -446,67 +320,35 @@ def quick_signup():
     """Quick signup without email verification (for testing)"""
     if current_user.is_authenticated:
         return redirect(url_for('dashboard'))
-    
+
     form = RegistrationForm()
     if form.validate_on_submit():
         try:
             print(f"Quick signup for: {form.email.data}")
-            
-            # Get or create basic plan
-            basic_plan = SubscriptionPlan.query.filter_by(name='Basic').first()
-            if not basic_plan:
-                print("No basic plan found, initializing...")
-                init_subscription_plans()
-                basic_plan = SubscriptionPlan.query.filter_by(name='Basic').first()
-            
             hashed_password = generate_password_hash(form.password.data)
-            # Get or create the role
             role_name = form.role.data
             role_obj = Role.query.filter_by(name=role_name).first()
             if not role_obj:
-                # Create default roles if they don't exist
                 role_obj = Role(name=role_name, description=f'{role_name.title()} role')
                 db.session.add(role_obj)
                 db.session.commit()
-            
+
             user = User(
-                username=form.username.data, 
-                email=form.email.data, 
-                password=hashed_password, 
+                username=form.username.data,
+                email=form.email.data,
+                password=hashed_password,
                 role=form.role.data,
                 role_id=role_obj.id,
-                is_email_verified=True  # Skip email verification
+                is_email_verified=True
             )
-            
-            # Create user workspace
-            user_workspace_id = str(uuid.uuid4())
-            user.workspace_id = user_workspace_id
-            
+            user.workspace_id = str(uuid.uuid4())
             print(f"Creating user: {user.username}, {user.email}")
-            
-            # Save user to database
             db.session.add(user)
             db.session.commit()
-            
             print(f"User created with ID: {user.id}")
-            
-            # Auto-assign basic plan
-            if basic_plan:
-                end_date = datetime.utcnow() + timedelta(days=365)
-                new_subscription = UserSubscription(
-                    user_id=user.id,
-                    plan_id=basic_plan.id,
-                    start_date=datetime.utcnow(),
-                    end_date=end_date,
-                    is_active=True
-                )
-                db.session.add(new_subscription)
-                db.session.commit()
-                print(f"Subscription created for user {user.id}")
-            
             flash('Account created successfully! You can now log in.', 'success')
             return redirect(url_for('login'))
-            
+
         except Exception as e:
             db.session.rollback()
             print(f"Error in quick signup: {e}")
@@ -514,28 +356,23 @@ def quick_signup():
             traceback.print_exc()
             flash(f'Registration failed: {str(e)}', 'danger')
             return render_template('register.html', form=form)
-    
-    # Show form validation errors
+
     if form.errors:
         print(f"Form validation errors: {form.errors}")
         for field, errors in form.errors.items():
             for error in errors:
                 flash(f'{field}: {error}', 'danger')
-    
+
     return render_template('register.html', form=form)
 
 @app.route('/debug-db')
 def debug_db():
     """Debug route to check database connectivity"""
     try:
-        # Test database connection
         user_count = User.query.count()
-        plan_count = SubscriptionPlan.query.count()
-        
         return jsonify({
             'status': 'success',
             'user_count': user_count,
-            'plan_count': plan_count,
             'database_url': bool(os.environ.get('DATABASE_URL'))
         })
     except Exception as e:
@@ -593,54 +430,30 @@ def logout():
 
 @app.route('/verify-email', methods=['GET', 'POST'])
 def verify_email():
-    """Step 3: Email verification after registration"""
+    """Email verification after registration"""
     if current_user.is_authenticated and current_user.is_email_verified:
         return redirect(url_for('dashboard'))
-    
-    # Check if we have an email to verify
+
     if 'email_for_verification' not in session:
         flash('No email to verify. Please register or login first.', 'warning')
         return redirect(url_for('login'))
-    
+
     form = VerifyEmailForm()
     if form.validate_on_submit():
         email = session['email_for_verification']
         otp = form.otp.data
-        
+
         if verify_otp(email, otp, 'verification'):
-            # Update user's email verification status
             user = User.query.filter_by(email=email).first()
             if user:
                 user.is_email_verified = True
                 user.email_verified_at = datetime.utcnow()
                 db.session.commit()
-                
-                # Log the user in
+
                 login_user(user)
-                
-                # Assign the selected subscription plan to the user
-                if 'selected_plan_id_for_user' in session:
-                    plan_id = session.pop('selected_plan_id_for_user')
-                    plan = SubscriptionPlan.query.get(plan_id)
-                    if plan:
-                        # Create a new subscription with the selected plan
-                        end_date = datetime.utcnow() + timedelta(days=365)  # 1 year from now
-                        new_subscription = UserSubscription(
-                            user_id=user.id,
-                            plan_id=plan.id,
-                            end_date=end_date,
-                            is_active=True,
-                            payment_status='free' if plan.name == 'Basic' else 'pending',
-                            auto_renew=True
-                        )
-                        db.session.add(new_subscription)
-                        db.session.commit()
-                
-                # Clear the verification session variables
+
                 session.pop('email_for_verification', None)
-                session.pop('selected_plan_id', None)
-                
-                # Redirect to profile completion page
+
                 flash('Email successfully verified! Please complete your profile.', 'success')
                 return redirect(url_for('complete_profile'))
             else:
@@ -648,7 +461,7 @@ def verify_email():
                 return redirect(url_for('register'))
         else:
             flash('Invalid or expired verification code. Please try again.', 'danger')
-    
+
     return render_template('verify_email.html', title='Verify Email', form=form)
 
 @app.route('/resend-verification')
@@ -775,24 +588,10 @@ def google_callback():
                 is_email_verified=True,
                 email_verified_at=datetime.utcnow(),
                 workspace_id=str(uuid.uuid4()),
-                role='member'  # Default role
+                role='member'
             )
             db.session.add(user)
-            
-            # Assign Basic plan to new users
-            basic_plan = SubscriptionPlan.query.filter_by(name='Basic').first()
-            if basic_plan:
-                end_date = datetime.utcnow() + timedelta(days=365)  # 1 year from now
-                new_subscription = UserSubscription(
-                    user_id=user.id,
-                    plan_id=basic_plan.id,
-                    end_date=end_date,
-                    is_active=True,
-                    payment_status='free',
-                    auto_renew=True
-                )
-                db.session.add(new_subscription)
-        
+
         db.session.commit()
     
     # Log in the user
@@ -809,8 +608,7 @@ def google_callback():
 @login_required
 def dashboard():
     # Get user's workspace information
-    from models.models_team import WorkspaceMember
-    from models.models_culture import Culture, CultureObservation, PassagingLog, CryoThawLog
+    from models import WorkspaceMember, Culture, CultureObservation, PassagingLog, CryoThawLog
     
     # Get the user's workspace
     user_workspace_id = current_user.workspace_id
@@ -956,20 +754,6 @@ def dashboard():
 def new_cell_line():
     form = CellLineForm()
     if form.validate_on_submit():
-        # Check user's subscription plan limits
-        user_subscription = UserSubscription.query.filter_by(user_id=current_user.id, is_active=True).first()
-        if not user_subscription:
-            flash('You need an active subscription to add cell lines.', 'danger')
-            return redirect(url_for('subscription.pricing'))
-            
-        plan = SubscriptionPlan.query.get(user_subscription.plan_id)
-        current_cell_lines = CellLine.query.filter_by(user_id=current_user.id).count()
-        
-        # Check if user has reached their plan limit (0 means unlimited)
-        if plan.max_cell_lines > 0 and current_cell_lines >= plan.max_cell_lines:
-            flash(f'Your {plan.name} plan allows maximum {plan.max_cell_lines} cell lines. Please upgrade your plan to add more.', 'danger')
-            return redirect(url_for('subscription.subscription'))
-            
         cell_line = CellLine(
             name=form.name.data,
             source=form.source.data,
@@ -1015,7 +799,7 @@ def cell_line_detail(cell_line_id):
                                documents=documents)
     
     # Check if the cell line belongs to a workspace admin and the current user is a member/viewer
-    from models_team import WorkspaceMember, Workspace
+    from models import WorkspaceMember, Workspace
     
     # Find workspaces where current user is a member and the cell line owner is the admin
     workspaces = Workspace.query.filter_by(owner_id=cell_line.user_id).all()
@@ -1058,7 +842,7 @@ def edit_cell_line(cell_line_id):
         can_edit = True
     else:
         # Check if the cell line belongs to a workspace admin and the current user is a member with edit permission
-        from models_team import WorkspaceMember, Workspace, Permission, UserPermission
+        from models import WorkspaceMember, Workspace, Permission, UserPermission
         
         # Find workspaces where current user is a member and the cell line owner is the admin
         workspaces = Workspace.query.filter_by(owner_id=cell_line.user_id).all()
@@ -1136,7 +920,7 @@ def delete_cell_line(cell_line_id):
         can_delete = True
     else:
         # Check if the cell line belongs to a workspace admin and the current user is an admin with delete permission
-        from models_team import WorkspaceMember, Workspace, Permission, UserPermission
+        from models import WorkspaceMember, Workspace, Permission, UserPermission
         
         # Find workspaces where current user is a member and the cell line owner is the admin
         workspaces = Workspace.query.filter_by(owner_id=cell_line.user_id).all()
@@ -1908,36 +1692,9 @@ def api_storage_locations():
         'cell_line_id': location.cell_line_id
     } for location in storage_locations])
 
-# Initialize database
-with app.app_context():
-    db.create_all()
-def create_tables():
-    db.create_all()
-
-# Direct routes for pricing and subscription
-@app.route('/pricing')
-def pricing():
-    return redirect(url_for('subscription.pricing'))
-
-@app.route('/subscribe/<plan>')
-@login_required
-def subscribe(plan):
-    return redirect(url_for('subscription.subscribe', plan=plan))
-
-@app.route('/subscription')
-@login_required
-def subscription():
-    return redirect(url_for('subscription.subscription'))
-
-# Initialize subscription plans when the app starts
-@app.before_request
-def setup_subscription_plans():
-    init_subscription_plans()
-
 if __name__ == '__main__':
     with app.app_context():
-        db.create_all()  # This will create tables for all models including subscription models
-        init_subscription_plans()  # Initialize subscription plans
+        db.create_all()
     port = int(os.environ.get('PORT', 5000))
     debug_mode = os.environ.get('FLASK_ENV') == 'development'
     app.run(host='0.0.0.0', port=port, debug=debug_mode)

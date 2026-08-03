@@ -1,185 +1,467 @@
+from datetime import datetime, timedelta
 from flask_login import UserMixin
-from datetime import datetime
 from core.db import db
-# Avoid circular import
-# from models_workspace import Workspace
+import uuid
+
+
+# ---------------------------------------------------------------------------
+# Role & Permission
+# ---------------------------------------------------------------------------
+
+class Role(db.Model):
+    __tablename__ = 'role'
+
+    id          = db.Column(db.Integer, primary_key=True)
+    name        = db.Column(db.String(50), unique=True, nullable=False)
+    description = db.Column(db.String(255), nullable=True)
+    created_at  = db.Column(db.DateTime, default=datetime.utcnow)
+
+    permissions      = db.relationship('Permission',      backref='role', lazy=True, cascade='all, delete-orphan')
+    users            = db.relationship('User',            backref='role_info', lazy=True)
+    workspace_members = db.relationship('WorkspaceMember', backref='role', lazy=True)
+    invitations      = db.relationship('Invitation',      backref='role', lazy=True)
+
+    def __repr__(self):
+        return f"<Role {self.name}>"
+
+
+class Permission(db.Model):
+    __tablename__ = 'permission'
+
+    id          = db.Column(db.Integer, primary_key=True)
+    name        = db.Column(db.String(50),  nullable=False)
+    description = db.Column(db.String(255), nullable=True)
+    role_id     = db.Column(db.Integer, db.ForeignKey('role.id', ondelete='CASCADE'), nullable=False)
+    created_at  = db.Column(db.DateTime, default=datetime.utcnow)
+
+    user_permissions = db.relationship('UserPermission', backref='permission', lazy=True)
+
+    def __repr__(self):
+        return f"<Permission {self.name}>"
+
+
+class UserPermission(db.Model):
+    __tablename__ = 'user_permission'
+
+    id            = db.Column(db.Integer, primary_key=True)
+    user_id       = db.Column(db.Integer, db.ForeignKey('user.id',       ondelete='CASCADE'), nullable=False)
+    permission_id = db.Column(db.Integer, db.ForeignKey('permission.id', ondelete='CASCADE'), nullable=False)
+    workspace_id  = db.Column(db.Integer, db.ForeignKey('workspace.id',  ondelete='CASCADE'), nullable=False)
+    is_enabled    = db.Column(db.Boolean, default=True)
+    created_at    = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at    = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    def __repr__(self):
+        return f"<UserPermission user={self.user_id} perm={self.permission_id}>"
+
+
+# ---------------------------------------------------------------------------
+# User
+# ---------------------------------------------------------------------------
 
 class User(db.Model, UserMixin):
-    id = db.Column(db.Integer, primary_key=True)
-    username = db.Column(db.String(20), unique=True, nullable=False)
-    email = db.Column(db.String(120), unique=True, nullable=False)
-    password = db.Column(db.String(60), nullable=False)
-    workspace_id = db.Column(db.String(36), unique=True, nullable=True)  # UUID for user workspace
-    role = db.Column(db.String(20), default='researcher')  # admin, researcher, technician
-    role_id = db.Column(db.Integer, db.ForeignKey('role.id'), nullable=False, default=2)  # Default to 'member' role (ID 2)
-    date_joined = db.Column(db.DateTime, default=datetime.utcnow)
+    __tablename__ = 'user'
+
+    id                = db.Column(db.Integer, primary_key=True)
+    username          = db.Column(db.String(20),  unique=True, nullable=False)
+    email             = db.Column(db.String(120), unique=True, nullable=False)
+    password          = db.Column(db.String(255), nullable=False)
+    workspace_id      = db.Column(db.String(36),  unique=True, nullable=True)
+    role              = db.Column(db.String(20),  default='member')
+    role_id           = db.Column(db.Integer, db.ForeignKey('role.id'), nullable=True)
+    date_joined       = db.Column(db.DateTime, default=datetime.utcnow)
     is_email_verified = db.Column(db.Boolean, default=False)
     email_verified_at = db.Column(db.DateTime, nullable=True)
-    google_id = db.Column(db.String(100), unique=True, nullable=True)  # For Google OAuth login
-    profile_picture = db.Column(db.String(255), nullable=True)
-    full_name = db.Column(db.String(100), nullable=True)
-    company = db.Column(db.String(100), nullable=True)
-    designation = db.Column(db.String(100), nullable=True)
-    address = db.Column(db.Text, nullable=True)
-    is_admin = db.Column(db.Boolean, default=False)  # Global admin flag
-    
+    google_id         = db.Column(db.String(100), unique=True, nullable=True)
+    profile_picture   = db.Column(db.String(255), nullable=True)
+    full_name         = db.Column(db.String(100), nullable=True)
+    company           = db.Column(db.String(100), nullable=True)
+    designation       = db.Column(db.String(100), nullable=True)
+    address           = db.Column(db.Text, nullable=True)
+    is_admin          = db.Column(db.Boolean, default=False)
+
     # Relationships
-    cell_lines = db.relationship('CellLine', backref='owner', lazy=True, cascade="all, delete-orphan")
-    storage_locations = db.relationship('StorageLocation', backref='owner', lazy=True, cascade="all, delete-orphan")
-    batches = db.relationship('Batch', backref='owner', lazy=True, cascade="all, delete-orphan")
-    usage_logs = db.relationship('UsageLog', backref='user', lazy=True, cascade="all, delete-orphan")
-    documents = db.relationship('Document', backref='owner', lazy=True, cascade="all, delete-orphan")
-    protocols = db.relationship('Protocol', backref='owner', lazy=True, cascade="all, delete-orphan")
-    # Workspace relationship is defined in the Workspace model
-    # Team-related relationships are defined in models_team.py
-    
-    def has_permission(self, permission_name, workspace_id=None):
-        """Check if user has a specific permission in a workspace"""
-        if self.is_admin:
-            return True
-            
-        # If no workspace specified, check all permissions
-        if workspace_id is None:
-            for user_perm in self.user_permissions:
-                if user_perm.permission.name == permission_name and user_perm.is_enabled:
-                    return True
-        else:
-            # Check for workspace-specific permissions
-            from models_team import UserPermission, Permission
-            permission = UserPermission.query.join(Permission).filter(
-                UserPermission.user_id == self.id,
-                UserPermission.workspace_id == workspace_id,
-                Permission.name == permission_name,
-                UserPermission.is_enabled == True
-            ).first()
-            
-            if permission:
-                return True
-                
-        return False
-    
+    cell_lines        = db.relationship('CellLine',         backref='owner',  lazy=True, cascade='all, delete-orphan')
+    storage_locations = db.relationship('StorageLocation',  backref='owner',  lazy=True, cascade='all, delete-orphan')
+    batches           = db.relationship('Batch',            backref='owner',  lazy=True, cascade='all, delete-orphan')
+    usage_logs        = db.relationship('UsageLog',         backref='user',   lazy=True, cascade='all, delete-orphan')
+    documents         = db.relationship('Document',         backref='owner',  lazy=True, cascade='all, delete-orphan')
+    protocols         = db.relationship('Protocol',         backref='owner',  lazy=True, cascade='all, delete-orphan')
+    cultures          = db.relationship('Culture',          backref='user',   lazy=True)
+    owned_workspaces  = db.relationship('Workspace', foreign_keys='Workspace.owner_id', backref='owner', lazy=True)
+    workspaces        = db.relationship('WorkspaceMember',  backref='user',   lazy=True)
+    sent_invitations  = db.relationship('Invitation', foreign_keys='Invitation.inviter_id', backref='inviter', lazy=True)
+    notifications     = db.relationship('TeamNotification', backref='user',   lazy=True)
+    activity_logs     = db.relationship('ActivityLog', foreign_keys='ActivityLog.user_id',        backref='user',        lazy=True)
+    targeted_activity = db.relationship('ActivityLog', foreign_keys='ActivityLog.target_user_id', backref='target_user', lazy=True)
+    shared_cell_lines = db.relationship('SharedCellLineData', foreign_keys='SharedCellLineData.admin_id',  backref='admin',  lazy=True)
+    received_cell_lines = db.relationship('SharedCellLineData', foreign_keys='SharedCellLineData.member_id', backref='member', lazy=True)
+
     def is_workspace_admin(self, workspace_id):
-        """Check if user is admin of a specific workspace"""
-        from models_team import WorkspaceMember
-        
         if self.is_admin:
             return True
-            
-        member = WorkspaceMember.query.filter_by(
-            workspace_id=workspace_id,
-            user_id=self.id
-        ).first()
-        
-        if member and member.role.name == 'admin':
+        member = WorkspaceMember.query.filter_by(workspace_id=workspace_id, user_id=self.id).first()
+        return member and member.role.name == 'admin'
+
+    def has_permission(self, permission_name, workspace_id=None):
+        if self.is_admin:
             return True
-            
-        return False
-    
+        query = UserPermission.query.join(Permission).filter(
+            UserPermission.user_id == self.id,
+            Permission.name == permission_name,
+            UserPermission.is_enabled == True
+        )
+        if workspace_id:
+            query = query.filter(UserPermission.workspace_id == workspace_id)
+        return query.first() is not None
+
     def __repr__(self):
-        return f"User('{self.username}', '{self.email}', '{self.workspace_id}')"
+        return f"<User {self.username}>"
+
+
+# ---------------------------------------------------------------------------
+# Workspace
+# ---------------------------------------------------------------------------
+
+class Workspace(db.Model):
+    __tablename__ = 'workspace'
+
+    id          = db.Column(db.Integer, primary_key=True)
+    uuid        = db.Column(db.String(36), unique=True, nullable=False, default=lambda: str(uuid.uuid4()))
+    name        = db.Column(db.String(100), nullable=False)
+    description = db.Column(db.Text, nullable=True)
+    owner_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    created_at  = db.Column(db.DateTime, default=datetime.utcnow)
+    updated_at  = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    members       = db.relationship('WorkspaceMember', backref='workspace', lazy=True, cascade='all, delete-orphan')
+    invitations   = db.relationship('Invitation',      backref='workspace', lazy=True, cascade='all, delete-orphan')
+    activity_logs = db.relationship('ActivityLog',     backref='workspace', lazy=True, cascade='all, delete-orphan')
+
+    def __repr__(self):
+        return f"<Workspace {self.name}>"
+
+
+class WorkspaceMember(db.Model):
+    __tablename__ = 'workspace_member'
+
+    id           = db.Column(db.Integer, primary_key=True)
+    workspace_id = db.Column(db.Integer, db.ForeignKey('workspace.id', ondelete='CASCADE'), nullable=False)
+    user_id      = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False)
+    role_id      = db.Column(db.Integer, db.ForeignKey('role.id',      ondelete='CASCADE'), nullable=False)
+    joined_at    = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def __repr__(self):
+        return f"<WorkspaceMember workspace={self.workspace_id} user={self.user_id}>"
+
+
+class Invitation(db.Model):
+    __tablename__ = 'invitation'
+
+    id                 = db.Column(db.Integer, primary_key=True)
+    email              = db.Column(db.String(120), nullable=False)
+    token              = db.Column(db.String(100), unique=True, nullable=False, default=lambda: str(uuid.uuid4()))
+    workspace_id       = db.Column(db.Integer, db.ForeignKey('workspace.id', ondelete='CASCADE'), nullable=False)
+    role_id            = db.Column(db.Integer, db.ForeignKey('role.id',      ondelete='CASCADE'), nullable=False)
+    inviter_id         = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False)
+    created_at         = db.Column(db.DateTime, default=datetime.utcnow)
+    expires_at         = db.Column(db.DateTime, default=lambda: datetime.utcnow() + timedelta(hours=48))
+    is_accepted        = db.Column(db.Boolean,  default=False)
+    accepted_at        = db.Column(db.DateTime, nullable=True)
+    custom_message     = db.Column(db.Text,     nullable=True)
+    custom_permissions = db.Column(db.Text,     nullable=True)
+
+    @property
+    def is_expired(self):
+        return datetime.utcnow() > self.expires_at
+
+    @property
+    def permission_ids(self):
+        if not self.custom_permissions:
+            return []
+        return [int(p) for p in self.custom_permissions.split(',') if p]
+
+    def __repr__(self):
+        return f"<Invitation {self.email} workspace={self.workspace_id}>"
+
+
+# ---------------------------------------------------------------------------
+# Cell Line & related
+# ---------------------------------------------------------------------------
 
 class CellLine(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(100), nullable=False)
-    source = db.Column(db.String(100), nullable=False)  # vendor, collaborator, self-derived
-    species = db.Column(db.String(50), nullable=False)  # human, mouse, etc.
-    cell_type = db.Column(db.String(100), nullable=False)  # epithelial, fibroblast, stem cell, etc.
-    passage_number = db.Column(db.Integer, nullable=False)  # at registration
-    growth_medium = db.Column(db.String(200), nullable=True)  # growth medium composition
-    culture_conditions = db.Column(db.Text, nullable=True)  # temperature, CO2, etc.
-    doubling_time = db.Column(db.String(50), nullable=True)  # cell doubling time
-    genetic_modification = db.Column(db.Text, nullable=True)  # if any
-    contamination_status = db.Column(db.String(20), nullable=False)  # not_tested, negative, positive
-    # Additional Information fields
-    description = db.Column(db.Text, nullable=True)  # general description
-    special_properties = db.Column(db.Text, nullable=True)  # special characteristics
-    applications = db.Column(db.Text, nullable=True)  # research applications
-    date_created = db.Column(db.DateTime, default=datetime.utcnow)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
-    
-    # Relationships
-    storage_locations = db.relationship('StorageLocation', backref='cell_line', lazy=True, cascade="all, delete-orphan")
-    batches = db.relationship('Batch', backref='cell_line', lazy=True, cascade="all, delete-orphan")
-    usage_logs = db.relationship('UsageLog', backref='cell_line', lazy=True, cascade="all, delete-orphan")
-    documents = db.relationship('Document', backref='cell_line', lazy=True, cascade="all, delete-orphan")
-    
+    __tablename__ = 'cell_line'
+
+    id                   = db.Column(db.Integer, primary_key=True)
+    name                 = db.Column(db.String(100), nullable=False)
+    source               = db.Column(db.String(100), nullable=False)
+    species              = db.Column(db.String(50),  nullable=False)
+    cell_type            = db.Column(db.String(100), nullable=False)
+    passage_number       = db.Column(db.Integer,     nullable=False)
+    growth_medium        = db.Column(db.String(200), nullable=True)
+    culture_conditions   = db.Column(db.Text,        nullable=True)
+    doubling_time        = db.Column(db.String(50),  nullable=True)
+    genetic_modification = db.Column(db.Text,        nullable=True)
+    contamination_status = db.Column(db.String(20),  nullable=False)
+    description          = db.Column(db.Text,        nullable=True)
+    special_properties   = db.Column(db.Text,        nullable=True)
+    applications         = db.Column(db.Text,        nullable=True)
+    date_created         = db.Column(db.DateTime, default=datetime.utcnow)
+    user_id              = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+
+    storage_locations = db.relationship('StorageLocation', backref='cell_line', lazy=True, cascade='all, delete-orphan')
+    batches           = db.relationship('Batch',           backref='cell_line', lazy=True, cascade='all, delete-orphan')
+    usage_logs        = db.relationship('UsageLog',        backref='cell_line', lazy=True, cascade='all, delete-orphan')
+    documents         = db.relationship('Document',        backref='cell_line', lazy=True, cascade='all, delete-orphan')
+    cultures          = db.relationship('Culture',         backref='cell_line', lazy=True)
+    shared_data       = db.relationship('SharedCellLineData', backref='cell_line', lazy=True)
+
     def __repr__(self):
-        return f"CellLine('{self.name}', '{self.species}', '{self.cell_type}')"
+        return f"<CellLine {self.name}>"
+
 
 class StorageLocation(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    room_number = db.Column(db.String(50), nullable=False)
-    freezer_name = db.Column(db.String(100), nullable=False)
+    __tablename__ = 'storage_location'
+
+    id            = db.Column(db.Integer, primary_key=True)
+    room_number   = db.Column(db.String(50),  nullable=False)
+    freezer_name  = db.Column(db.String(100), nullable=False)
     rack_shelf_box = db.Column(db.String(100), nullable=False)
-    vial_position = db.Column(db.String(20), nullable=False)  # e.g., A3, B2
-    date_added = db.Column(db.DateTime, default=datetime.utcnow)
-    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete="CASCADE"), nullable=False)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
-    
+    vial_position = db.Column(db.String(20),  nullable=False)
+    date_added    = db.Column(db.DateTime, default=datetime.utcnow)
+    cell_line_id  = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False)
+    user_id       = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False)
+
     def __repr__(self):
-        return f"StorageLocation('{self.freezer_name}', '{self.rack_shelf_box}', '{self.vial_position}')"
+        return f"<StorageLocation {self.freezer_name} {self.vial_position}>"
+
 
 class Batch(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    batch_number = db.Column(db.String(50), nullable=False)
-    thawing_date = db.Column(db.Date, nullable=True)
-    expansion_details = db.Column(db.Text, nullable=True)
-    cryopreservation_date = db.Column(db.Date, nullable=True)
-    vial_count = db.Column(db.Integer, nullable=False)
-    date_added = db.Column(db.DateTime, default=datetime.utcnow)
-    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete="CASCADE"), nullable=False)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
-    
+    __tablename__ = 'batch'
+
+    id                   = db.Column(db.Integer, primary_key=True)
+    batch_number         = db.Column(db.String(50), nullable=False)
+    thawing_date         = db.Column(db.Date,   nullable=True)
+    expansion_details    = db.Column(db.Text,   nullable=True)
+    cryopreservation_date = db.Column(db.Date,  nullable=True)
+    vial_count           = db.Column(db.Integer, nullable=False)
+    date_added           = db.Column(db.DateTime, default=datetime.utcnow)
+    cell_line_id         = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False)
+    user_id              = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False)
+
     def __repr__(self):
-        return f"Batch('{self.batch_number}', '{self.vial_count} vials')"
+        return f"<Batch {self.batch_number}>"
+
 
 class UsageLog(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    purpose = db.Column(db.Text, nullable=False)
-    vials_used = db.Column(db.Integer, nullable=False)
-    notes = db.Column(db.Text, nullable=True)
-    date = db.Column(db.DateTime, default=datetime.utcnow)
-    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete="CASCADE"), nullable=False)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
-    
-    # Removed duplicate relationship to resolve conflict with User.usage_logs backref
-    
+    __tablename__ = 'usage_log'
+
+    id           = db.Column(db.Integer, primary_key=True)
+    purpose      = db.Column(db.Text,    nullable=False)
+    vials_used   = db.Column(db.Integer, nullable=False)
+    notes        = db.Column(db.Text,    nullable=True)
+    date         = db.Column(db.DateTime, default=datetime.utcnow)
+    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False)
+    user_id      = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False)
+
     def __repr__(self):
-        return f"UsageLog('{self.date}', '{self.vials_used} vials used')"
+        return f"<UsageLog {self.vials_used} vials on {self.date}>"
+
 
 class Document(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    title = db.Column(db.String(100), nullable=False)
-    document_type = db.Column(db.String(50), nullable=False)  # STR authentication, mycoplasma test, etc.
-    file_path = db.Column(db.String(255), nullable=True)
-    description = db.Column(db.Text, nullable=True)
-    upload_date = db.Column(db.DateTime, default=datetime.utcnow)
-    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete="CASCADE"), nullable=False)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
-    
+    __tablename__ = 'document'
+
+    id            = db.Column(db.Integer, primary_key=True)
+    title         = db.Column(db.String(100), nullable=False)
+    document_type = db.Column(db.String(50),  nullable=False)
+    file_path     = db.Column(db.String(255), nullable=True)
+    description   = db.Column(db.Text,        nullable=True)
+    upload_date   = db.Column(db.DateTime, default=datetime.utcnow)
+    cell_line_id  = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False)
+    user_id       = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False)
+
     def __repr__(self):
-        return f"Document('{self.title}', '{self.document_type}')"
+        return f"<Document {self.title}>"
+
 
 class Protocol(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    title = db.Column(db.String(100), nullable=False)
-    protocol_type = db.Column(db.String(50), nullable=False)  # thawing, culturing, freezing, testing
-    content = db.Column(db.Text, nullable=False)
-    date_created = db.Column(db.DateTime, default=datetime.utcnow)
-    last_updated = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete="CASCADE"), nullable=False)
-    
-    def __repr__(self):
-        return f"Protocol('{self.title}', '{self.protocol_type}')"
+    __tablename__ = 'protocol'
 
+    id            = db.Column(db.Integer, primary_key=True)
+    title         = db.Column(db.String(100), nullable=False)
+    protocol_type = db.Column(db.String(50),  nullable=False)
+    content       = db.Column(db.Text, nullable=False)
+    date_created  = db.Column(db.DateTime, default=datetime.utcnow)
+    last_updated  = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    user_id       = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+
+    def __repr__(self):
+        return f"<Protocol {self.title}>"
+
+
+# ---------------------------------------------------------------------------
+# Culture tracking
+# ---------------------------------------------------------------------------
+
+class Culture(db.Model):
+    __tablename__ = 'culture'
+
+    id                 = db.Column(db.Integer, primary_key=True)
+    cell_line_id       = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False)
+    start_date         = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    seeding_density    = db.Column(db.String(100), nullable=False)
+    flask_type         = db.Column(db.String(100), nullable=False)
+    flask_size         = db.Column(db.String(50),  nullable=False)
+    media_composition  = db.Column(db.Text,        nullable=False)
+    initial_confluency = db.Column(db.String(50),  nullable=True)
+    co2_conditions     = db.Column(db.String(50),  nullable=False)
+    temperature        = db.Column(db.String(50),  nullable=False)
+    notes              = db.Column(db.Text,        nullable=True)
+    user_id            = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    is_active          = db.Column(db.Boolean, default=True)
+    date_created       = db.Column(db.DateTime, default=datetime.utcnow)
+
+    observations  = db.relationship('CultureObservation', backref='culture', lazy=True, cascade='all, delete-orphan')
+    passaging_logs = db.relationship('PassagingLog',      backref='culture', lazy=True, cascade='all, delete-orphan')
+    cryo_logs     = db.relationship('CryoThawLog',        backref='culture', lazy=True, cascade='all, delete-orphan')
+
+    def __repr__(self):
+        return f"<Culture cell_line={self.cell_line_id} active={self.is_active}>"
+
+
+class CultureObservation(db.Model):
+    __tablename__ = 'culture_observation'
+
+    id                 = db.Column(db.Integer, primary_key=True)
+    culture_id         = db.Column(db.Integer, db.ForeignKey('culture.id', ondelete='CASCADE'), nullable=False)
+    observation_date   = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    morphology         = db.Column(db.Text,        nullable=True)
+    cell_count         = db.Column(db.String(100), nullable=True)
+    viability          = db.Column(db.String(50),  nullable=True)
+    confluency         = db.Column(db.String(50),  nullable=True)
+    media_change       = db.Column(db.Boolean, default=False)
+    media_composition  = db.Column(db.Text,        nullable=True)
+    media_change_date  = db.Column(db.DateTime,    nullable=True)
+    next_observation   = db.Column(db.DateTime,    nullable=True)
+    notes              = db.Column(db.Text,        nullable=True)
+    user_id            = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    date_created       = db.Column(db.DateTime, default=datetime.utcnow)
+
+    user = db.relationship('User', backref='culture_observations', lazy=True)
+
+    def __repr__(self):
+        return f"<CultureObservation culture={self.culture_id} date={self.observation_date}>"
+
+
+class PassagingLog(db.Model):
+    __tablename__ = 'passaging_log'
+
+    id                   = db.Column(db.Integer, primary_key=True)
+    culture_id           = db.Column(db.Integer, db.ForeignKey('culture.id', ondelete='CASCADE'), nullable=False)
+    passage_date         = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    trypsinization_volume = db.Column(db.String(50),  nullable=True)
+    split_ratio          = db.Column(db.String(50),   nullable=False)
+    new_passage_number   = db.Column(db.Integer,      nullable=False)
+    notes                = db.Column(db.Text,         nullable=True)
+    user_id              = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    date_created         = db.Column(db.DateTime, default=datetime.utcnow)
+
+    user = db.relationship('User', backref='passaging_logs', lazy=True)
+
+    def __repr__(self):
+        return f"<PassagingLog culture={self.culture_id} passage={self.new_passage_number}>"
+
+
+class CryoThawLog(db.Model):
+    __tablename__ = 'cryo_thaw_log'
+
+    id               = db.Column(db.Integer, primary_key=True)
+    culture_id       = db.Column(db.Integer, db.ForeignKey('culture.id', ondelete='CASCADE'), nullable=False)
+    log_date         = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    log_type         = db.Column(db.String(20),  nullable=False)  # 'freezing' or 'thawing'
+    vial_id          = db.Column(db.String(100), nullable=False)
+    cell_density     = db.Column(db.String(100), nullable=True)
+    freezing_media   = db.Column(db.Text,        nullable=True)
+    storage_location = db.Column(db.String(255), nullable=True)
+    notes            = db.Column(db.Text,        nullable=True)
+    user_id          = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    date_created     = db.Column(db.DateTime, default=datetime.utcnow)
+
+    user = db.relationship('User', backref='cryo_thaw_logs', lazy=True)
+
+    def __repr__(self):
+        return f"<CryoThawLog {self.log_type} culture={self.culture_id}>"
+
+
+# ---------------------------------------------------------------------------
+# Shared data
+# ---------------------------------------------------------------------------
+
+class SharedCellLineData(db.Model):
+    __tablename__ = 'shared_cell_line_data'
+
+    id            = db.Column(db.Integer, primary_key=True)
+    admin_id      = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False)
+    member_id     = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False)
+    cell_line_id  = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False)
+    notes         = db.Column(db.Text,     nullable=True)
+    shared_at     = db.Column(db.DateTime, default=datetime.utcnow)
+    last_viewed_at = db.Column(db.DateTime, nullable=True)
+    view_count    = db.Column(db.Integer,  default=0)
+
+    def __repr__(self):
+        return f"<SharedCellLineData admin={self.admin_id} member={self.member_id}>"
+
+
+# ---------------------------------------------------------------------------
+# Auth helpers
+# ---------------------------------------------------------------------------
 
 class OTPVerification(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    email = db.Column(db.String(120), nullable=False)
-    otp = db.Column(db.String(10), nullable=False)
-    purpose = db.Column(db.String(20), nullable=False)  # 'verification' or 'reset_password'
+    __tablename__ = 'otp_verification'
+
+    id         = db.Column(db.Integer, primary_key=True)
+    email      = db.Column(db.String(120), nullable=False)
+    otp        = db.Column(db.String(10),  nullable=False)
+    purpose    = db.Column(db.String(20),  nullable=False)  # 'verification' or 'reset_password'
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     expires_at = db.Column(db.DateTime, nullable=False)
-    
+
     def __repr__(self):
-        return f"OTPVerification('{self.email}', '{self.purpose}', '{self.otp}')"
+        return f"<OTPVerification {self.email} {self.purpose}>"
+
+
+# ---------------------------------------------------------------------------
+# Activity & Notifications
+# ---------------------------------------------------------------------------
+
+class ActivityLog(db.Model):
+    __tablename__ = 'activity_log'
+
+    id             = db.Column(db.Integer, primary_key=True)
+    workspace_id   = db.Column(db.Integer, db.ForeignKey('workspace.id', ondelete='CASCADE'), nullable=False)
+    user_id        = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False)
+    target_user_id = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=True)
+    action         = db.Column(db.String(255), nullable=False)
+    details        = db.Column(db.Text,        nullable=True)
+    created_at     = db.Column(db.DateTime, default=datetime.utcnow)
+    is_read        = db.Column(db.Boolean,  default=False)
+
+    notifications = db.relationship('TeamNotification', backref='activity_log', lazy=True)
+
+    def __repr__(self):
+        return f"<ActivityLog workspace={self.workspace_id} action={self.action}>"
+
+
+class TeamNotification(db.Model):
+    __tablename__ = 'team_notification'
+
+    id              = db.Column(db.Integer, primary_key=True)
+    user_id         = db.Column(db.Integer, db.ForeignKey('user.id',       ondelete='CASCADE'), nullable=False)
+    activity_log_id = db.Column(db.Integer, db.ForeignKey('activity_log.id', ondelete='CASCADE'), nullable=True)
+    message         = db.Column(db.Text,    nullable=False)
+    is_read         = db.Column(db.Boolean, default=False)
+    created_at      = db.Column(db.DateTime, default=datetime.utcnow)
+
+    def __repr__(self):
+        return f"<TeamNotification user={self.user_id} read={self.is_read}>"

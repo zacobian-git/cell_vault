@@ -2,7 +2,7 @@ from flask import Blueprint, render_template, redirect, url_for, flash, request,
 from flask_login import login_required, current_user
 from flask_mail import Message
 from models import User, db, CellLine
-from models.models_team import Role, Permission, UserPermission, Workspace, WorkspaceMember, Invitation, ActivityLog, TeamNotification
+from models import Role, Permission, UserPermission, Workspace, WorkspaceMember, Invitation, ActivityLog, TeamNotification
 from datetime import datetime, timedelta
 from werkzeug.security import generate_password_hash
 from flask_wtf import FlaskForm
@@ -40,7 +40,7 @@ def init_roles_and_permissions():
 def init_notification_system():
     """Initialize notification system for team management"""
     # Create necessary database tables if they don't exist
-    from models_team import TeamNotification
+    from models import TeamNotification
     
     # Check if there are any pending notifications that need to be processed
     # This ensures notifications are properly handled even after server restarts
@@ -602,56 +602,22 @@ def workspace_detail(workspace_id):
 def invite_user(workspace_id):
     """Invite a user to the workspace with enhanced permission controls"""
     workspace = validate_workspace_access(workspace_id)
-    
+
     # Check if user has permission to invite users
     if not is_workspace_admin(workspace_id) and workspace.owner_id != current_user.id:
         flash('Only workspace administrators can invite users.', 'danger')
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-    
-    # Check subscription plan limits for team members
-    from models.models_subscription import UserSubscription, SubscriptionPlan
-    
-    # Get current active subscription
-    subscription = UserSubscription.query.filter_by(user_id=current_user.id, is_active=True).first()
-    if not subscription:
-        flash('You need an active subscription to invite team members.', 'warning')
-        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-    
-    # Get subscription plan details
-    plan = SubscriptionPlan.query.get(subscription.plan_id)
-    if not plan:
-        flash('Error retrieving subscription plan details.', 'danger')
-        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-    
-    # Count current workspace members
-    current_members_count = WorkspaceMember.query.filter_by(workspace_id=workspace_id).count()
-    
-    # Count pending invitations
-    pending_invitations_count = Invitation.query.filter_by(
-        workspace_id=workspace_id,
-        is_accepted=False
-    ).filter(Invitation.expires_at > datetime.utcnow()).count()
-    
-    # Total members including pending invitations
-    total_members = current_members_count + pending_invitations_count
-    
-    # Check if adding another member would exceed the plan limit
-    # A value of 0 for max_team_members means unlimited
-    # Basic plan (max_team_members=2) allows admin + 1 member
-    if plan.max_team_members > 0 and total_members >= plan.max_team_members:
-        flash(f'Your {plan.name} plan is limited to {plan.max_team_members} team members. Please upgrade your subscription to add more members.', 'warning')
-        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-    
+
     # Get available roles
     roles = Role.query.all()
-    
+
     # Get all permissions for custom permission assignment
     all_permissions = Permission.query.all()
-    
+
     form = InviteUserForm()
     form.role.choices = [(role.id, role.name.capitalize()) for role in roles]
     form.custom_permissions.choices = [(str(perm.id), f"{perm.name} - {perm.description}") for perm in all_permissions]
-    
+
     if form.validate_on_submit():
         # Create invitation
         invitation = Invitation(
@@ -664,20 +630,20 @@ def invite_user(workspace_id):
         )
         db.session.add(invitation)
         db.session.commit()
-        
+
         # Send invitation email
         send_invitation_email(invitation)
-        
+
         # Log activity
         log_activity(
             workspace_id=workspace_id,
             action='invited_user',
             details=f"Invited {form.email.data} with role {Role.query.get(form.role.data).name}"
         )
-        
+
         flash(f'Invitation sent to {form.email.data}!', 'success')
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-    
+
     return render_template(
         'team/invite_user.html',
         form=form,
@@ -690,59 +656,29 @@ def invite_user(workspace_id):
 @login_required
 def accept_invitation(token):
     """Accept an invitation with enhanced permission handling"""
-    # Find invitation
     invitation = Invitation.query.filter_by(token=token).first_or_404()
-    
-    # Check if invitation is expired
+
     if invitation.is_expired:
         flash('This invitation has expired.', 'danger')
         return redirect(url_for('main.index'))
-    
-    # Check if invitation is already accepted
+
     if invitation.is_accepted:
         flash('This invitation has already been accepted.', 'info')
         return redirect(url_for('team.workspaces'))
-    
-    # Check if email matches
+
     if invitation.email != current_user.email:
         flash('This invitation was sent to a different email address.', 'danger')
         return redirect(url_for('main.index'))
-    
-    # Check subscription plan limits for team members
-    from models.models_subscription import UserSubscription, SubscriptionPlan
-    
-    # Get workspace owner's subscription
+
     workspace = Workspace.query.get(invitation.workspace_id)
     if not workspace:
         flash('Workspace not found.', 'danger')
         return redirect(url_for('team.workspaces'))
-    
-    # Get owner's active subscription
-    subscription = UserSubscription.query.filter_by(user_id=workspace.owner_id, is_active=True).first()
-    if not subscription:
-        flash('The workspace owner does not have an active subscription.', 'warning')
-        return redirect(url_for('team.workspaces'))
-    
-    # Get subscription plan details
-    plan = SubscriptionPlan.query.get(subscription.plan_id)
-    if not plan:
-        flash('Error retrieving subscription plan details.', 'danger')
-        return redirect(url_for('team.workspaces'))
-    
-    # Count current workspace members
-    current_members_count = WorkspaceMember.query.filter_by(workspace_id=invitation.workspace_id).count()
-    
-    # Check if adding another member would exceed the plan limit
-    # A value of 0 for max_team_members means unlimited
-    # Basic plan (max_team_members=2) allows admin + 1 member
-    if plan.max_team_members > 0 and current_members_count >= plan.max_team_members:
-        flash(f'The workspace owner\'s {plan.name} plan is limited to {plan.max_team_members} team members. They need to upgrade their subscription to add more members.', 'warning')
-        return redirect(url_for('team.workspaces'))
-    
+
     # Accept invitation
     invitation.is_accepted = True
     invitation.accepted_at = datetime.utcnow()
-    
+
     # Add user to workspace with the role pre-selected by the admin
     member = WorkspaceMember(
         workspace_id=invitation.workspace_id,
@@ -750,20 +686,16 @@ def accept_invitation(token):
         role_id=invitation.role_id
     )
     db.session.add(member)
-    
+
     # Update the user's role_id to match the invitation role
-    # This ensures the user has the role assigned by the admin
     user = User.query.get(current_user.id)
     user.role_id = invitation.role_id
-    
-    # Get the role name
+
     role = Role.query.get(invitation.role_id)
     user.role = role.name
-    
-    # Add permissions based on role and custom permissions
-    # First, add default permissions based on role
+
+    # Add default permissions based on role
     permissions = Permission.query.filter_by(role_id=invitation.role_id).all()
-    
     for permission in permissions:
         user_permission = UserPermission(
             user_id=current_user.id,
@@ -772,18 +704,16 @@ def accept_invitation(token):
             is_enabled=True
         )
         db.session.add(user_permission)
-    
-    # Then, add any custom permissions from the invitation
+
+    # Add any custom permissions from the invitation
     if invitation.custom_permissions:
         custom_permission_ids = invitation.permission_ids
         for perm_id in custom_permission_ids:
-            # Check if this permission is already added from the role
             existing_perm = UserPermission.query.filter_by(
                 user_id=current_user.id,
                 permission_id=perm_id,
                 workspace_id=invitation.workspace_id
             ).first()
-            
             if not existing_perm:
                 custom_perm = UserPermission(
                     user_id=current_user.id,
@@ -792,24 +722,22 @@ def accept_invitation(token):
                     is_enabled=True
                 )
                 db.session.add(custom_perm)
-    
-    # Log activity and notify all workspace members
+
     log_activity(
         workspace_id=invitation.workspace_id,
         action='joined_workspace',
         details=f"{current_user.username} joined as {role.name}",
-        target_user_id=workspace.owner_id,  # Notify the workspace owner
-        notify_all_members=True  # Notify all existing workspace members
+        target_user_id=workspace.owner_id,
+        notify_all_members=True
     )
-    
-    # Create welcome notification for the new member
+
     create_notification(
         user_id=current_user.id,
         message=f"Welcome to workspace '{workspace.name}'! You've been added as a {role.name}."
     )
-    
+
     db.session.commit()
-    
+
     flash(f'You have joined the workspace as a {role.name}!', 'success')
     return redirect(url_for('team.workspace_detail', workspace_id=invitation.workspace_id))
 
@@ -817,57 +745,28 @@ def accept_invitation(token):
 def register_from_invitation(token):
     """Register a new user from an invitation"""
     from app import RegistrationForm
-    
-    # Find invitation
+
     invitation = Invitation.query.filter_by(token=token).first_or_404()
-    
-    # Check if invitation is expired
+
     if invitation.is_expired:
         flash('This invitation has expired.', 'danger')
         return redirect(url_for('main.index'))
-    
-    # Check if invitation is already accepted
+
     if invitation.is_accepted:
         flash('This invitation has already been accepted.', 'info')
         return redirect(url_for('login'))
-    
-    # Check subscription plan limits for team members
-    from models_subscription import UserSubscription, SubscriptionPlan
-    
-    # Get workspace owner's subscription
+
     workspace = Workspace.query.get(invitation.workspace_id)
     if not workspace:
         flash('Workspace not found.', 'danger')
         return redirect(url_for('main.index'))
-    
-    # Get owner's active subscription
-    subscription = UserSubscription.query.filter_by(user_id=workspace.owner_id, is_active=True).first()
-    if not subscription:
-        flash('The workspace owner does not have an active subscription.', 'warning')
-        return redirect(url_for('main.index'))
-    
-    # Get subscription plan details
-    plan = SubscriptionPlan.query.get(subscription.plan_id)
-    if not plan:
-        flash('Error retrieving subscription plan details.', 'danger')
-        return redirect(url_for('main.index'))
-    
-    # Count current workspace members
-    current_members_count = WorkspaceMember.query.filter_by(workspace_id=invitation.workspace_id).count()
-    
-    # Check if adding another member would exceed the plan limit
-    # A value of 0 for max_team_members means unlimited
-    # Basic plan (max_team_members=2) allows admin + 1 member
-    if plan.max_team_members > 0 and current_members_count >= plan.max_team_members:
-        flash(f'The workspace owner\'s {plan.name} plan is limited to {plan.max_team_members} team members. They need to upgrade their subscription to add more members.', 'warning')
-        return redirect(url_for('main.index'))
-    
+
     form = RegistrationForm()
-    
+
     # Pre-fill email and make it read-only
     form.email.data = invitation.email
     form.email.render_kw = {'readonly': True}
-    
+
     if form.validate_on_submit():
         # Create user
         hashed_password = generate_password_hash(form.password.data)
