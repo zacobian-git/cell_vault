@@ -3,232 +3,210 @@
 {% block title %}Register Cell Line{% endblock %}
 
 {% block content %}
-<div class="container py-4">
-    <div class="detail-main-card">
-        <div class="detail-main-header">
-            <h2><i class="fas fa-flask me-2"></i> Register New Cell Line</h2>
-            <div class="detail-meta">Please fill in all required details to register a new cell line.</div>
-        </div>
-        <div class="detail-main-body">
-            <form method="POST" action="">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                {{ form.hidden_tag() }}
+<div class="cv-page-wrap">
 
-                <!-- Progress Bar -->
-                <div class="progress mb-4" style="height: 8px;">
-                    <div class="progress-bar bg-primary" role="progressbar" style="width: 100%" aria-valuenow="100" aria-valuemin="0" aria-valuemax="100"></div>
-                </div>
-
-                <div class="row g-4">
-                    <div class="col-md-6">
-                        <div class="form-floating mb-3">
-                            {{ form.name(class="form-control" + (" is-invalid" if form.name.errors else ""), placeholder="Cell Line Name") }}
-                            <label for="name">{{ form.name.label.text }}</label>
-                            {% if form.name.errors %}
-                                <div class="invalid-feedback">
-                                    {% for error in form.name.errors %}<span>{{ error }}</span>{% endfor %}
-                                </div>
-                            {% else %}
-                                <small class="form-text text-muted">e.g., HeLa, A549, etc.</small>
-                            {% endif %}
-                        </div>
-                    </div>
-                    <div class="col-md-6">
-                        <div class="form-floating mb-3">
-                            {{ form.source(class="form-control" + (" is-invalid" if form.source.errors else ""), placeholder="Source") }}
-                            <label for="source">{{ form.source.label.text }}</label>
-                            {% if form.source.errors %}
-                                <div class="invalid-feedback">
-                                    {% for error in form.source.errors %}<span>{{ error }}</span>{% endfor %}
-                                </div>
-                            {% else %}
-                                <small class="form-text text-muted">Vendor, collaborator, self-derived</small>
-                            {% endif %}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="row g-4">
-                    <div class="col-md-6">
-                        <div class="form-floating mb-3">
-                            {{ form.species(class="form-select" + (" is-invalid" if form.species.errors else ""), placeholder="Species") }}
-                            <label for="species">{{ form.species.label.text }}</label>
-                            {% if form.species.errors %}
-                                <div class="invalid-feedback">
-                                    {% for error in form.species.errors %}<span>{{ error }}</span>{% endfor %}
-                                </div>
-                            {% endif %}
-                        </div>
-                    </div>
-                    <div class="col-md-6">
-                        <div class="form-floating mb-3">
-                            {{ form.cell_type(class="form-control" + (" is-invalid" if form.cell_type.errors else ""), placeholder="Cell Type") }}
-                            <label for="cell_type">{{ form.cell_type.label.text }}</label>
-                            {% if form.cell_type.errors %}
-                                <div class="invalid-feedback">
-                                    {% for error in form.cell_type.errors %}<span>{{ error }}</span>{% endfor %}
-                                </div>
-                            {% else %}
-                                <small class="form-text text-muted">Epithelial, fibroblast, stem cell, etc.</small>
-                            {% endif %}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="row g-4">
-                    <div class="col-md-6">
-                        <div class="form-floating mb-3">
-                            {{ form.passage_number(class="form-control" + (" is-invalid" if form.passage_number.errors else ""), placeholder="Passage Number") }}
-                            <label for="passage_number">{{ form.passage_number.label.text }}</label>
-                            {% if form.passage_number.errors %}
-                                <div class="invalid-feedback">
-                                    {% for error in form.passage_number.errors %}<span>{{ error }}</span>{% endfor %}
-                                </div>
-                            {% endif %}
-                        </div>
-                    </div>
-                    <div class="col-md-6">
-                        <div class="form-floating mb-3">
-                            {{ form.growth_medium(class="form-control" + (" is-invalid" if form.growth_medium.errors else ""), placeholder="Growth Medium") }}
-                            <label for="growth_medium">{{ form.growth_medium.label.text }}</label>
-                            {% if form.growth_medium.errors %}
-                                <div class="invalid-feedback">
-                                    {% for error in form.growth_medium.errors %}<span>{{ error }}</span>{% endfor %}
-                                </div>
-                            {% else %}
-                                <small class="form-text text-muted">e.g., DMEM, RPMI, etc.</small>
-                            {% endif %}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="row g-4">
-                    <div class="col-md-6">
-                        <div class="form-floating mb-3">
-                            {{ form.culture_conditions(class="form-control" + (" is-invalid" if form.culture_conditions.errors else ""), placeholder="Culture Conditions") }}
-                            <label for="culture_conditions">{{ form.culture_conditions.label.text }}</label>
-                            {% if form.culture_conditions.errors %}
-                                <div class="invalid-feedback">
-                                    {% for error in form.culture_conditions.errors %}<span>{{ error }}</span>{% endfor %}
-                                </div>
-                            {% else %}
-                                <small class="form-text text-muted">e.g., 37°C, 5% CO2</small>
-                            {% endif %}
-                        </div>
-                    </div>
-                    <div class="col-md-6">
-                        <div class="form-floating mb-3">
-                            {{ form.doubling_time(class="form-control" + (" is-invalid" if form.doubling_time.errors else ""), placeholder="Doubling Time") }}
-                            <label for="doubling_time">{{ form.doubling_time.label.text }}</label>
-                            {% if form.doubling_time.errors %}
-                                <div class="invalid-feedback">
-                                    {% for error in form.doubling_time.errors %}<span>{{ error }}</span>{% endfor %}
-                                </div>
-                            {% else %}
-                                <small class="form-text text-muted">e.g., 24 hours</small>
-                            {% endif %}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="row g-4">
-                    <div class="col-md-6">
-                        <div class="form-floating mb-3">
-                            {{ form.contamination_status(class="form-select" + (" is-invalid" if form.contamination_status.errors else ""), placeholder="Contamination Status") }}
-                            <label for="contamination_status">{{ form.contamination_status.label.text }}</label>
-                            {% if form.contamination_status.errors %}
-                                <div class="invalid-feedback">
-                                    {% for error in form.contamination_status.errors %}<span>{{ error }}</span>{% endfor %}
-                                </div>
-                            {% endif %}
-                        </div>
-                    </div>
-                    <div class="col-md-6">
-                        <div class="form-floating mb-3">
-                            {{ form.genetic_modification(class="form-control" + (" is-invalid" if form.genetic_modification.errors else ""), placeholder="Genetic Modification", rows=3) }}
-                            <label for="genetic_modification">{{ form.genetic_modification.label.text }}</label>
-                            {% if form.genetic_modification.errors %}
-                                <div class="invalid-feedback">
-                                    {% for error in form.genetic_modification.errors %}<span>{{ error }}</span>{% endfor %}
-                                </div>
-                            {% else %}
-                                <small class="form-text text-muted">Describe any genetic modifications (if applicable)</small>
-                            {% endif %}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="card shadow-sm mb-4">
-                    <div class="card-header bg-light">
-                        <h5 class="mb-0"><i class="fas fa-info-circle me-2"></i> Additional Information</h5>
-                    </div>
-                    <div class="card-body">
-                        <div class="form-floating mb-3">
-                            {{ form.description(class="form-control" + (" is-invalid" if form.description.errors else ""), placeholder="Description", rows=3) }}
-                            <label for="description">{{ form.description.label.text }}</label>
-                            {% if form.description.errors %}
-                                <div class="invalid-feedback">
-                                    {% for error in form.description.errors %}<span>{{ error }}</span>{% endfor %}
-                                </div>
-                            {% else %}
-                                <small class="form-text text-muted">General description of the cell line</small>
-                            {% endif %}
-                        </div>
-                        <div class="form-floating mb-3">
-                            {{ form.special_properties(class="form-control" + (" is-invalid" if form.special_properties.errors else ""), placeholder="Special Properties", rows=3) }}
-                            <label for="special_properties">{{ form.special_properties.label.text }}</label>
-                            {% if form.special_properties.errors %}
-                                <div class="invalid-feedback">
-                                    {% for error in form.special_properties.errors %}<span>{{ error }}</span>{% endfor %}
-                                </div>
-                            {% else %}
-                                <small class="form-text text-muted">Any special characteristics or properties</small>
-                            {% endif %}
-                        </div>
-                        <div class="form-floating mb-3">
-                            {{ form.applications(class="form-control" + (" is-invalid" if form.applications.errors else ""), placeholder="Applications", rows=3) }}
-                            <label for="applications">{{ form.applications.label.text }}</label>
-                            {% if form.applications.errors %}
-                                <div class="invalid-feedback">
-                                    {% for error in form.applications.errors %}<span>{{ error }}</span>{% endfor %}
-                                </div>
-                            {% else %}
-                                <small class="form-text text-muted">Potential applications or uses</small>
-                            {% endif %}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="d-grid gap-2 d-md-flex justify-content-md-end mt-4">
-                    <a href="{{ url_for('dashboard') }}" class="btn btn-secondary me-md-2">
-                        <i class="fas fa-times me-2"></i> Cancel
-                    </a>
-                    {{ form.submit(class="btn btn-primary btn-lg px-4") }}
-                </div>
-            </form>
-        </div>
+  <!-- Page heading -->
+  <div class="cv-page-header mb-4">
+    <div>
+      <h1 class="page-title"><i class="fas fa-flask" style="color:var(--cv-blue);margin-right:10px;"></i>Register New Cell Line</h1>
+      <p class="page-subtitle">Fill in the details below to add a new cell line to your vault.</p>
     </div>
+    <a href="{{ url_for('dashboard') }}" class="btn btn-outline-secondary btn-sm">
+      <i class="fas fa-arrow-left"></i> Back
+    </a>
+  </div>
+
+  <div class="cv-form-card">
+    <form method="POST" action="">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {{ form.hidden_tag() }}
+
+      <!-- Section: Core Details -->
+      <div class="cv-form-section">
+        <div class="cv-form-section-title">
+          <span class="cv-section-dot" style="background:var(--cv-blue);"></span>
+          Core Details
+        </div>
+        <div class="row g-4">
+          <div class="col-md-6">
+            <div class="form-floating">
+              {{ form.name(class="form-control" + (" is-invalid" if form.name.errors else ""), placeholder="Cell Line Name") }}
+              <label>{{ form.name.label.text }}</label>
+              {% if form.name.errors %}
+                <div class="invalid-feedback">{% for e in form.name.errors %}{{ e }}{% endfor %}</div>
+              {% else %}
+                <div class="form-text">e.g., HeLa, A549, MCF-7</div>
+              {% endif %}
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="form-floating">
+              {{ form.source(class="form-control" + (" is-invalid" if form.source.errors else ""), placeholder="Source") }}
+              <label>{{ form.source.label.text }}</label>
+              {% if form.source.errors %}
+                <div class="invalid-feedback">{% for e in form.source.errors %}{{ e }}{% endfor %}</div>
+              {% else %}
+                <div class="form-text">Vendor, collaborator, or self-derived</div>
+              {% endif %}
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="form-floating">
+              {{ form.species(class="form-select" + (" is-invalid" if form.species.errors else "")) }}
+              <label>{{ form.species.label.text }}</label>
+              {% if form.species.errors %}
+                <div class="invalid-feedback">{% for e in form.species.errors %}{{ e }}{% endfor %}</div>
+              {% endif %}
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="form-floating">
+              {{ form.cell_type(class="form-control" + (" is-invalid" if form.cell_type.errors else ""), placeholder="Cell Type") }}
+              <label>{{ form.cell_type.label.text }}</label>
+              {% if form.cell_type.errors %}
+                <div class="invalid-feedback">{% for e in form.cell_type.errors %}{{ e }}{% endfor %}</div>
+              {% else %}
+                <div class="form-text">Epithelial, fibroblast, stem cell, etc.</div>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section: Culture Info -->
+      <div class="cv-form-section">
+        <div class="cv-form-section-title">
+          <span class="cv-section-dot" style="background:var(--cv-teal);"></span>
+          Culture Information
+        </div>
+        <div class="row g-4">
+          <div class="col-md-6">
+            <div class="form-floating">
+              {{ form.passage_number(class="form-control" + (" is-invalid" if form.passage_number.errors else ""), placeholder="0") }}
+              <label>{{ form.passage_number.label.text }}</label>
+              {% if form.passage_number.errors %}
+                <div class="invalid-feedback">{% for e in form.passage_number.errors %}{{ e }}{% endfor %}</div>
+              {% endif %}
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="form-floating">
+              {{ form.growth_medium(class="form-control" + (" is-invalid" if form.growth_medium.errors else ""), placeholder="Growth Medium") }}
+              <label>{{ form.growth_medium.label.text }}</label>
+              {% if form.growth_medium.errors %}
+                <div class="invalid-feedback">{% for e in form.growth_medium.errors %}{{ e }}{% endfor %}</div>
+              {% else %}
+                <div class="form-text">e.g., DMEM, RPMI, MEM</div>
+              {% endif %}
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="form-floating">
+              {{ form.culture_conditions(class="form-control" + (" is-invalid" if form.culture_conditions.errors else ""), placeholder="Culture Conditions", style="height:90px;") }}
+              <label>{{ form.culture_conditions.label.text }}</label>
+              {% if form.culture_conditions.errors %}
+                <div class="invalid-feedback">{% for e in form.culture_conditions.errors %}{{ e }}{% endfor %}</div>
+              {% else %}
+                <div class="form-text">e.g., 37°C, 5% CO₂</div>
+              {% endif %}
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="form-floating">
+              {{ form.doubling_time(class="form-control" + (" is-invalid" if form.doubling_time.errors else ""), placeholder="Doubling Time") }}
+              <label>{{ form.doubling_time.label.text }}</label>
+              {% if form.doubling_time.errors %}
+                <div class="invalid-feedback">{% for e in form.doubling_time.errors %}{{ e }}{% endfor %}</div>
+              {% else %}
+                <div class="form-text">e.g., 24 hours</div>
+              {% endif %}
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="form-floating">
+              {{ form.contamination_status(class="form-select" + (" is-invalid" if form.contamination_status.errors else "")) }}
+              <label>{{ form.contamination_status.label.text }}</label>
+              {% if form.contamination_status.errors %}
+                <div class="invalid-feedback">{% for e in form.contamination_status.errors %}{{ e }}{% endfor %}</div>
+              {% endif %}
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="form-floating">
+              {{ form.genetic_modification(class="form-control" + (" is-invalid" if form.genetic_modification.errors else ""), placeholder="Genetic Modifications", style="height:90px;") }}
+              <label>{{ form.genetic_modification.label.text }}</label>
+              {% if form.genetic_modification.errors %}
+                <div class="invalid-feedback">{% for e in form.genetic_modification.errors %}{{ e }}{% endfor %}</div>
+              {% else %}
+                <div class="form-text">Describe any genetic modifications (if applicable)</div>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section: Additional Info -->
+      <div class="cv-form-section">
+        <div class="cv-form-section-title">
+          <span class="cv-section-dot" style="background:var(--cv-purple);"></span>
+          Additional Information
+        </div>
+        <div class="row g-4">
+          <div class="col-md-12">
+            <div class="form-floating">
+              {{ form.description(class="form-control" + (" is-invalid" if form.description.errors else ""), placeholder="Description", style="height:90px;") }}
+              <label>{{ form.description.label.text }}</label>
+              {% if form.description.errors %}
+                <div class="invalid-feedback">{% for e in form.description.errors %}{{ e }}{% endfor %}</div>
+              {% else %}
+                <div class="form-text">General description of the cell line</div>
+              {% endif %}
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="form-floating">
+              {{ form.special_properties(class="form-control" + (" is-invalid" if form.special_properties.errors else ""), placeholder="Special Properties", style="height:90px;") }}
+              <label>{{ form.special_properties.label.text }}</label>
+              {% if form.special_properties.errors %}
+                <div class="invalid-feedback">{% for e in form.special_properties.errors %}{{ e }}{% endfor %}</div>
+              {% else %}
+                <div class="form-text">Any special characteristics or properties</div>
+              {% endif %}
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="form-floating">
+              {{ form.applications(class="form-control" + (" is-invalid" if form.applications.errors else ""), placeholder="Applications", style="height:90px;") }}
+              <label>{{ form.applications.label.text }}</label>
+              {% if form.applications.errors %}
+                <div class="invalid-feedback">{% for e in form.applications.errors %}{{ e }}{% endfor %}</div>
+              {% else %}
+                <div class="form-text">Potential applications or uses</div>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Actions -->
+      <div class="cv-form-actions">
+        <a href="{{ url_for('dashboard') }}" class="btn btn-outline-secondary">
+          <i class="fas fa-times"></i> Cancel
+        </a>
+        {{ form.submit(class="btn btn-primary btn-lg") }}
+      </div>
+
+    </form>
+  </div>
+
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        anime({
-            targets: '.detail-main-card',
-            translateY: [20, 0],
-            opacity: [0, 1],
-            duration: 800,
-            easing: 'easeOutExpo'
-        });
-        anime({
-            targets: '.form-floating, .card.shadow-sm',
-            translateX: [-20, 0],
-            opacity: [0, 1],
-            delay: anime.stagger(50, {start: 300}),
-            duration: 800,
-            easing: 'easeOutQuad'
-        });
-    });
+document.addEventListener('DOMContentLoaded', function () {
+  anime({ targets: '.cv-form-card', translateY: [24,0], opacity:[0,1], duration:700, easing:'easeOutExpo' });
+  anime({ targets: '.cv-form-section', translateY:[16,0], opacity:[0,1], delay: anime.stagger(90,{start:200}), duration:560, easing:'easeOutQuad' });
+});
 </script>
 {% endblock %}

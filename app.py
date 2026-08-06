@@ -1,4 +1,6 @@
 import os
+from dotenv import load_dotenv
+load_dotenv()
 from flask import Flask, render_template, redirect, url_for, flash, request, jsonify, send_from_directory, session
 from flask_mail import Mail
 from flask_login import LoginManager, login_user, logout_user, current_user, login_required
@@ -610,20 +612,20 @@ def dashboard():
     # Get user's workspace information
     from models import WorkspaceMember, Culture, CultureObservation, PassagingLog, CryoThawLog
     
-    # Get the user's workspace
-    user_workspace_id = current_user.workspace_id
-    
+    # Get the user's workspace — current_user.workspace_id is a UUID string;
+    # WorkspaceMember.workspace_id is an integer FK to the Workspace table.
+    user_workspace_uuid = current_user.workspace_id
+    workspace_obj = Workspace.query.filter_by(uuid=user_workspace_uuid).first()
+
     # Find all users in the same workspace (including the current user)
-    workspace_members = db.session.query(User.id).join(
-        WorkspaceMember, WorkspaceMember.user_id == User.id
-    ).filter(WorkspaceMember.workspace_id == user_workspace_id).all()
-    
-    # Extract user IDs from the query result
-    workspace_user_ids = [member[0] for member in workspace_members]
-    
-    # Add current user to the list if not already included
-    if current_user.id not in workspace_user_ids:
-        workspace_user_ids.append(current_user.id)
+    workspace_user_ids = [current_user.id]
+    if workspace_obj:
+        workspace_members = db.session.query(User.id).join(
+            WorkspaceMember, WorkspaceMember.user_id == User.id
+        ).filter(WorkspaceMember.workspace_id == workspace_obj.id).all()
+        for member in workspace_members:
+            if member[0] not in workspace_user_ids:
+                workspace_user_ids.append(member[0])
     
     # Get all cell lines for all users in the workspace
     cell_lines = CellLine.query.filter(CellLine.user_id.in_(workspace_user_ids)).all()
