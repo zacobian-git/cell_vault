@@ -1,8 +1,9 @@
 from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify, current_app, abort, g
 from flask_login import login_required, current_user
 from flask_mail import Message
-from models import User, db, CellLine
+from models import User, CellLine
 from models import Role, Permission, UserPermission, Workspace, WorkspaceMember, Invitation, ActivityLog, TeamNotification
+from core.db import db
 from datetime import datetime, timedelta
 from werkzeug.security import generate_password_hash
 from flask_wtf import FlaskForm

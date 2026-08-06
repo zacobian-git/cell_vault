@@ -1,7 +1,8 @@
 from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify, abort
 from flask_login import login_required, current_user
-from models import CellLine, db
+from models import CellLine
 from models import Culture, CultureObservation, PassagingLog, CryoThawLog
+from core.db import db
 from datetime import datetime
 from flask_wtf import FlaskForm
 from wtforms import StringField, TextAreaField, SelectField, DateTimeField, FloatField, IntegerField, BooleanField, DateField, SubmitField

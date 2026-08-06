@@ -84,23 +84,37 @@ def save_otp(email, otp, purpose='verification'):
 # Function to verify OTP
 def verify_otp(email, otp, purpose='verification'):
     """Verify if OTP is valid and not expired"""
+    # Strip whitespace to handle accidental spaces from copy-paste or form input
+    otp = otp.strip() if otp else otp
+
     otp_record = OTPVerification.query.filter_by(
-        email=email, 
-        otp=otp,
+        email=email,
         purpose=purpose
     ).first()
-    
+
     if not otp_record:
         return False
-    
-    # Check if OTP is expired
-    if datetime.utcnow() > otp_record.expires_at:
+
+    # Compare OTP value separately (case-insensitive strip for safety)
+    if otp_record.otp.strip() != otp:
         return False
-    
+
+    # Parse expires_at to datetime if SQLite returned it as a string
+    expires_at = otp_record.expires_at
+    if isinstance(expires_at, str):
+        try:
+            expires_at = datetime.strptime(expires_at, '%Y-%m-%d %H:%M:%S.%f')
+        except ValueError:
+            expires_at = datetime.strptime(expires_at, '%Y-%m-%d %H:%M:%S')
+
+    # Check if OTP is expired
+    if datetime.utcnow() > expires_at:
+        return False
+
     # If verification successful, delete the OTP record
     db.session.delete(otp_record)
     db.session.commit()
-    
+
     return True
 
 # Function to generate token for email verification
