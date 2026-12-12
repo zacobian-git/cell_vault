@@ -94,6 +94,7 @@
   <div class="content-container">
     {% if current_user.is_authenticated %}
     <header class="content-header">
+      <span class="header-title">{{ self.title() }}</span>
       <span class="header-crumb">{% block crumb %}<b>§</b> {{ self.title() }}{% endblock %}</span>
       <div class="user-info">
         <ul class="navbar-nav">{% include 'includes/notifications.html' %}</ul>
@@ -175,6 +176,14 @@
   document.addEventListener('submit', e => {
     const msg = e.target.dataset && e.target.dataset.confirm;
     if (msg && !confirm(msg)) e.preventDefault();
+  });
+
+  /* Phone card layout for .table-stack: label each cell with its column heading */
+  document.querySelectorAll('table.table-stack').forEach(t => {
+    const heads = [...t.querySelectorAll('thead th')].map(th => th.textContent.replace(/[↑↓]/g, '').trim());
+    t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => {
+      if (!td.hasAttribute('data-label')) td.dataset.label = heads[i] || '';
+    }));
   });
 
   /* Scroll reveal for .reveal elements */

@@ -154,7 +154,7 @@
 .rv-warn i { color: var(--amber); }
 
 @media (max-width: 1150px) { .wz { grid-template-columns: 1fr; } .wz-steps { position: static; display: flex; overflow-x: auto; gap: 4px; } .wz-steps li::after { display: none; } .wz-steps .d { display: none; } .inv, .docs { grid-template-columns: 1fr; } .rv { grid-template-columns: 1fr; } }
-@media (max-width: 700px) { .wz-grid > [class^="c"] { grid-column: span 6; } .brow { grid-template-columns: 1fr 1fr 60px 30px; } .brow .notes-cell { display: none; } }
+@media (max-width: 700px) { .wz-steps li { flex: none; } .wz-steps .t { white-space: nowrap; } .wz-steps li:not(.current) .t { display: none; } .wz-steps button { grid-template-columns: 31px auto; gap: 8px; padding: 4px 4px 8px 0; } .wz-head { flex-wrap: wrap; } .wz-grid > [class^="c"] { grid-column: span 6; } .brow { grid-template-columns: 1fr 1fr 60px 30px; } .brow .notes-cell { display: none; } }
 </style>
 {% endblock %}
 
