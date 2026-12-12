@@ -16,10 +16,10 @@
 </head>
 <body class="{% if not current_user.is_authenticated %}auth-page{% endif %}">
 
-{% macro nav_item(endpoint, icon, label, active=None) -%}
+{% macro nav_item(endpoint, icon, label, active=None, badge=None) -%}
   {%- set is_active = active if active is not none else request.endpoint == endpoint -%}
   <li class="{% if is_active %}active{% endif %}">
-    <a href="{{ url_for(endpoint) }}"><span class="nav-icon"><i class="fas {{ icon }}"></i></span>{{ label }}</a>
+    <a href="{{ url_for(endpoint) }}"><span class="nav-icon"><i class="fas {{ icon }}"></i></span>{{ label }}{% if badge %}<span class="nav-badge">{{ badge }}</span>{% endif %}</a>
   </li>
 {%- endmacro %}
 
@@ -68,9 +68,9 @@
         {{ nav_item('analytics', 'fa-chart-line', 'Analytics') }}
 
         <li class="sidebar-section-label"><b>04</b>Team</li>
-        {{ nav_item('team.workspaces', 'fa-people-group', 'Workspaces', ep.startswith('team.') and 'notification' not in ep) }}
-        {{ nav_item('shared.member_shared_data', 'fa-share-nodes', 'Shared with me', ep.startswith('shared.')) }}
-        {{ nav_item('team.view_notifications', 'fa-bell', 'Notifications', 'notification' in ep) }}
+        {{ nav_item('team.workspaces', 'fa-people-group', 'Workspaces', ep.startswith('team.') and 'notification' not in ep and ep not in ['team.add_member', 'team.add_new_member']) }}
+        {{ nav_item('team.add_new_member', 'fa-user-plus', 'Add new member', ep in ['team.add_member', 'team.add_new_member']) }}
+        {{ nav_item('community', 'fa-comments', 'Community', badge='Soon') }}
       </ul>
     </div>
 
@@ -147,6 +147,7 @@
   }
 </script>
 <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+<script src="{{ url_for('static', filename='js/password.js') }}"></script>
 <script>
 (() => {
   const sb = document.getElementById('sidebar'), ov = document.getElementById('sidebarOverlay'), hb = document.getElementById('hamburgerBtn');

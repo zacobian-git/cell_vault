@@ -1,44 +1,60 @@
 {% extends "base.html" %}
+{% from "team/_permission_grid.html" import permission_grid %}
+{% block title %}Invite to {{ workspace.name }}{% endblock %}
+
+{% block styles %}
+<style>
+.content { padding-top: 22px; }
+.iv-grid { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 18px; align-items: start; }
+.iv-field { margin-bottom: 14px; }
+.iv-field .help { font-size: .74rem; color: var(--ink-3); margin-top: 4px; }
+@media (max-width: 991px) { .iv-grid { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="container mt-4">
-    <h2>Invite User to {{ workspace.name }}</h2>
-    
-    <div class="card mb-4">
-        <div class="card-body">
-            <form method="POST" action="{{ url_for('team.invite_user', workspace_id=workspace.id) }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                {{ form.hidden_tag() }}
-                
-                <div class="form-group mb-3">
-                    {{ form.email.label(class="form-label") }}
-                    {% if form.email.errors %}
-                        {{ form.email(class="form-control is-invalid") }}
-                        <div class="invalid-feedback">
-                            {% for error in form.email.errors %}
-                                <span>{{ error }}</span>
-                            {% endfor %}
-                        </div>
-                    {% else %}
-                        {{ form.email(class="form-control", placeholder="Enter email address") }}
-                    {% endif %}
-                </div>
-                
-                <div class="form-group mb-3">
-                    {{ form.role.label(class="form-label") }}
-                    {{ form.role(class="form-select") }}
-                </div>
-                
-                <div class="form-group mb-3">
-                    {{ form.custom_message.label(class="form-label") }}
-                    {{ form.custom_message(class="form-control", rows=3, placeholder="Optional message to include in the invitation email") }}
-                </div>
-                
-                <div class="d-flex justify-content-between">
-                    <a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}" class="btn btn-secondary">Cancel</a>
-                    {{ form.submit(class="btn btn-primary") }}
-                </div>
-            </form>
-        </div>
-    </div>
+<div class="team-head">
+  <div>
+    <span class="label"><a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}">{{ workspace.name }}</a> · team</span>
+    <h1>Send an <em>invitation</em></h1>
+    <p>They get an email link, valid for 48 hours, and create their own account and password.</p>
+  </div>
+  <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('team.add_member', workspace_id=workspace.id) }}"><i class="fa-solid fa-user-plus me-1"></i>Add directly instead</a>
 </div>
+
+<form method="POST" action="{{ url_for('team.invite_user', workspace_id=workspace.id) }}" novalidate>
+  {{ form.hidden_tag() }}
+  <div class="iv-grid">
+    <section class="team-card">
+      <header><h2>Who</h2><span class="label">Step 1</span></header>
+      <div class="body">
+        <div class="iv-field">
+          <label class="field-label" for="email">Email address</label>
+          {{ form.email(class="form-control" + (" is-invalid" if form.email.errors else ""), placeholder="name@institute.edu", autocomplete="off") }}
+          {% for e in form.email.errors %}<div class="field-error">{{ e }}</div>{% endfor %}
+        </div>
+        <div class="iv-field">
+          <label class="field-label" for="custom_message">Personal note <span class="text-muted fw-normal">(optional)</span></label>
+          {{ form.custom_message(class="form-control", rows=3, placeholder="Hi! Adding you to our freezer inventory.") }}
+          <div class="help">Kept with the invitation for your records.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="team-card">
+      <header><h2>What they can do</h2><span class="label">Step 2</span></header>
+      <div class="body">
+        {{ permission_grid(groups, selected, role_defaults, roles, form.role.data, 'role', form.role.errors|join(' ') if form.role.errors else None) }}
+        <div class="team-actions">
+          <a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}" class="btn btn-outline-secondary">Cancel</a>
+          <button type="submit" class="btn btn-primary"><i class="fa-solid fa-paper-plane me-2"></i>Send invitation</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/permission_grid.js') }}"></script>
 {% endblock %}

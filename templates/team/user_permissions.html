@@ -1,67 +1,46 @@
 {% extends "base.html" %}
+{% from "team/_permission_grid.html" import permission_grid %}
+{% block title %}Permissions · {{ user.full_name or user.username }}{% endblock %}
+
+{% block styles %}
+<style>
+.content { padding-top: 22px; }
+.up-who { display: flex; align-items: center; gap: 12px; }
+.up-who img, .up-who .ini { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex: none; }
+.up-who .ini { display: grid; place-items: center; background: var(--teal-soft); color: var(--teal-2); font-family: var(--serif); font-size: 1.2rem; }
+.up-who b { display: block; }
+.up-who span { font-size: .8rem; color: var(--ink-3); }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="container mt-4">
-    <h2>Manage User Permissions</h2>
-    <h4>{{ user.username }} - {{ role.name }}</h4>
-    <p class="text-muted">Workspace: {{ workspace.name }}</p>
-    
-    <div class="card mb-4">
-        <div class="card-header">
-            <h5 class="mb-0">User Permissions</h5>
-        </div>
-        <div class="card-body">
-            <form method="POST" action="{{ url_for('team.manage_user_permissions', workspace_id=workspace.id, user_id=user.id) }}">
-                {{ form.hidden_tag() }}
-                
-                <div class="table-responsive">
-                    <table class="table table-hover">
-                        <thead>
-                            <tr>
-                                <th>Permission</th>
-                                <th>Enabled</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for permission in permissions %}
-                                <tr>
-                                    <td>{{ permission.description }}</td>
-                                    <td>
-                                        <div class="form-check form-switch">
-                                            {{ form['perm_' ~ permission.id|string](class="form-check-input", role="switch") }}
-                                        </div>
-                                    </td>
-                                </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                
-                <div class="d-flex justify-content-between mt-3">
-                    <a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}" class="btn btn-secondary">Cancel</a>
-                    {{ form.submit(class="btn btn-primary") }}
-                </div>
-            </form>
-        </div>
-    </div>
+<div class="team-head">
+  <div>
+    <span class="label"><a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}">{{ workspace.name }}</a> · member access</span>
+    <h1>What can <em>{{ user.full_name or user.username }}</em> do?</h1>
+    <p>Tick exactly what this person may change. Everyone in the workspace can always view its records.</p>
+  </div>
+  <div class="up-who">
+    {% if user.profile_picture %}<img src="{{ url_for('static', filename='uploads/' + user.profile_picture) }}" alt="">
+    {% else %}<span class="ini">{{ (user.full_name or user.username)[:1]|upper }}</span>{% endif %}
+    <div><b>@{{ user.username }}</b><span>{{ user.email }}</span></div>
+  </div>
 </div>
 
-<script>
-    // Initialize any Bootstrap components
-    document.addEventListener('DOMContentLoaded', function() {
-        // Enable any tooltips
-        const tooltips = document.querySelectorAll('[data-bs-toggle="tooltip"]');
-        tooltips.forEach(tooltip => {
-            new bootstrap.Tooltip(tooltip);
-        });
-        
-        // Ensure all switches work properly
-        const switches = document.querySelectorAll('.form-check-input[role="switch"]');
-        switches.forEach(switchEl => {
-            switchEl.addEventListener('change', function() {
-                // This ensures the visual state matches the actual state
-                this.checked = this.checked;
-            });
-        });
-    });
-</script>
+<form method="POST" action="{{ url_for('team.manage_user_permissions', workspace_id=workspace.id, user_id=user.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <section class="team-card">
+    <div class="body">
+      {{ permission_grid(groups, selected, role_defaults, roles, member.role_id, 'role_id') }}
+      <div class="team-actions">
+        <a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}" class="btn btn-outline-secondary">Cancel</a>
+        <button type="submit" class="btn btn-primary"><i class="fa-solid fa-shield-halved me-2"></i>Save permissions</button>
+      </div>
+    </div>
+  </section>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/permission_grid.js') }}"></script>
 {% endblock %}

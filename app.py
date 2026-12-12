@@ -11,9 +11,8 @@ from wtforms import StringField, PasswordField, SubmitField, SelectField, TextAr
 from wtforms.validators import DataRequired, Email, Length, EqualTo, ValidationError, NumberRange, Optional, InputRequired
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
-from authlib.integrations.flask_client import OAuth
 from datetime import datetime, timedelta
-from core.forms import ResetPasswordForm
+from core.forms import ResetPasswordForm, password_strength, password_problem
 from core.email_utils import generate_otp, send_otp_email, save_otp, verify_otp
 from core.db import db
 from core.config import Config
@@ -25,6 +24,7 @@ from core.helpers import (is_safe_redirect, workspace_user_ids_for, can_view_cel
                           storage_tree, remember_places, place_in_use, split_rsb, PLACE_LIMITS)
 import json
 import uuid
+import click
 
 # Initialize Flask app
 app = Flask(__name__)
@@ -39,29 +39,15 @@ login_manager = LoginManager(app)
 login_manager.login_view = 'login'
 login_manager.login_message_category = 'info'
 
-# Google OAuth (only enabled when credentials are configured)
-oauth = OAuth(app)
-google = None
-if app.config.get('GOOGLE_CLIENT_ID') and app.config.get('GOOGLE_CLIENT_SECRET'):
-    google = oauth.register(
-        name='google',
-        client_id=app.config['GOOGLE_CLIENT_ID'],
-        client_secret=app.config['GOOGLE_CLIENT_SECRET'],
-        server_metadata_url='https://accounts.google.com/.well-known/openid-configuration',
-        client_kwargs={'scope': 'openid email profile'},
-    )
-
 # Register blueprints
 from routes.team_routes import team_bp, inject_notification_data
 from routes.culture_routes import culture_bp
-from routes.shared_routes import shared_bp
 from routes.inventory_routes import inventory_bp, _qr_svg
 from core.registration import (parse_inventory, apply_inventory, occupancy_for, current_inventory, summarize, box_key,
                                ALL_INVENTORY_RIGHTS, DOC_TYPES as REG_DOC_TYPES)
 
 app.register_blueprint(team_bp)
 app.register_blueprint(culture_bp)
-app.register_blueprint(shared_bp)
 app.register_blueprint(inventory_bp)
 app.context_processor(inject_notification_data)
 
@@ -102,14 +88,9 @@ def load_user(user_id):
 class RegistrationForm(FlaskForm):
     username = StringField('Username', validators=[DataRequired(), Length(min=2, max=20)])
     email = StringField('Email', validators=[DataRequired(), Email()])
-    password = PasswordField('Password', validators=[DataRequired()])
-    confirm_password = PasswordField('Confirm Password', validators=[DataRequired(), EqualTo('password')])
-    role = SelectField('Role', choices=[
-        ('admin', 'Admin'),
-        ('member', 'Member'),
-        ('viewer', 'Viewer')
-    ], validators=[DataRequired()])
-    submit = SubmitField('Sign Up')
+    password = PasswordField('Password', validators=[DataRequired(), password_strength])
+    confirm_password = PasswordField('Confirm Password', validators=[DataRequired(), EqualTo('password', message='Passwords must match.')])
+    submit = SubmitField('Create account')
     
     def validate_username(self, username):
         user = User.query.filter_by(username=username.data).first()
@@ -225,7 +206,24 @@ class ForgotPasswordForm(FlaskForm):
 @app.route('/profile')
 @login_required
 def profile():
-    return render_template('profile.html')
+    uid = current_user.id
+    workspaces = [{'id': w.id, 'name': w.name, 'role': 'Owner', 'members': len(w.members)}
+                  for w in Workspace.query.filter_by(owner_id=uid).order_by(Workspace.name).all()]
+    owned_ids = {w['id'] for w in workspaces}
+    for m in WorkspaceMember.query.filter_by(user_id=uid).all():
+        if m.workspace_id not in owned_ids and m.workspace:
+            workspaces.append({'id': m.workspace.id, 'name': m.workspace.name,
+                               'role': m.role.name.title() if m.role else 'Member', 'members': len(m.workspace.members)})
+    stats = {
+        'cell_lines': CellLine.query.filter_by(user_id=uid).count(),
+        'vials': StorageLocation.query.filter_by(user_id=uid).count(),
+        'documents': Document.query.filter_by(user_id=uid).count(),
+        'workspaces': len(workspaces),
+    }
+    joined = current_user.date_joined.strftime('%d %b %Y') if current_user.date_joined else None
+    return render_template('profile.html', stats=stats, workspaces=workspaces, joined=joined,
+                           max_photo_mb=PROFILE_PHOTO_MAX_MB,
+                           display_name=current_user.full_name or current_user.username)
 
 @app.route('/complete-profile', methods=['GET', 'POST'])
 @login_required
@@ -254,29 +252,91 @@ def allowed_file(filename):
            filename.rsplit('.', 1)[1].lower() in app.config['ALLOWED_EXTENSIONS']
 
 
+PROFILE_PHOTO_MAX_MB = 5
+_IMAGE_SIGNATURES = (
+    (b'\x89PNG\r\n\x1a\n', 'png'),
+    (b'\xff\xd8\xff', 'jpg'),
+    (b'GIF87a', 'gif'),
+    (b'GIF89a', 'gif'),
+)
+
+
+def _sniff_image(head):
+    """Return the real image type from the first bytes of the file, or None."""
+    for sig, kind in _IMAGE_SIGNATURES:
+        if head.startswith(sig):
+            return kind
+    if head[:4] == b'RIFF' and head[8:12] == b'WEBP':
+        return 'webp'
+    return None
+
+
+def _remove_profile_file(filename):
+    if not filename:
+        return
+    path = os.path.join(app.config['UPLOAD_FOLDER'], os.path.basename(filename))
+    try:
+        if os.path.isfile(path):
+            os.remove(path)
+    except OSError as e:
+        app.logger.warning('Could not delete old profile photo %s: %s', filename, e)
+
+
+def _photo_response(ok, message, status=200):
+    """JSON for the click-to-upload avatar (fetch), redirect + flash for a plain form post."""
+    wants_json = request.headers.get('X-Requested-With') == 'fetch' or request.accept_mimetypes.best == 'application/json'
+    if wants_json:
+        url = (url_for('static', filename='uploads/' + current_user.profile_picture)
+               if current_user.profile_picture else None)
+        return jsonify(ok=ok, message=message, url=url), (status if not ok else 200)
+    flash(message, 'success' if ok else 'danger')
+    return redirect(url_for('profile'))
+
+
 @app.route('/upload_profile_picture', methods=['POST'])
 @login_required
 def upload_profile_picture():
-    if 'profile_picture' in request.files:
-        file = request.files['profile_picture']
-        ext = file.filename.rsplit('.', 1)[-1].lower() if file and '.' in file.filename else ''
-        if ext in IMAGE_EXTENSIONS:
-            filename = secure_filename(f"profile_{current_user.id}.{ext}")
-            file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
-            current_user.profile_picture = filename
-            db.session.commit()
-            flash('Profile picture updated successfully!', 'success')
-        else:
-            flash('Invalid file type. Only images are allowed.', 'danger')
-    return redirect(url_for('profile'))
+    file = request.files.get('profile_picture')
+    if not file or not file.filename:
+        return _photo_response(False, 'Choose an image to upload.', 400)
+    data = file.read(PROFILE_PHOTO_MAX_MB * 1024 * 1024 + 1)
+    if len(data) > PROFILE_PHOTO_MAX_MB * 1024 * 1024:
+        return _photo_response(False, f'That image is larger than {PROFILE_PHOTO_MAX_MB} MB.', 413)
+    kind = _sniff_image(data[:16])
+    if not kind:
+        return _photo_response(False, 'Only PNG, JPG, GIF or WebP images can be used as a profile photo.', 400)
+    # A new name each time so browsers don't keep showing the cached old photo
+    filename = f"profile_{current_user.id}_{uuid.uuid4().hex[:8]}.{kind}"
+    os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+    with open(os.path.join(app.config['UPLOAD_FOLDER'], filename), 'wb') as fh:
+        fh.write(data)
+    old = current_user.profile_picture
+    current_user.profile_picture = filename
+    db.session.commit()
+    if old and old != filename:
+        _remove_profile_file(old)
+    return _photo_response(True, 'Profile photo updated.')
+
+
+@app.route('/remove_profile_picture', methods=['POST'])
+@login_required
+def remove_profile_picture():
+    old = current_user.profile_picture
+    current_user.profile_picture = None
+    db.session.commit()
+    _remove_profile_file(old)
+    return _photo_response(True, 'Profile photo removed.')
+
 
 @app.route('/update_profile', methods=['POST'])
 @login_required
 def update_profile():
-    current_user.full_name = request.form.get('full_name')
-    current_user.company = request.form.get('company')
-    current_user.designation = request.form.get('designation')
-    current_user.address = request.form.get('address')
+    def clean(name, limit):
+        return (request.form.get(name) or '').strip()[:limit] or None
+    current_user.full_name = clean('full_name', 100)
+    current_user.company = clean('company', 100)
+    current_user.designation = clean('designation', 100)
+    current_user.address = clean('address', 2000)
     db.session.commit()
     flash('Profile updated successfully!', 'success')
     return redirect(url_for('profile'))
@@ -290,8 +350,8 @@ def change_password():
     
     if not current_password or not check_password_hash(current_user.password, current_password):
         flash('Current password is incorrect.', 'danger')
-    elif not new_password or len(new_password) < 8:
-        flash('New password must be at least 8 characters.', 'danger')
+    elif password_problem(new_password):
+        flash(password_problem(new_password), 'danger')
     elif new_password != confirm_password:
         flash('New passwords do not match.', 'danger')
     else:
@@ -322,16 +382,16 @@ def register():
     if form.validate_on_submit():
         try:
             print(f"Registration form submitted for: {form.email.data}")
-            # Get or create the role
-            role_name = form.role.data
-            role_obj = Role.query.filter_by(name=role_name).first()
+            # Someone who signs up creates their own lab, so they administer it.
+            # Roles for other people are chosen by that admin when adding them to a workspace.
+            role_obj = Role.query.filter_by(name='admin').first()
             if not role_obj:
-                role_obj = Role(name=role_name, description=f'{role_name.title()} role')
+                role_obj = Role(name='admin', description='Full access to all workspace features')
                 db.session.add(role_obj)
                 db.session.commit()
 
             hashed_password = generate_password_hash(form.password.data)
-            user = User(username=form.username.data, email=form.email.data, password=hashed_password, role=form.role.data, role_id=role_obj.id)
+            user = User(username=form.username.data, email=form.email.data, password=hashed_password, role='admin', role_id=role_obj.id)
 
             # Create user workspace
             user.workspace_id = str(uuid.uuid4())
@@ -410,9 +470,8 @@ def login():
 @app.route('/logout')
 def logout():
     logout_user()
-    # Clear OAuth session if exists
     for key in list(session.keys()):
-        if key.startswith('google_') or key == 'email_for_verification':
+        if key == 'email_for_verification':
             session.pop(key)
     return redirect(url_for('index'))
 
@@ -529,83 +588,11 @@ def reset_password():
     
     return render_template('reset_password.html', title='Reset Password', form=form)
 
-@app.route('/login/google')
-def google_login():
-    if google is None:
-        flash('Google sign-in is not configured.', 'warning')
-        return redirect(url_for('login'))
-    redirect_uri = url_for('google_callback', _external=True)
-    return google.authorize_redirect(redirect_uri)
-
-@app.route('/login/google/callback')
-def google_callback():
-    if google is None:
-        flash('Google sign-in is not configured.', 'warning')
-        return redirect(url_for('login'))
-    try:
-        token = google.authorize_access_token()
-    except Exception as e:
-        app.logger.warning(f'Google OAuth failed: {e}')
-        flash('Google sign-in failed. Please try again.', 'danger')
-        return redirect(url_for('login'))
-    user_info = token.get('userinfo') or google.userinfo()
-    # OpenID Connect uses 'sub' as the stable account id
-    user_info['id'] = user_info.get('sub') or user_info.get('id')
-    if not user_info.get('email') or not user_info.get('email_verified', True):
-        flash('Your Google account email is not verified.', 'danger')
-        return redirect(url_for('login'))
-
-    # Check if user exists with this Google ID
-    user = User.query.filter_by(google_id=user_info['id']).first()
-    is_new_user = False
-    
-    if not user:
-        # Check if user exists with this email
-        user = User.query.filter_by(email=user_info['email']).first()
-        
-        if user:
-            # Update existing user with Google ID
-            user.google_id = user_info['id']
-            user.is_email_verified = True  # Google accounts are verified
-            if not user.email_verified_at:
-                user.email_verified_at = datetime.utcnow()
-        else:
-            # Create new user
-            is_new_user = True
-            username = (user_info.get('name') or user_info['email'].split('@')[0]).replace(' ', '_').lower()[:16]
-            # Check if username exists and append numbers if needed
-            base_username = username
-            counter = 1
-            while User.query.filter_by(username=username).first():
-                username = f"{base_username}{counter}"
-                counter += 1
-            
-            # Generate a random password for the user (they'll login via Google)
-            password = generate_password_hash(str(uuid.uuid4()))
-            
-            user = User(
-                username=username,
-                email=user_info['email'],
-                password=password,
-                google_id=user_info['id'],
-                is_email_verified=True,
-                email_verified_at=datetime.utcnow(),
-                workspace_id=str(uuid.uuid4()),
-                role='member'
-            )
-            db.session.add(user)
-
-        db.session.commit()
-    
-    # Log in the user
-    login_user(user)
-    
-    # If profile is not complete, redirect to profile completion page
-    if not user.full_name or not user.company or not user.designation:
-        flash('Please complete your profile to continue.', 'info')
-        return redirect(url_for('complete_profile'))
-    
-    return redirect(url_for('dashboard'))
+@app.route('/community')
+@login_required
+def community():
+    """Placeholder until the community space launches."""
+    return render_template('community.html')
 
 @app.route('/dashboard')
 @login_required
@@ -1665,6 +1652,24 @@ def api_storage_locations():
         'vial_position': location.vial_position,
         'cell_line_id': location.cell_line_id
     } for location in storage_locations])
+
+@app.cli.command('send-test-email')
+@click.argument('to')
+def send_test_email_command(to):
+    """Check the SMTP settings in .env:  flask --app app send-test-email you@example.com"""
+    from core.email_utils import send_templated_email, mail_configured
+    cfg = app.config
+    print(f"Server {cfg['MAIL_SERVER']}:{cfg['MAIL_PORT']}  TLS={cfg['MAIL_USE_TLS']}  SSL={cfg['MAIL_USE_SSL']}  "
+          f"user set={'yes' if cfg.get('MAIL_USERNAME') else 'NO'}  password set={'yes' if cfg.get('MAIL_PASSWORD') else 'NO'}")
+    if not mail_configured(app):
+        print('SMTP is not configured: set MAIL_USERNAME and MAIL_PASSWORD (and MAIL_SERVER) in .env')
+        return
+    with app.test_request_context(base_url=cfg.get('APP_BASE_URL') or 'http://localhost:5000'):
+        ok = send_templated_email('Cell Vault test email', to, 'SMTP is working',
+                                  ['This is a test message from your Cell Vault installation. '
+                                   'Verification codes, password resets and team invitations will be sent the same way.'])
+    print('Sent - check the inbox (and spam folder).' if ok else 'FAILED - see the error above.')
+
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))

@@ -1,129 +1,319 @@
 {% extends "base.html" %}
+{% block title %}Your profile{% endblock %}
+
+{% block styles %}
+<style>
+.content { padding-top: 22px; }
+.pf-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding-bottom: 14px; margin-bottom: 18px; border-bottom: 1px solid var(--ink); }
+.pf-head h1 { font-family: var(--serif); font-weight: 400; font-size: 1.85rem; letter-spacing: -.02em; margin: 2px 0; }
+.pf-head h1 em { color: var(--teal); }
+.pf-head p { margin: 0; color: var(--ink-2); font-size: .9rem; }
+
+.pf-grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; align-items: start; }
+.pf-side, .pf-main { display: flex; flex-direction: column; gap: 18px; }
+.pf-card { background: var(--card); border: 1px solid var(--rule); border-radius: 6px; }
+.pf-card > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 18px; border-bottom: 1px solid var(--rule-2); }
+.pf-card > header h2 { font-family: var(--serif); font-weight: 500; font-size: 1.08rem; margin: 0; }
+.pf-card > header .label { white-space: nowrap; }
+.pf-card .body { padding: 16px 18px 18px; }
+
+/* identity */
+.pf-id { text-align: center; padding: 24px 18px 18px; }
+.avatar-btn { position: relative; width: 132px; height: 132px; border-radius: 50%; padding: 0; border: 0; background: none; cursor: pointer; display: block; margin: 0 auto 14px; }
+.avatar-btn img, .avatar-btn .avatar-fallback { width: 132px; height: 132px; border-radius: 50%; object-fit: cover; display: block;
+  box-shadow: 0 0 0 4px var(--card), 0 0 0 5px var(--rule); }
+.avatar-fallback { display: grid !important; place-items: center; background: var(--teal-soft); color: var(--teal-2); font-family: var(--serif); font-size: 3.2rem; }
+.avatar-btn .overlay { position: absolute; inset: 0; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  background: rgba(10, 79, 75, .62); color: #fff; font-size: .78rem; font-weight: 500; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.avatar-btn .overlay i { font-size: 1.25rem; }
+.avatar-btn:hover .overlay, .avatar-btn:focus-visible .overlay, .avatar-btn.busy .overlay { opacity: 1; }
+.avatar-btn:focus-visible { outline: 2px solid var(--teal); outline-offset: 5px; }
+.avatar-btn .cam { position: absolute; right: 4px; bottom: 6px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--teal); color: #fff; font-size: .85rem; box-shadow: 0 0 0 3px var(--card); }
+.avatar-btn.busy .cam { display: none; }
+.pf-id h3 { font-family: var(--serif); font-weight: 500; font-size: 1.35rem; margin: 0 0 2px; }
+.pf-id .handle { font-family: var(--mono); font-size: .76rem; color: var(--ink-3); }
+.pf-id .role-line { margin: 10px 0 0; color: var(--ink-2); font-size: .88rem; }
+.photo-actions { display: flex; justify-content: center; gap: 14px; margin-top: 12px; font-size: .8rem; }
+.photo-actions button { border: 0; background: none; padding: 0; color: var(--teal); font-weight: 500; }
+.photo-actions button.danger { color: var(--tape-2); }
+.photo-actions button:hover { text-decoration: underline; }
+.photo-hint { font-size: .74rem; color: var(--ink-3); margin-top: 6px; }
+.photo-msg { font-size: .8rem; margin-top: 8px; min-height: 1.2em; }
+.photo-msg.err { color: var(--tape-2); } .photo-msg.ok { color: var(--moss); }
+
+.pf-facts { list-style: none; margin: 0; padding: 0 18px 16px; text-align: left; font-size: .85rem; }
+.pf-facts li { display: flex; gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--rule-2); }
+.pf-facts li i { width: 16px; color: var(--ink-3); text-align: center; }
+.pf-facts li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-facts .verified { margin-left: auto; font-size: .7rem; font-weight: 600; color: var(--moss); white-space: nowrap; }
+.pf-facts .unverified { margin-left: auto; font-size: .7rem; font-weight: 600; color: var(--amber); white-space: nowrap; }
+
+.pf-stats { display: grid; grid-template-columns: 1fr 1fr; }
+.pf-stats a { padding: 13px 16px; color: inherit; text-decoration: none; border-top: 1px solid var(--rule-2); }
+.pf-stats a:nth-child(odd) { border-right: 1px solid var(--rule-2); }
+.pf-stats a:nth-child(-n+2) { border-top: 0; }
+.pf-stats a:hover { background: var(--paper); }
+.pf-stats b { display: block; font-family: var(--serif); font-weight: 400; font-size: 1.55rem; line-height: 1.1; }
+.pf-stats span { font-family: var(--mono); font-size: .64rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
+
+/* forms */
+.pf-form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+.pf-form .full { grid-column: 1 / -1; }
+.pf-form label { font-size: .8rem; font-weight: 500; color: var(--ink-2); margin-bottom: 4px; display: block; }
+.pf-form .form-control[readonly] { background: var(--paper); color: var(--ink-2); }
+.pf-form .help { font-size: .74rem; color: var(--ink-3); margin-top: 3px; }
+.pf-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--rule-2); }
+
+.ws-list { list-style: none; margin: 0; padding: 0; }
+.ws-list li { display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-top: 1px solid var(--rule-2); }
+.ws-list li:first-child { border-top: 0; }
+.ws-list a { color: var(--ink); font-weight: 500; text-decoration: none; }
+.ws-list a:hover { color: var(--teal); }
+.ws-list .meta { font-size: .76rem; color: var(--ink-3); }
+.ws-list .chip { margin-left: auto; font-family: var(--mono); font-size: .66rem; letter-spacing: .08em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px;
+  background: var(--teal-soft); color: var(--teal-2); }
+.ws-list .chip.member { background: var(--paper-2); color: var(--ink-2); }
+.ws-empty { padding: 16px 18px; color: var(--ink-3); font-size: .85rem; }
+
+@media (max-width: 991px) { .pf-grid { grid-template-columns: 1fr; } }
+@media (max-width: 575px) { .pf-form { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="container mt-5">
-    <div class="row">
-        <div class="col-lg-4">
-            <div class="card shadow-sm">
-                <div class="card-body text-center">
-                    <div class="position-relative d-inline-block mb-3">
-                        <img src="{{ url_for('static', filename='uploads/' + current_user.profile_picture) if current_user.profile_picture else url_for('static', filename='images/default-profile.png') }}" 
-                             class="rounded-circle img-fluid" style="width: 180px; height: 180px; object-fit: cover; border: 5px solid #f8f9fa;">
-                    </div>
-                    <h4 class="mb-2">{{ current_user.full_name or current_user.username }}</h4>
-                    <p class="text-muted mb-1"><i class="fas fa-briefcase me-2"></i>{{ current_user.designation or 'No designation' }}</p>
-                    <p class="text-muted mb-4"><i class="fas fa-building me-2"></i>{{ current_user.company or 'No company' }}</p>
-                    
-                    <form method="POST" action="{{ url_for('upload_profile_picture') }}" enctype="multipart/form-data" class="mb-4">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <div class="d-flex flex-column align-items-center">
-                            <label class="btn btn-outline-primary btn-sm mb-2" style="cursor: pointer;">
-                                <i class="fas fa-camera me-2"></i>Choose Photo
-                                <input type="file" class="d-none" name="profile_picture" accept="image/*">
-                            </label>
-                            <button type="submit" class="btn btn-primary btn-sm w-100">Update Profile Picture</button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
-        
-        <div class="col-lg-8">
-            <div class="card shadow-sm mb-4">
-                <div class="card-header bg-white border-bottom-0">
-                    <h5 class="mb-0"><i class="fas fa-user-edit me-2"></i>Profile Information</h5>
-                </div>
-                <div class="card-body">
-                    <form method="POST" action="{{ url_for('update_profile') }}">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        
-                        <div class="mb-3 row">
-                            <label class="col-sm-3 col-form-label"><i class="fas fa-user me-2"></i>Username</label>
-                            <div class="col-sm-9">
-                                <input type="text" class="form-control" value="{{ current_user.username }}" readonly>
-                            </div>
-                        </div>
-                        
-                        <div class="form-group row">
-                            <label class="col-sm-3 col-form-label">Email</label>
-                            <div class="col-sm-9">
-                                <input type="email" class="form-control" value="{{ current_user.email }}" readonly>
-                            </div>
-                        </div>
-                        
-                        <div class="form-group row">
-                            <label class="col-sm-3 col-form-label">Full Name</label>
-                            <div class="col-sm-9">
-                                <input type="text" class="form-control" name="full_name" value="{{ current_user.full_name or '' }}">
-                            </div>
-                        </div>
-                        
-                        <div class="form-group row">
-                            <label class="col-sm-3 col-form-label">Company</label>
-                            <div class="col-sm-9">
-                                <input type="text" class="form-control" name="company" value="{{ current_user.company or '' }}">
-                            </div>
-                        </div>
-                        
-                        <div class="form-group row">
-                            <label class="col-sm-3 col-form-label">Designation</label>
-                            <div class="col-sm-9">
-                                <input type="text" class="form-control" name="designation" value="{{ current_user.designation or '' }}">
-                            </div>
-                        </div>
-                        
-                        <div class="form-group row">
-                            <label class="col-sm-3 col-form-label">Address</label>
-                            <div class="col-sm-9">
-                                <textarea class="form-control" name="address" rows="3">{{ current_user.address or '' }}</textarea>
-                            </div>
-                        </div>
-                        
-                        <div class="mb-3 row">
-                            <div class="col-sm-9 offset-sm-3">
-                                <button type="submit" class="btn btn-primary px-4"><i class="fas fa-save me-2"></i>Update Profile</button>
-                            </div>
-                        </div>
-                    </form>
-                </div>
-            </div>
-            
-            <div class="card shadow-sm">
-                <div class="card-header bg-white border-bottom-0">
-                    <h5 class="mb-0"><i class="fas fa-key me-2"></i>Change Password</h5>
-                </div>
-                <div class="card-body">
-                    <form method="POST" action="{{ url_for('change_password') }}">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <div class="form-group row">
-                            <label class="col-sm-3 col-form-label">Current Password</label>
-                            <div class="col-sm-9">
-                                <input type="password" class="form-control" name="current_password" required>
-                            </div>
-                        </div>
-                        
-                        <div class="form-group row">
-                            <label class="col-sm-3 col-form-label">New Password</label>
-                            <div class="col-sm-9">
-                                <input type="password" class="form-control" name="new_password" required>
-                            </div>
-                        </div>
-                        
-                        <div class="form-group row">
-                            <label class="col-sm-3 col-form-label">Confirm Password</label>
-                            <div class="col-sm-9">
-                                <input type="password" class="form-control" name="confirm_password" required>
-                            </div>
-                        </div>
-                        
-                        <div class="form-group row">
-                            <div class="col-sm-9 offset-sm-3">
-                                <button type="submit" class="btn btn-primary">Change Password</button>
-                            </div>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
-    </div>
+<div class="pf-head">
+  <div>
+    <span class="label">Account</span>
+    <h1>Your <em>profile</em></h1>
+    <p>How you appear to your team, and how you sign in.</p>
+  </div>
 </div>
+
+<div class="pf-grid">
+  <!-- ============ left column ============ -->
+  <aside class="pf-side">
+    <section class="pf-card">
+      <div class="pf-id">
+        <form id="photoForm" method="POST" action="{{ url_for('upload_profile_picture') }}" enctype="multipart/form-data">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="file" id="photoInput" name="profile_picture" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+          <button type="button" class="avatar-btn" id="avatarBtn" aria-label="Change profile photo" title="Click to change your photo">
+            {% if current_user.profile_picture %}
+              <img id="avatarImg" src="{{ url_for('static', filename='uploads/' + current_user.profile_picture) }}" alt="{{ display_name }}">
+            {% else %}
+              <span id="avatarImg" class="avatar-fallback" aria-hidden="true">{{ display_name[:1]|upper }}</span>
+            {% endif %}
+            <span class="overlay"><i class="fa-solid fa-camera"></i><span class="ov-text">Change photo</span></span>
+            <span class="cam" aria-hidden="true"><i class="fa-solid fa-camera"></i></span>
+          </button>
+          <noscript><button type="submit" class="btn btn-sm btn-outline-primary">Upload</button></noscript>
+        </form>
+        <h3>{{ display_name }}</h3>
+        <div class="handle">@{{ current_user.username }}</div>
+        {% if current_user.designation or current_user.company %}
+          <p class="role-line">{{ current_user.designation or '' }}{% if current_user.designation and current_user.company %} · {% endif %}{{ current_user.company or '' }}</p>
+        {% endif %}
+        <div class="photo-actions">
+          <button type="button" id="photoPick"><i class="fa-solid fa-arrow-up-from-bracket me-1"></i>Upload new</button>
+          <button type="button" class="danger" id="photoRemove" {% if not current_user.profile_picture %}hidden{% endif %}><i class="fa-regular fa-trash-can me-1"></i>Remove</button>
+        </div>
+        <div class="photo-hint">PNG, JPG, GIF or WebP · up to {{ max_photo_mb }} MB</div>
+        <div class="photo-msg" id="photoMsg" role="status" aria-live="polite"></div>
+        <form id="photoRemoveForm" method="POST" action="{{ url_for('remove_profile_picture') }}" hidden>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        </form>
+      </div>
+      <ul class="pf-facts">
+        <li><i class="fa-regular fa-envelope"></i><span>{{ current_user.email }}</span>
+          {% if current_user.is_email_verified %}<em class="verified"><i class="fa-solid fa-circle-check"></i> Verified</em>
+          {% else %}<em class="unverified">Not verified</em>{% endif %}</li>
+        {% if joined %}<li><i class="fa-regular fa-calendar"></i><span>Member since {{ joined }}</span></li>{% endif %}
+        {% if current_user.address %}<li><i class="fa-solid fa-location-dot"></i><span title="{{ current_user.address }}">{{ current_user.address }}</span></li>{% endif %}
+      </ul>
+    </section>
+
+    <section class="pf-card">
+      <header><h2>At a glance</h2><span class="label">Your records</span></header>
+      <div class="pf-stats">
+        <a href="{{ url_for('inventory.cell_lines') }}"><b>{{ stats.cell_lines }}</b><span>Cell lines</span></a>
+        <a href="{{ url_for('freezer_map') }}"><b>{{ stats.vials }}</b><span>Vials stored</span></a>
+        <a href="{{ url_for('inventory.documents') }}"><b>{{ stats.documents }}</b><span>Documents</span></a>
+        <a href="{{ url_for('team.workspaces') }}"><b>{{ stats.workspaces }}</b><span>Workspaces</span></a>
+      </div>
+    </section>
+  </aside>
+
+  <!-- ============ right column ============ -->
+  <div class="pf-main">
+    <section class="pf-card">
+      <header><h2>Profile details</h2><span class="label">Shown to your team</span></header>
+      <div class="body">
+        <form method="POST" action="{{ url_for('update_profile') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="pf-form">
+            <div>
+              <label for="pfUsername">Username</label>
+              <input id="pfUsername" type="text" class="form-control" value="{{ current_user.username }}" readonly>
+              <div class="help">Used to sign activity in the log; can't be changed.</div>
+            </div>
+            <div>
+              <label for="pfEmail">Email</label>
+              <input id="pfEmail" type="email" class="form-control" value="{{ current_user.email }}" readonly>
+              <div class="help">Your sign-in address.</div>
+            </div>
+            <div class="full">
+              <label for="pfName">Full name</label>
+              <input id="pfName" type="text" class="form-control" name="full_name" maxlength="100" value="{{ current_user.full_name or '' }}" autocomplete="name">
+            </div>
+            <div>
+              <label for="pfDesig">Designation</label>
+              <input id="pfDesig" type="text" class="form-control" name="designation" maxlength="100" value="{{ current_user.designation or '' }}" placeholder="e.g. Research Associate" autocomplete="organization-title">
+            </div>
+            <div>
+              <label for="pfCompany">Institute / company</label>
+              <input id="pfCompany" type="text" class="form-control" name="company" maxlength="100" value="{{ current_user.company or '' }}" autocomplete="organization">
+            </div>
+            <div class="full">
+              <label for="pfAddress">Lab address</label>
+              <textarea id="pfAddress" class="form-control" name="address" rows="2">{{ current_user.address or '' }}</textarea>
+            </div>
+          </div>
+          <div class="pf-foot">
+            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk me-2"></i>Save details</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section class="pf-card">
+      <header><h2>Password</h2><span class="label">Security</span></header>
+      <div class="body">
+        <form method="POST" action="{{ url_for('change_password') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="pf-form">
+            <div class="full" style="max-width: calc(50% - 8px); min-width: 240px;">
+              <label for="pwCurrent">Current password</label>
+              <input id="pwCurrent" type="password" class="form-control" name="current_password" autocomplete="current-password" required>
+            </div>
+            <div>
+              <label for="pwNew">New password</label>
+              <input id="pwNew" type="password" class="form-control" name="new_password" autocomplete="new-password" minlength="8" required>
+            </div>
+            <div>
+              <label for="pwConfirm">Confirm new password</label>
+              <input id="pwConfirm" type="password" class="form-control" name="confirm_password" autocomplete="new-password" required>
+            </div>
+          </div>
+          <div class="pf-foot">
+            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-key me-2"></i>Change password</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section class="pf-card">
+      <header><h2>Workspaces</h2><a class="label" href="{{ url_for('team.workspaces') }}">Manage →</a></header>
+      {% if workspaces %}
+        <ul class="ws-list">
+          {% for w in workspaces %}
+            <li>
+              <i class="fa-solid fa-people-group" style="color: var(--ink-3)"></i>
+              <div>
+                <a href="{{ url_for('team.workspace_detail', workspace_id=w.id) }}">{{ w.name }}</a>
+                <div class="meta">{{ w.members }} member{{ '' if w.members == 1 else 's' }}</div>
+              </div>
+              <span class="chip {{ '' if w.role == 'Owner' else 'member' }}">{{ w.role }}</span>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <div class="ws-empty">You're not in a team workspace yet. <a href="{{ url_for('team.workspaces') }}">Create one</a> to add colleagues.</div>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var input = document.getElementById('photoInput');
+  var btn = document.getElementById('avatarBtn');
+  var msg = document.getElementById('photoMsg');
+  var removeBtn = document.getElementById('photoRemove');
+  var form = document.getElementById('photoForm');
+  var MAX = {{ max_photo_mb }} * 1024 * 1024;
+  var TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+  var token = form.querySelector('[name=csrf_token]').value;
+  var armedRemove = false, armTimer = null;
+
+  function say(text, kind) { msg.textContent = text || ''; msg.className = 'photo-msg' + (kind ? ' ' + kind : ''); }
+  function pick() { input.value = ''; input.click(); }
+
+  function setAvatar(url) {
+    var initial = {{ display_name[:1]|upper|tojson }};
+    var current = document.getElementById('avatarImg');
+    var node;
+    if (url) { node = document.createElement('img'); node.src = url; node.alt = {{ display_name|tojson }}; }
+    else { node = document.createElement('span'); node.className = 'avatar-fallback'; node.textContent = initial; node.setAttribute('aria-hidden', 'true'); }
+    node.id = 'avatarImg';
+    current.replaceWith(node);
+    // keep the sidebar avatar in step
+    var side = document.querySelector('.sidebar-user img, .sidebar-user .avatar-initial');
+    if (side) {
+      var s2;
+      if (url) { s2 = document.createElement('img'); s2.src = url; s2.alt = ''; }
+      else { s2 = document.createElement('span'); s2.className = 'avatar-initial'; s2.textContent = initial; }
+      side.replaceWith(s2);
+    }
+    removeBtn.hidden = !url;
+  }
+
+  function send(url, body) {
+    btn.classList.add('busy'); btn.querySelector('.ov-text').textContent = 'Uploading…';
+    return fetch(url, { method: 'POST', body: body, credentials: 'same-origin',
+                        headers: { 'X-Requested-With': 'fetch', 'X-CSRFToken': token, 'Accept': 'application/json' } })
+      .then(function (r) { return r.json().catch(function () { return { ok: false, message: 'Upload failed (' + r.status + ').' }; }); })
+      .catch(function () { return { ok: false, message: 'Network error - please try again.' }; })
+      .finally(function () { btn.classList.remove('busy'); btn.querySelector('.ov-text').textContent = 'Change photo'; });
+  }
+
+  btn.addEventListener('click', pick);
+  document.getElementById('photoPick').addEventListener('click', pick);
+
+  input.addEventListener('change', function () {
+    var f = input.files && input.files[0];
+    if (!f) return;
+    if (TYPES.indexOf(f.type) === -1) { say('Please choose a PNG, JPG, GIF or WebP image.', 'err'); return; }
+    if (f.size > MAX) { say('That image is larger than {{ max_photo_mb }} MB.', 'err'); return; }
+    // instant preview while it uploads
+    var previous = document.getElementById('avatarImg').tagName === 'IMG' ? document.getElementById('avatarImg').src : null;
+    var preview = URL.createObjectURL(f);
+    setAvatar(preview);
+    say('Uploading…');
+    var fd = new FormData(); fd.append('profile_picture', f); fd.append('csrf_token', token);
+    send(form.action, fd).then(function (res) {
+      URL.revokeObjectURL(preview);
+      if (res.ok) { setAvatar(res.url); say('Photo updated.', 'ok'); }
+      else { setAvatar(previous); say(res.message || 'Upload failed.', 'err'); }
+    });
+  });
+
+  removeBtn.addEventListener('click', function () {
+    if (!armedRemove) {           // two-click confirm, no blocking dialogs
+      armedRemove = true; removeBtn.innerHTML = '<i class="fa-regular fa-trash-can me-1"></i>Click again to remove';
+      clearTimeout(armTimer);
+      armTimer = setTimeout(function () { armedRemove = false; removeBtn.innerHTML = '<i class="fa-regular fa-trash-can me-1"></i>Remove'; }, 3500);
+      return;
+    }
+    armedRemove = false; clearTimeout(armTimer);
+    removeBtn.innerHTML = '<i class="fa-regular fa-trash-can me-1"></i>Remove';
+    var fd = new FormData(); fd.append('csrf_token', token);
+    send(document.getElementById('photoRemoveForm').action, fd).then(function (res) {
+      if (res.ok) { setAvatar(null); say('Photo removed.', 'ok'); } else { say(res.message || 'Could not remove the photo.', 'err'); }
+    });
+  });
+})();
+</script>
 {% endblock %}

@@ -1,179 +1,187 @@
 {% extends "base.html" %}
+{% block title %}{{ workspace.name }}{% endblock %}
+
+{% block styles %}
+<style>
+.content { padding-top: 22px; }
+.ws-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ws-meta { font-family: var(--mono); font-size: .7rem; color: var(--ink-3); margin-top: 4px; }
+.ws-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
+.mem-table { width: 100%; border-collapse: collapse; }
+.mem-table th { font-family: var(--mono); font-size: .64rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); font-weight: 500; padding: 9px 18px; border-bottom: 1px solid var(--rule-2); text-align: left; }
+.mem-table td { padding: 11px 18px; border-bottom: 1px solid var(--rule-2); vertical-align: middle; font-size: .86rem; }
+.mem-table tr:last-child td { border-bottom: 0; }
+.mem-who { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.mem-who img, .mem-who .ini { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; flex: none; }
+.mem-who .ini { display: grid; place-items: center; background: var(--teal-soft); color: var(--teal-2); font-family: var(--serif); }
+.mem-who b { display: block; font-weight: 500; }
+.mem-who span { display: block; font-size: .76rem; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.role-chip { display: inline-block; font-family: var(--mono); font-size: .66rem; letter-spacing: .08em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; background: var(--paper-2); color: var(--ink-2); }
+.role-chip.owner { background: var(--ink); color: var(--paper); }
+.role-chip.admin { background: var(--teal-soft); color: var(--teal-2); }
+.role-chip.viewer { background: var(--sky-soft); color: #1f5a8a; }
+.perm-meter { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: .72rem; color: var(--ink-2); white-space: nowrap; }
+.perm-meter .track { width: 70px; height: 5px; border-radius: 3px; background: var(--rule-2); overflow: hidden; }
+.perm-meter .fill { display: block; height: 100%; background: var(--teal); border-radius: 3px; }
+.mem-actions { display: flex; justify-content: flex-end; gap: 6px; white-space: nowrap; }
+.mem-actions .btn { padding: 3px 9px; font-size: .78rem; }
+.btn-confirm.armed { background: var(--tape); border-color: var(--tape); color: #fff; }
+.side-list { list-style: none; margin: 0; padding: 0; }
+.side-list li { display: flex; align-items: center; gap: 10px; padding: 9px 18px; border-top: 1px solid var(--rule-2); font-size: .84rem; }
+.side-list li:first-child { border-top: 0; }
+.side-list .grow { flex: 1; min-width: 0; }
+.side-list .grow b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-list .grow span { font-size: .74rem; color: var(--ink-3); }
+.side-list a { color: var(--ink); text-decoration: none; }
+.side-list a:hover { color: var(--teal); }
+.side-empty { padding: 14px 18px; font-size: .84rem; color: var(--ink-3); }
+.side-links { display: flex; flex-direction: column; gap: 8px; padding: 14px 18px; }
+@media (max-width: 1100px) { .ws-layout { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .mem-table .hide-sm { display: none; } }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="container py-5">
-    <div class="row justify-content-center mb-4">
-        <div class="col-lg-8">
-            <div class="card shadow border-0">
-                <div class="card-body text-center">
-                    <h2 class="display-5 fw-bold text-primary mb-2">{{ workspace.name }}</h2>
-                    <p class="lead text-muted mb-2">{{ workspace.description }}</p>
-                    <p class="small text-secondary">Created on: {{ workspace.created_at.strftime('%Y-%m-%d') }}</p>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <div class="row justify-content-center mb-4">
-        <div class="col-lg-8">
-            <div class="card shadow border-0">
-                <div class="card-header bg-light d-flex justify-content-between align-items-center">
-                    <h5 class="mb-0 text-primary"><i class="fas fa-users me-2"></i>Members</h5>
-                </div>
-                <div class="card-body p-0">
-                    <ul class="list-group list-group-flush">
-                        {% for member in workspace.members %}
-                        <li class="list-group-item d-flex justify-content-between align-items-center py-3">
-                            <div class="d-flex align-items-center">
-                                <img src="{{ member.user.profile_picture and url_for('static', filename='uploads/' + member.user.profile_picture) or url_for('static', filename='images/default_avatar.png') }}" alt="{{ member.user.username }}" class="rounded-circle border border-2 border-primary me-3" style="width: 48px; height: 48px; object-fit: cover;">
-                                <div>
-                                    <span class="fw-semibold">{{ member.user.username }}</span><br>
-                                    <span class="badge bg-secondary small">{{ member.user.email }}</span>
-                                </div>
-                            </div>
-                            <div class="d-flex align-items-center">
-                                <span class="badge bg-primary rounded-pill me-3 text-capitalize">{{ member.role.name }}</span>
-                                {% if is_admin and member.user.id != workspace.owner_id %}
-                                <form method="POST" action="{{ url_for('team.remove_workspace_member', workspace_id=workspace.id, user_id=member.user.id) }}" style="display:inline;">
-                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                    <button type="submit" class="btn btn-outline-danger btn-sm" title="Remove Member" onclick="return confirm('Are you sure you want to remove this member?');">
-                                        <i class="fas fa-user-minus"></i>
-                                    </button>
-                                </form>
-                                {% endif %}
-                            </div>
-                        </li>
-                        {% endfor %}
-                    </ul>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    {% if is_owner or is_admin %}
-    <div class="row justify-content-center mb-4">
-        <div class="col-lg-8">
-            <div class="card shadow border-0">
-                <div class="card-header bg-light d-flex justify-content-between align-items-center">
-                    <h5 class="mb-0 text-primary"><i class="fas fa-share-alt me-2"></i>Cell Line Sharing</h5>
-                    <div>
-                        <a href="{{ url_for('shared.admin_share', workspace_id=workspace.id) }}" class="btn btn-primary btn-sm me-2">
-                            <i class="fas fa-share-alt"></i> Share Cell Lines
-                        </a>
-                        <a href="{{ url_for('shared.admin_shared_data', workspace_id=workspace.id) }}" class="btn btn-outline-secondary btn-sm">
-                            <i class="fas fa-cog"></i> Manage Shared Data
-                        </a>
-                    </div>
-                </div>
-                <div class="card-body">
-                    <p class="text-muted mb-0">Share your cell lines with team members and manage existing shared data.</p>
-                </div>
-            </div>
-        </div>
-    </div>
+<div class="team-head">
+  <div>
+    <span class="label"><a href="{{ url_for('team.workspaces') }}">Workspaces</a> · {{ user_role or 'member' }}</span>
+    <h1>{{ workspace.name }}</h1>
+    {% if workspace.description %}<p>{{ workspace.description }}</p>{% endif %}
+    <div class="ws-meta">Created {{ workspace.created_at.strftime('%d %b %Y') }} · {{ members|length }} member{{ '' if members|length == 1 else 's' }}</div>
+  </div>
+  <div class="ws-actions">
+    {% if can_add %}
+      <a href="{{ url_for('team.add_member', workspace_id=workspace.id) }}" class="btn btn-primary btn-sm"><i class="fa-solid fa-user-plus me-1"></i>Add member</a>
+      <a href="{{ url_for('team.invite_user', workspace_id=workspace.id) }}" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-paper-plane me-1"></i>Invite by email</a>
     {% endif %}
-
-    {% if not is_owner and is_member and shared_cell_lines %}
-    <div class="row justify-content-center mb-4">
-        <div class="col-lg-8">
-            <div class="card shadow border-0">
-                <div class="card-header bg-light">
-                    <h5 class="mb-0 text-primary"><i class="fas fa-dna me-2"></i>Admin's Cell Lines</h5>
-                </div>
-                <div class="card-body p-0">
-                    <ul class="list-group list-group-flush">
-                        {% for cell_line in shared_cell_lines %}
-                        <li class="list-group-item py-3">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <div>
-                                    <h6 class="fw-bold mb-1">{{ cell_line.name }}</h6>
-                                    <div class="text-muted small mb-1">Species: {{ cell_line.species }} | Cell Type: {{ cell_line.cell_type }} | Passage: {{ cell_line.passage_number }}</div>
-                                    <div class="text-muted small">Contamination: {{ cell_line.contamination_status }} | Created: {{ cell_line.date_created.strftime('%Y-%m-%d') }}</div>
-                                </div>
-                                <a href="{{ url_for('cell_line_detail', cell_line_id=cell_line.id) }}" class="btn btn-outline-primary btn-sm">
-                                    <i class="fas fa-eye"></i> View Details
-                                </a>
-                            </div>
-                        </li>
-                        {% endfor %}
-                    </ul>
-                </div>
-            </div>
-        </div>
-    </div>
+    <a href="{{ url_for('team.workspace_activity', workspace_id=workspace.id) }}" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-clock-rotate-left me-1"></i>Activity</a>
+    {% if is_owner %}
+      <a href="{{ url_for('team.edit_workspace', workspace_id=workspace.id) }}" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-pen me-1"></i>Edit</a>
     {% endif %}
+  </div>
+</div>
+
+<div class="ws-layout">
+  <div>
+    <section class="team-card">
+      <header><h2>Members</h2>{% if can_manage %}<span class="label">Click Permissions to choose what each person can do</span>{% endif %}</header>
+      <table class="mem-table">
+        <thead><tr><th>Person</th><th>Role</th><th class="hide-sm">Can change</th><th></th></tr></thead>
+        <tbody>
+        {% for member in members %}
+          {% set u = member.user %}
+          {% set is_ws_owner = u.id == workspace.owner_id %}
+          <tr>
+            <td>
+              <div class="mem-who">
+                {% if u.profile_picture %}<img src="{{ url_for('static', filename='uploads/' + u.profile_picture) }}" alt="">
+                {% else %}<span class="ini">{{ (u.full_name or u.username)[:1]|upper }}</span>{% endif %}
+                <div style="min-width:0">
+                  <b>{{ u.full_name or u.username }}{% if u.id == current_user.id %} <small class="text-muted">(you)</small>{% endif %}</b>
+                  <span>@{{ u.username }} · {{ u.email }}</span>
+                </div>
+              </div>
+            </td>
+            <td>
+              {% if is_ws_owner %}<span class="role-chip owner">Owner</span>
+              {% else %}<span class="role-chip {{ member.role.name if member.role else '' }}">{{ member.role.name if member.role else 'member' }}</span>{% endif %}
+            </td>
+            <td class="hide-sm">
+              {% set n = member_perms.get(u.id, 0) %}
+              <span class="perm-meter" title="{{ n }} of {{ total_perms }} permissions">
+                <span class="track"><span class="fill" style="width: {{ (100 * n / total_perms)|round(0) }}%"></span></span>
+                {% if is_ws_owner %}everything{% elif n == 0 %}view only{% else %}{{ n }}/{{ total_perms }}{% endif %}
+              </span>
+            </td>
+            <td>
+              <div class="mem-actions">
+                {% if can_manage and not is_ws_owner and u.id != current_user.id %}
+                  <a class="btn btn-outline-primary" href="{{ url_for('team.manage_user_permissions', workspace_id=workspace.id, user_id=u.id) }}"><i class="fa-solid fa-shield-halved me-1"></i>Permissions</a>
+                  <form method="POST" action="{{ url_for('team.remove_workspace_member', workspace_id=workspace.id, user_id=u.id) }}" class="d-inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-outline-danger btn-confirm" data-confirm="Remove {{ u.username }}?" title="Remove from workspace" aria-label="Remove {{ u.username }} from the workspace"><i class="fa-solid fa-user-minus"></i></button>
+                  </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </section>
 
     {% if (is_owner or is_admin) and member_cell_lines %}
-    <div class="row justify-content-center mb-4">
-        <div class="col-lg-8">
-            <div class="card shadow border-0">
-                <div class="card-header bg-light">
-                    <h5 class="mb-0 text-primary"><i class="fas fa-users-cog me-2"></i>Member Cell Lines</h5>
-                </div>
-                <div class="card-body p-0">
-                    <ul class="list-group list-group-flush">
-                        {% for cell_line in member_cell_lines %}
-                        <li class="list-group-item py-3">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <div>
-                                    <h6 class="fw-bold mb-1">{{ cell_line.name }}</h6>
-                                    <div class="text-muted small mb-1">Owner: {{ cell_line.owner.username }} | Species: {{ cell_line.species }} | Cell Type: {{ cell_line.cell_type }}</div>
-                                    <div class="text-muted small">Passage: {{ cell_line.passage_number }} | Contamination: {{ cell_line.contamination_status }} | Created: {{ cell_line.date_created.strftime('%Y-%m-%d') }}</div>
-                                </div>
-                                <a href="{{ url_for('cell_line_detail', cell_line_id=cell_line.id) }}" class="btn btn-outline-primary btn-sm">
-                                    <i class="fas fa-eye"></i> View Details
-                                </a>
-                            </div>
-                        </li>
-                        {% endfor %}
-                    </ul>
-                </div>
-            </div>
-        </div>
-    </div>
+    <section class="team-card">
+      <header><h2>Members' cell lines</h2><span class="label">{{ member_cell_lines|length }}</span></header>
+      <ul class="side-list">
+        {% for cl in member_cell_lines %}
+          <li><div class="grow"><a href="{{ url_for('cell_line_detail', cell_line_id=cl.id) }}"><b>{{ cl.name }}</b></a>
+            <span>{{ cl.owner.username }} · {{ cl.species or '—' }} · {{ cl.cell_type or '—' }} · P{{ cl.passage_number }}</span></div></li>
+        {% endfor %}
+      </ul>
+    </section>
     {% endif %}
 
-    {% if is_admin and pending_invitations %}
-    <div class="row justify-content-center mb-4">
-        <div class="col-lg-8">
-            <div class="card shadow border-0">
-                <div class="card-body">
-                    <h5 class="card-title text-primary mb-3"><i class="fas fa-envelope-open-text me-2"></i>Pending Invitations</h5>
-                    <ul class="list-group list-group-flush">
-                        {% for invitation in pending_invitations %}
-                        <li class="list-group-item d-flex justify-content-between align-items-center py-2">
-                            <div>
-                                <span class="fw-semibold">{{ invitation.email }}</span>
-                                <span class="badge bg-secondary ms-2">{{ invitation.role.name }}</span>
-                            </div>
-                            <span class="badge bg-info">Expires: {{ invitation.expires_at.strftime('%Y-%m-%d') }}</span>
-                        </li>
-                        {% endfor %}
-                    </ul>
-                </div>
-            </div>
-        </div>
-    </div>
+    {% if not is_owner and shared_cell_lines %}
+    <section class="team-card">
+      <header><h2>Workspace cell lines</h2><span class="label">{{ shared_cell_lines|length }}</span></header>
+      <ul class="side-list">
+        {% for cl in shared_cell_lines %}
+          <li><div class="grow"><a href="{{ url_for('cell_line_detail', cell_line_id=cl.id) }}"><b>{{ cl.name }}</b></a>
+            <span>{{ cl.species or '—' }} · {{ cl.cell_type or '—' }} · P{{ cl.passage_number }}</span></div></li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+  </div>
+
+  <aside>
+    {% if is_admin %}
+    <section class="team-card">
+      <header><h2>Pending invitations</h2><span class="label">{{ pending_invitations|length }}</span></header>
+      {% if pending_invitations %}
+        <ul class="side-list">
+          {% for inv in pending_invitations %}
+            <li>
+              <div class="grow"><b>{{ inv.email }}</b><span>{{ inv.role.name }} · expires {{ inv.expires_at.strftime('%d %b') }}</span></div>
+              <form method="POST" action="{{ url_for('team.cancel_invitation', token=inv.token) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm btn-outline-secondary btn-confirm" data-confirm="Cancel?" title="Cancel invitation" aria-label="Cancel invitation to {{ inv.email }}"><i class="fa-solid fa-xmark"></i></button>
+              </form>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <div class="side-empty">No invitations waiting.</div>
+      {% endif %}
+    </section>
     {% endif %}
 
-    <div class="row justify-content-center mt-4">
-        <div class="col-lg-8 d-flex flex-wrap justify-content-end gap-2">
-            {% if is_admin %}
-            <a href="{{ url_for('team.invite_user', workspace_id=workspace.id) }}" class="btn btn-success">
-                <i class="fas fa-user-plus me-1"></i> Invite Team Member
-            </a>
-            {% endif %}
-            <a href="{{ url_for('team.workspace_activity', workspace_id=workspace.id) }}" class="btn btn-outline-secondary">
-                <i class="fas fa-history me-1"></i> Activity
-            </a>
-            {% if is_owner %}
-            <a href="{{ url_for('team.edit_workspace', workspace_id=workspace.id) }}" class="btn btn-secondary">
-                <i class="fas fa-edit me-1"></i> Edit
-            </a>
-            <a href="{{ url_for('team.delete_workspace', workspace_id=workspace.id) }}" class="btn btn-danger">
-                <i class="fas fa-trash me-1"></i> Delete
-            </a>
-            {% endif %}
-        </div>
-    </div>
+
+    {% if is_owner %}
+    <section class="team-card">
+      <header><h2>Danger zone</h2></header>
+      <div class="side-links">
+        <a href="{{ url_for('team.delete_workspace', workspace_id=workspace.id) }}" class="btn btn-outline-danger btn-sm"><i class="fa-solid fa-trash me-1"></i>Delete workspace</a>
+      </div>
+    </section>
+    {% endif %}
+  </aside>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* Two-click confirm (no blocking dialogs): first click arms the button, second submits. */
+document.querySelectorAll('.btn-confirm').forEach(function (btn) {
+  var original = btn.innerHTML, timer = null;
+  btn.addEventListener('click', function (e) {
+    if (btn.classList.contains('armed')) return;
+    e.preventDefault();
+    btn.classList.add('armed');
+    btn.textContent = btn.dataset.confirm || 'Sure?';
+    timer = setTimeout(function () { btn.classList.remove('armed'); btn.innerHTML = original; }, 3500);
+  });
+});
+</script>
 {% endblock %}

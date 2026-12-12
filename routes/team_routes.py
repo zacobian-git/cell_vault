@@ -1,6 +1,5 @@
 from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify, current_app, abort, g
 from flask_login import login_required, current_user
-from flask_mail import Message
 from models import User, CellLine
 from models import Role, Permission, UserPermission, Workspace, WorkspaceMember, Invitation, ActivityLog, TeamNotification
 from core.db import db
@@ -109,42 +108,35 @@ class RoleForm(FlaskForm):
 
 # Helper functions
 def send_invitation_email(invitation):
-    from app import mail
-    
+    from core.email_utils import send_templated_email
     workspace = Workspace.query.get(invitation.workspace_id)
     inviter = User.query.get(invitation.inviter_id)
     role = Role.query.get(invitation.role_id)
-    
-    # Create invitation link
     invite_link = url_for('team.accept_invitation', token=invitation.token, _external=True)
-    
-    # Create message
-    msg = Message(
-        subject=f"{inviter.username} invited you to join their Cell Vault workspace",
-        recipients=[invitation.email],
-        sender=current_app.config['MAIL_USERNAME']
-    )
-    
-    # Email body
-    msg.body = f"""Hello,
+    return send_templated_email(
+        f"{inviter.username} invited you to {workspace.name} on Cell Vault",
+        invitation.email,
+        f"Join {workspace.name}",
+        [f"{inviter.full_name or inviter.username} has invited you to the Cell Vault workspace '{workspace.name}' "
+         f"as {role.name if role else 'a member'}.",
+         "The invitation is valid for 48 hours. If you don't have an account yet, you can create one after opening the link."],
+        button=('Accept invitation', invite_link),
+        footer="If you weren't expecting this invitation, you can ignore this email.")
 
-{inviter.username} has invited you to join their Cell Vault workspace '{workspace.name}' as a {role.name}.
 
-Click the link below to accept the invitation (valid for 48 hours):
-{invite_link}
+def send_member_welcome_email(user, workspace, added_by, temp_password=None):
+    """Tell someone an admin added them to a workspace (and give a first password if one was set)."""
+    from core.email_utils import send_templated_email
+    paragraphs = [f"{added_by.full_name or added_by.username} added you to the Cell Vault workspace '{workspace.name}'."]
+    if temp_password:
+        paragraphs += [f"Sign in with this email address and the temporary password below, then change it from your profile page.",
+                       f"Temporary password: {temp_password}"]
+    else:
+        paragraphs += ["Sign in with your existing Cell Vault account to see it."]
+    return send_templated_email(
+        f"You've been added to {workspace.name} on Cell Vault", user.email, f"Welcome to {workspace.name}",
+        paragraphs, button=('Sign in to Cell Vault', url_for('login', _external=True)))
 
-If you don't have an account yet, you'll be able to create one after accepting the invitation.
-
-Best regards,
-The Cell Vault Team
-"""
-    
-    try:
-        mail.send(msg)
-        return True
-    except Exception as e:
-        current_app.logger.error(f'Failed to send invitation email: {e}')
-        return False
 
 def create_default_roles():
     """Create default roles if they don't exist"""
@@ -215,6 +207,138 @@ def create_default_permissions():
                     db.session.add(perm)
     
     db.session.commit()
+
+# ---------------------------------------------------------------------------
+# Per-member permissions
+#
+# Each member of a workspace gets one UserPermission row per permission name
+# (enabled or not), written by set_member_permissions(). That makes the
+# per-user choice authoritative for both checks in the app:
+#   * has_permission() below (role permissions, then user overrides), and
+#   * core.helpers.has_workspace_permission_on() (enabled user rows only).
+# ---------------------------------------------------------------------------
+PERMISSION_GROUPS = [
+    ('Cell lines', 'fa-vials', [
+        ('create_cell_line', 'Register lines', 'Add new cell lines to the inventory'),
+        ('edit_cell_line', 'Edit details', 'Change a line\'s name, source, passage and QC fields'),
+        ('delete_cell_line', 'Delete lines', 'Remove a whole cell line with its batches and vials'),
+    ]),
+    ('Batches', 'fa-layer-group', [
+        ('create_batch', 'Add batches', 'Record a new frozen batch'),
+        ('edit_batch', 'Edit batches', 'Change batch numbers, dates and vial counts'),
+        ('delete_batch', 'Delete batches', 'Remove a batch'),
+    ]),
+    ('Freezer & vials', 'fa-table-cells', [
+        ('create_storage', 'Place vials', 'Put vials into boxes and create new boxes'),
+        ('edit_storage', 'Move vials', 'Move vials between positions and boxes'),
+        ('delete_storage', 'Remove vials', 'Take vial positions out of storage'),
+    ]),
+    ('Usage log', 'fa-clipboard-list', [
+        ('create_usage_log', 'Log usage', 'Record vials taken out (thaws, shipments)'),
+        ('edit_usage_log', 'Edit entries', 'Correct existing usage entries'),
+        ('delete_usage_log', 'Delete entries', 'Remove usage entries'),
+    ]),
+    ('Documents', 'fa-folder-open', [
+        ('upload_document', 'Upload', 'Attach STR, mycoplasma and other files'),
+        ('delete_document', 'Delete', 'Remove attached files'),
+    ]),
+    ('Team & workspace', 'fa-people-group', [
+        ('invite_users', 'Add & invite people', 'Add members or send invitations'),
+        ('manage_users', 'Manage members', 'Change roles and permissions, remove members'),
+        ('manage_workspace', 'Workspace settings', 'Rename the workspace and change its settings'),
+    ]),
+]
+PERMISSION_NAMES = [name for _, _, perms in PERMISSION_GROUPS for name, _, _ in perms]
+PERMISSION_LABELS = {name: label for _, _, perms in PERMISSION_GROUPS for name, label, _ in perms}
+
+
+def canonical_permissions():
+    """{name: Permission} - one row per name (the admin role holds every permission)."""
+    admin = Role.query.filter_by(name='admin').first()
+    if admin is None or not admin.permissions:   # fresh database: seed (these commit)
+        create_default_roles()
+        create_default_permissions()
+        admin = Role.query.filter_by(name='admin').first()
+    rows = {}
+    for perm in Permission.query.order_by(Permission.id).all():
+        if perm.name not in rows or (admin and perm.role_id == admin.id and rows[perm.name].role_id != admin.id):
+            rows[perm.name] = perm
+    for name in PERMISSION_NAMES:          # any name missing from the defaults
+        if name not in rows:
+            rows[name] = Permission(name=name, description=PERMISSION_LABELS[name], role_id=admin.id if admin else None)
+            db.session.add(rows[name])
+    db.session.flush()
+    return rows
+
+
+def role_default_permissions():
+    """{role_id: [permission names]} for the role presets on the permission screens."""
+    out = {}
+    for role in Role.query.all():
+        out[role.id] = sorted({p.name for p in Permission.query.filter_by(role_id=role.id).all()} & set(PERMISSION_NAMES))
+    return out
+
+
+def member_permission_names(user_id, workspace_id):
+    """The permissions a member effectively has (same rules as has_permission, uncached)."""
+    names = set()
+    member = WorkspaceMember.query.filter_by(user_id=user_id, workspace_id=workspace_id).first()
+    if member and member.role:
+        names |= {p.name for p in member.role.permissions}
+    for up in UserPermission.query.filter_by(user_id=user_id, workspace_id=workspace_id).all():
+        if up.is_enabled:
+            names.add(up.permission.name)
+        else:
+            names.discard(up.permission.name)
+    return names & set(PERMISSION_NAMES)
+
+
+def set_member_permissions(user_id, workspace_id, names):
+    """Make `names` exactly the member's permissions in this workspace. Caller commits."""
+    names = set(names) & set(PERMISSION_NAMES)
+    rows = canonical_permissions()
+    UserPermission.query.filter_by(user_id=user_id, workspace_id=workspace_id).delete()
+    for name in PERMISSION_NAMES:
+        db.session.add(UserPermission(user_id=user_id, workspace_id=workspace_id,
+                                      permission_id=rows[name].id, is_enabled=name in names))
+    cache_key = get_permission_cache_key(user_id, workspace_id)
+    if hasattr(g, cache_key):
+        delattr(g, cache_key)
+    return names
+
+
+def chosen_permissions(form):
+    """Permission names ticked in a submitted grid (checkboxes named "perm")."""
+    return [n for n in form.getlist('perm') if n in PERMISSION_NAMES]
+
+
+def invitation_permissions(invitation):
+    """The permission set an invitation grants: the admin's exact choice, else role defaults (+ legacy extras)."""
+    if invitation.permission_names is not None:
+        return set(invitation.permission_names)
+    names = {p.name for p in Permission.query.filter_by(role_id=invitation.role_id).all()}
+    if invitation.permission_ids:
+        names |= {p.name for p in Permission.query.filter(Permission.id.in_(invitation.permission_ids)).all()}
+    return names
+
+
+def can_manage_members(workspace_id):
+    """Owner, global admin, workspace admin, or a member granted manage_users."""
+    return is_workspace_admin(workspace_id) or has_permission(current_user.id, workspace_id, 'manage_users')
+
+
+def can_add_members(workspace_id):
+    return is_workspace_admin(workspace_id) or has_permission(current_user.id, workspace_id, 'invite_users')
+
+
+def generate_temp_password(length=12):
+    import secrets, string
+    alphabet = string.ascii_letters + string.digits
+    while True:
+        pw = ''.join(secrets.choice(alphabet) for _ in range(length))
+        if any(c.isalpha() for c in pw) and any(c.isdigit() for c in pw):
+            return pw
+
 
 # Permission cache key
 def get_permission_cache_key(user_id, workspace_id):
@@ -497,43 +621,29 @@ def workspaces():
         notifications=unread_notifications
     )
 
-@team_bp.route('/workspace/new', methods=['GET', 'POST'])
+def ensure_own_workspace(user):
+    """Every lab admin has one workspace for their team; create it the first time it's needed."""
+    ws = Workspace.query.filter_by(owner_id=user.id).order_by(Workspace.id).first()
+    if ws:
+        return ws
+    canonical_permissions()                    # makes sure roles and permissions exist
+    admin_role = Role.query.filter_by(name='admin').first()
+    ws = Workspace(name=f"{user.full_name or user.username}'s lab",
+                   description=(f"{user.company} team" if user.company else 'Lab team'), owner_id=user.id)
+    db.session.add(ws)
+    db.session.flush()
+    db.session.add(WorkspaceMember(workspace_id=ws.id, user_id=user.id, role_id=admin_role.id))
+    db.session.commit()
+    return ws
+
+
+@team_bp.route('/members/new')
 @login_required
-def new_workspace():
-    """Create a new workspace"""
-    form = WorkspaceForm()
-    
-    if form.validate_on_submit():
-        # Create workspace
-        workspace = Workspace(
-            name=form.name.data,
-            description=form.description.data,
-            owner_id=current_user.id
-        )
-        db.session.add(workspace)
-        db.session.flush()  # Get workspace ID
-        
-        # Ensure roles exist
-        create_default_roles()
-        
-        # Add current user as admin
-        admin_role = Role.query.filter_by(name='admin').first()
-        member = WorkspaceMember(
-            workspace_id=workspace.id,
-            user_id=current_user.id,
-            role_id=admin_role.id
-        )
-        db.session.add(member)
-        
-        # Create default permissions
-        create_default_permissions()
-        
-        db.session.commit()
-        
-        flash('Workspace created successfully!', 'success')
-        return redirect(url_for('team.workspace_detail', workspace_id=workspace.id))
-    
-    return render_template('team/new_workspace.html', form=form)
+def add_new_member():
+    """Sidebar shortcut: add someone to your lab's workspace (created on first use)."""
+    ws = ensure_own_workspace(current_user)
+    return redirect(url_for('team.add_member', workspace_id=ws.id))
+
 
 @team_bp.route('/workspace/<int:workspace_id>')
 @login_required
@@ -583,10 +693,17 @@ def workspace_detail(workspace_id):
         if member_ids:
             member_cell_lines = CellLine.query.filter(CellLine.user_id.in_(member_ids)).all()
     
+    member_perms = {m.user_id: (len(PERMISSION_NAMES) if m.user_id == workspace.owner_id
+                                else len(member_permission_names(m.user_id, workspace_id))) for m in members}
     return render_template(
         'team/workspace_detail.html',
         workspace=workspace,
-        members=members,
+        members=sorted(members, key=lambda m: (m.user_id != workspace.owner_id, (m.user.full_name or m.user.username).lower())),
+        member_perms=member_perms,
+        total_perms=len(PERMISSION_NAMES),
+        can_manage=can_manage_members(workspace_id),
+        can_add=can_add_members(workspace_id),
+        roles=Role.query.order_by(Role.id).all(),
         pending_invitations=pending_invitations,
         is_admin=is_admin,
         is_owner=is_owner,
@@ -602,56 +719,158 @@ def invite_user(workspace_id):
     """Invite a user to the workspace with enhanced permission controls"""
     workspace = validate_workspace_access(workspace_id)
 
-    # Check if user has permission to invite users
-    if not is_workspace_admin(workspace_id) and workspace.owner_id != current_user.id:
-        flash('Only workspace administrators can invite users.', 'danger')
+    if not can_add_members(workspace_id):
+        flash('Only workspace administrators can invite people.', 'danger')
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
 
-    # Get available roles
-    roles = Role.query.all()
-
-    # Get all permissions for custom permission assignment
-    all_permissions = Permission.query.all()
+    roles = Role.query.order_by(Role.id).all()
+    role_defaults = role_default_permissions()
 
     form = InviteUserForm()
     form.role.choices = [(role.id, role.name.capitalize()) for role in roles]
-    form.custom_permissions.choices = [(str(perm.id), f"{perm.name} - {perm.description}") for perm in all_permissions]
+    form.custom_permissions.choices = []          # the grid posts "perm" checkboxes instead
+
+    if request.method == 'GET':
+        member_role = next((r for r in roles if r.name == 'member'), roles[0] if roles else None)
+        if member_role:
+            form.role.data = member_role.id
 
     if form.validate_on_submit():
-        # Create invitation
+        role = db.session.get(Role, form.role.data)
+        chosen = chosen_permissions(request.form) if request.form.get('perm_grid') else role_defaults.get(role.id, [])
         invitation = Invitation(
-            email=form.email.data,
+            email=form.email.data.strip().lower(),
             workspace_id=workspace_id,
-            role_id=form.role.data,
+            role_id=role.id,
             inviter_id=current_user.id,
             custom_message=form.custom_message.data,
-            custom_permissions=','.join(form.custom_permissions.data) if form.custom_permissions.data else None
+            custom_permissions='names:' + ','.join(sorted(set(chosen)))
         )
         db.session.add(invitation)
         db.session.commit()
 
-        # Send invitation email
-        if not send_invitation_email(invitation):
-            flash('Invitation created, but the email could not be sent. Share this link manually: '
-                  + url_for('team.accept_invitation', token=invitation.token, _external=True), 'warning')
+        link = url_for('team.accept_invitation', token=invitation.token, _external=True)
+        if send_invitation_email(invitation):
+            flash(f'Invitation sent to {invitation.email}.', 'success')
+        else:
+            flash('Invitation created, but the email could not be sent. Share this link manually: ' + link, 'warning')
 
-        # Log activity
-        log_activity(
-            workspace_id=workspace_id,
-            action='invited_user',
-            details=f"Invited {form.email.data} with role {db.session.get(Role, form.role.data).name}"
-        )
-
-        flash(f'Invitation sent to {form.email.data}!', 'success')
+        log_activity(workspace_id=workspace_id, action='invited_user',
+                     details=f"Invited {invitation.email} as {role.name} ({len(set(chosen))} permissions)")
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
 
-    return render_template(
-        'team/invite_user.html',
-        form=form,
-        workspace=workspace,
-        roles=roles,
-        all_permissions=all_permissions
-    )
+    selected = set(chosen_permissions(request.form)) if request.method == 'POST' else set(role_defaults.get(form.role.data, []))
+    return render_template('team/invite_user.html', form=form, workspace=workspace, roles=roles,
+                           groups=PERMISSION_GROUPS, selected=selected, role_defaults=role_defaults)
+
+
+@team_bp.route('/workspace/<int:workspace_id>/members/lookup')
+@login_required
+def lookup_member(workspace_id):
+    """Tell the Add member form whether an email already has an account (admins only)."""
+    validate_workspace_access(workspace_id)
+    if not can_add_members(workspace_id):
+        abort(403)
+    email = (request.args.get('email') or '').strip().lower()
+    if '@' not in email:
+        return jsonify(found=False)
+    user = User.query.filter(db.func.lower(User.email) == email).first()
+    if not user:
+        return jsonify(found=False)
+    already = WorkspaceMember.query.filter_by(workspace_id=workspace_id, user_id=user.id).first() is not None
+    return jsonify(found=True, member=already, username=user.username, name=user.full_name or user.username)
+
+
+@team_bp.route('/workspace/<int:workspace_id>/members/add', methods=['GET', 'POST'])
+@login_required
+def add_member(workspace_id):
+    """Add someone to the workspace straight away - an existing account, or a new one created here."""
+    workspace = validate_workspace_access(workspace_id)
+    if not can_add_members(workspace_id):
+        flash('Only workspace administrators can add members.', 'danger')
+        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
+
+    from core.forms import password_problem
+    roles = Role.query.order_by(Role.id).all()
+    role_defaults = role_default_permissions()
+    default_role = next((r for r in roles if r.name == 'member'), roles[0] if roles else None)
+    errors = {}
+    values = {'email': '', 'username': '', 'full_name': '', 'role_id': default_role.id if default_role else None,
+              'password_mode': 'generate', 'notify': True}
+    selected = set(role_defaults.get(values['role_id'], []))
+
+    if request.method == 'POST':
+        email = (request.form.get('email') or '').strip().lower()
+        values.update(email=email, username=(request.form.get('username') or '').strip(),
+                      full_name=(request.form.get('full_name') or '').strip()[:100],
+                      role_id=request.form.get('role_id', type=int),
+                      password_mode=request.form.get('password_mode') or 'generate',
+                      notify=bool(request.form.get('notify')))
+        selected = set(chosen_permissions(request.form))
+        role = db.session.get(Role, values['role_id']) if values['role_id'] else None
+        if not role:
+            errors['role_id'] = 'Choose a role.'
+
+        import re as _re
+        if not _re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', email):
+            errors['email'] = 'Enter a valid email address.'
+        user = User.query.filter(db.func.lower(User.email) == email).first() if 'email' not in errors else None
+        if user and WorkspaceMember.query.filter_by(workspace_id=workspace_id, user_id=user.id).first():
+            errors['email'] = f'{user.username} is already a member of this workspace.'
+
+        temp_password = None
+        if not user and 'email' not in errors:
+            uname = values['username']
+            if not _re.match(r'^[A-Za-z0-9_.-]{2,20}$', uname):
+                errors['username'] = 'Use 2-20 letters, numbers, dots, dashes or underscores.'
+            elif User.query.filter(db.func.lower(User.username) == uname.lower()).first():
+                errors['username'] = 'That username is taken.'
+            if values['password_mode'] == 'set':
+                pw = request.form.get('password') or ''
+                problem = password_problem(pw)
+                if problem:
+                    errors['password'] = problem
+                temp_password = pw
+            else:
+                temp_password = generate_temp_password()
+
+        if not errors:
+            created = user is None
+            if created:
+                user = User(username=values['username'], email=email, full_name=values['full_name'] or None,
+                            password=generate_password_hash(temp_password), role=role.name, role_id=role.id,
+                            workspace_id=str(uuid.uuid4()),
+                            is_email_verified=True, email_verified_at=datetime.utcnow())  # vouched for by the admin
+                db.session.add(user)
+                db.session.flush()
+            db.session.add(WorkspaceMember(workspace_id=workspace_id, user_id=user.id, role_id=role.id))
+            db.session.flush()
+            granted = set_member_permissions(user.id, workspace_id, selected)
+            # a pending invitation for the same address is no longer needed
+            for inv in Invitation.query.filter_by(workspace_id=workspace_id, is_accepted=False).all():
+                if inv.email.lower() == email:
+                    db.session.delete(inv)
+            db.session.commit()
+
+            log_activity(workspace_id=workspace_id, action='added_member',
+                         details=f"Added {user.username} as {role.name} with {len(granted)} permissions"
+                                 + (' (new account)' if created else ''),
+                         target_user_id=user.id)
+            emailed = values['notify'] and send_member_welcome_email(user, workspace, current_user,
+                                                                     temp_password if created else None)
+            if created and values['password_mode'] == 'generate' and not emailed:
+                flash(f"Account created for {user.username}. Temporary password: {temp_password} - "
+                      "share it with them privately; it won't be shown again.", 'warning')
+            elif created:
+                flash(f"Account created for {user.username} and added to {workspace.name}."
+                      + (' A welcome email with sign-in details was sent.' if emailed else ''), 'success')
+            else:
+                flash(f"{user.username} was added to {workspace.name}." + (' They have been notified by email.' if emailed else ''), 'success')
+            return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
+
+    return render_template('team/add_member.html', workspace=workspace, roles=roles, groups=PERMISSION_GROUPS,
+                           selected=selected, role_defaults=role_defaults, values=values, errors=errors)
+
 
 @team_bp.route('/invitation/<token>', methods=['GET', 'POST'])
 @login_required
@@ -702,34 +921,8 @@ def accept_invitation(token):
     role = Role.query.get(invitation.role_id)
     user.role = role.name
 
-    # Add default permissions based on role
-    permissions = Permission.query.filter_by(role_id=invitation.role_id).all()
-    for permission in permissions:
-        user_permission = UserPermission(
-            user_id=current_user.id,
-            permission_id=permission.id,
-            workspace_id=invitation.workspace_id,
-            is_enabled=True
-        )
-        db.session.add(user_permission)
-
-    # Add any custom permissions from the invitation
-    if invitation.custom_permissions:
-        custom_permission_ids = invitation.permission_ids
-        for perm_id in custom_permission_ids:
-            existing_perm = UserPermission.query.filter_by(
-                user_id=current_user.id,
-                permission_id=perm_id,
-                workspace_id=invitation.workspace_id
-            ).first()
-            if not existing_perm:
-                custom_perm = UserPermission(
-                    user_id=current_user.id,
-                    permission_id=perm_id,
-                    workspace_id=invitation.workspace_id,
-                    is_enabled=True
-                )
-                db.session.add(custom_perm)
+    db.session.flush()
+    set_member_permissions(current_user.id, invitation.workspace_id, invitation_permissions(invitation))
 
     log_activity(
         workspace_id=invitation.workspace_id,
@@ -769,9 +962,7 @@ def register_from_invitation(token):
         flash('Workspace not found.', 'danger')
         return redirect(url_for('index'))
 
-    form = RegistrationForm()
-    # The role comes from the invitation, not from the user (the template has no role field)
-    del form.role
+    form = RegistrationForm()  # no role field: the role comes from the invitation
 
     # Pre-fill email and make it read-only
     form.email.data = invitation.email
@@ -810,18 +1001,8 @@ def register_from_invitation(token):
         role = Role.query.get(invitation.role_id)
         user.role = role.name
         
-        # Add default permissions based on role
-        permissions = Permission.query.filter_by(role_id=invitation.role_id).all()
-        
-        for permission in permissions:
-            user_permission = UserPermission(
-                user_id=user.id,
-                permission_id=permission.id,
-                workspace_id=invitation.workspace_id,
-                is_enabled=True
-            )
-            db.session.add(user_permission)
-        
+        set_member_permissions(user.id, invitation.workspace_id, invitation_permissions(invitation))
+
         db.session.commit()
         
         flash('Your account has been created! You can now log in.', 'success')
@@ -975,31 +1156,10 @@ def update_member_role(workspace_id, user_id):
     # Update the member's role
     member.role_id = new_role_id
     
-    # Update user permissions based on the new role
-    # First, remove all existing permissions
-    UserPermission.query.filter_by(
-        user_id=user_id,
-        workspace_id=workspace_id
-    ).delete()
-    
-    # Then add permissions based on the new role
-    permissions = Permission.query.filter_by(role_id=new_role_id).all()
-    for permission in permissions:
-        user_permission = UserPermission(
-            user_id=user_id,
-            permission_id=permission.id,
-            workspace_id=workspace_id,
-            is_enabled=True
-        )
-        db.session.add(user_permission)
-    
+    # A role change resets the member to that role's default permissions
+    set_member_permissions(user_id, workspace_id, {p.name for p in new_role.permissions})
     db.session.commit()
-    
-    # Invalidate permission cache for the user in this workspace
-    cache_key = get_permission_cache_key(user_id, workspace_id)
-    if hasattr(g, cache_key):
-        delattr(g, cache_key)
-    
+
     # Log the role change (log_activity also notifies the target user)
     target_user = db.session.get(User, user_id)
     log_activity(
@@ -1056,114 +1216,54 @@ def remove_workspace_member(workspace_id, user_id):
 
 @team_bp.route('/workspace/<int:workspace_id>/member/<int:user_id>/permissions', methods=['GET', 'POST'])
 @login_required
-@require_permission('manage_users')
 def manage_user_permissions(workspace_id, user_id):
-    """Manage a user's permissions"""
+    """Choose exactly what one member may do in this workspace."""
     workspace = validate_workspace_access(workspace_id)
+    if not can_manage_members(workspace_id):
+        flash('Only workspace administrators can manage member permissions.', 'danger')
+        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
     user = User.query.get_or_404(user_id)
-    
-    # Restrict to workspace owner or admin
-    if not is_workspace_admin(workspace_id):
-        flash('Only workspace administrators can manage user permissions.', 'danger')
+    member = WorkspaceMember.query.filter_by(workspace_id=workspace_id, user_id=user_id).first_or_404()
+    if user_id == workspace.owner_id:
+        flash('The workspace owner always has every permission.', 'info')
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-    
-    # Get member's role
-    member = WorkspaceMember.query.filter_by(
-        workspace_id=workspace_id,
-        user_id=user_id
-    ).first_or_404()
-    
-    role = Role.query.get(member.role_id)
-    
-    # Get all permissions for this role
-    role_permissions = Permission.query.filter_by(role_id=role.id).all()
-    
-    # Get user's current permissions
-    # Optimize by fetching all user permissions for the user and workspace in one query
-    user_perms_list = UserPermission.query.filter_by(
-        user_id=user_id,
-        workspace_id=workspace_id
-    ).all()
+    if user_id == current_user.id:
+        flash("You can't change your own permissions - ask another administrator.", 'warning')
+        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
 
-    user_permissions = {}
-    for user_perm in user_perms_list:
-        user_permissions[user_perm.permission_id] = user_perm.is_enabled
+    roles = Role.query.order_by(Role.id).all()
+    role_defaults = role_default_permissions()
 
-    # Default to enabled if not explicitly set
-    for perm in role_permissions:
-        if perm.id not in user_permissions:
-            user_permissions[perm.id] = True
-
-    # Dynamically create form class with permissions
-    class DynamicUserPermissionForm(UserPermissionForm):
-        pass
-
-    for perm in role_permissions:
-        field_name = f'perm_{perm.id}'
-        # Set default value based on user_permissions
-        default_value = user_permissions.get(perm.id, False)
-        setattr(DynamicUserPermissionForm, field_name, BooleanField(perm.description, default=default_value))
-
-    # Instantiate the form
     if request.method == 'POST':
-        form = DynamicUserPermissionForm(request.form)
-    else:
-        # Pass initial data for GET request
-        initial_data = {f'perm_{perm.id}': user_permissions.get(perm.id, False) for perm in role_permissions}
-        form = DynamicUserPermissionForm(data=initial_data)
-
-    if form.validate_on_submit():
-        # Update permissions
-        for perm in role_permissions:
-            is_enabled = getattr(form, f'perm_{perm.id}').data
-            
-            # Get or create permission
-            user_perm = UserPermission.query.filter_by(
-                user_id=user_id,
-                permission_id=perm.id,
-                workspace_id=workspace_id
-            ).first()
-            
-            if not user_perm:
-                user_perm = UserPermission(
-                    user_id=user_id,
-                    permission_id=perm.id,
-                    workspace_id=workspace_id,
-                    is_enabled=is_enabled
-                )
-                db.session.add(user_perm)
-            else:
-                user_perm.is_enabled = is_enabled
-        
+        from flask_wtf import FlaskForm as _CsrfOnly
+        if not _CsrfOnly().validate_on_submit():
+            flash('Your session expired - please try again.', 'danger')
+            return redirect(request.url)
+        new_role = db.session.get(Role, request.form.get('role_id', type=int) or member.role_id)
+        old_role = member.role
+        before = member_permission_names(user_id, workspace_id)
+        member.role_id = new_role.id
+        granted = set_member_permissions(user_id, workspace_id, chosen_permissions(request.form))
         db.session.commit()
-        
-        # Invalidate permission cache for the user in this workspace
-        cache_key = get_permission_cache_key(user_id, workspace_id)
-        if hasattr(g, cache_key):
-            delattr(g, cache_key)
-        
-        flash('User permissions updated successfully!', 'success')
+        added, removed = granted - before, before - granted
+        parts = []
+        if old_role and old_role.id != new_role.id:
+            parts.append(f'role {old_role.name} → {new_role.name}')
+        if added:
+            parts.append('allowed: ' + ', '.join(PERMISSION_LABELS[n].lower() for n in sorted(added)))
+        if removed:
+            parts.append('removed: ' + ', '.join(PERMISSION_LABELS[n].lower() for n in sorted(removed)))
+        if parts:
+            log_activity(workspace_id=workspace_id, action='updated_permissions',
+                         details=f"{user.username}'s access in '{workspace.name}' changed ({'; '.join(parts)})",
+                         target_user_id=user_id)
+        flash(f"Saved {user.full_name or user.username}'s permissions ({len(granted)} of {len(PERMISSION_NAMES)} allowed).", 'success')
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-    
-    # Ensure dynamic fields are added to the form before rendering
-    # This is necessary for both GET requests and when form validation fails
-    if request.method == 'GET' or not form.validate_on_submit():
-        for perm in role_permissions:
-            field_name = f'perm_{perm.id}'
-            if not hasattr(form, field_name):
-                field = BooleanField(perm.description, default=user_permissions.get(perm.id, False))
-                
-                setattr(form, field_name, field)
 
-    # Pass the form and permissions to the template
-    return render_template(
-        'team/user_permissions.html',
-        form=form,
-        workspace=workspace,
-        user=user,
-        role=role,
-        permissions=role_permissions
-    )
+    return render_template('team/user_permissions.html', workspace=workspace, user=user, member=member, roles=roles,
+                           groups=PERMISSION_GROUPS, selected=member_permission_names(user_id, workspace_id),
+                           role_defaults=role_defaults)
+
 
 @team_bp.route('/invitation/<token>/cancel', methods=['POST'])
 @login_required

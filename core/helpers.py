@@ -55,26 +55,28 @@ def can_view_cell_line(cell_line):
         WorkspaceMember.user_id == cell_line.user_id).first() is not None
 
 
-def has_workspace_permission_on(cell_line, permission_name, roles=('admin', 'member')):
-    """True if current user has an enabled permission in a workspace owned by the cell line's owner."""
-    return db.session.query(UserPermission.id).join(Permission).join(
+def has_workspace_permission_on(cell_line, permission_name, roles=None):
+    """True if the current user is a member of a workspace owned by the cell line's owner and has this
+    permission enabled there. Per-member permissions are set by the workspace admin, so they decide;
+    `roles` optionally narrows the check to members holding one of those roles."""
+    q = db.session.query(UserPermission.id).join(Permission).join(
         WorkspaceMember, (WorkspaceMember.workspace_id == UserPermission.workspace_id) &
                          (WorkspaceMember.user_id == UserPermission.user_id)
-    ).join(Workspace, Workspace.id == UserPermission.workspace_id).join(
-        Role, Role.id == WorkspaceMember.role_id
-    ).filter(
+    ).join(Workspace, Workspace.id == UserPermission.workspace_id).filter(
         UserPermission.user_id == current_user.id,
         UserPermission.is_enabled.is_(True),
         Permission.name == permission_name,
         Workspace.owner_id == cell_line.user_id,
-        Role.name.in_(roles),
-    ).first() is not None
+    )
+    if roles:
+        q = q.join(Role, Role.id == WorkspaceMember.role_id).filter(Role.name.in_(roles))
+    return q.first() is not None
 
 
 def can_delete_cell_line(cell_line):
-    """Deleting a whole line is reserved for its owner or a workspace admin granted delete_cell_line."""
+    """Deleting a whole line: its owner, or a workspace member the admin allowed to delete lines."""
     return cell_line is not None and (cell_line.user_id == current_user.id or
-                                      has_workspace_permission_on(cell_line, 'delete_cell_line', roles=('admin',)))
+                                      has_workspace_permission_on(cell_line, 'delete_cell_line'))
 
 
 def can_act(cell_line, permission_name):
@@ -91,9 +93,7 @@ def cell_line_permissions(cell_line):
              'delete_usage_log', 'upload_document', 'delete_document']
     if cell_line.user_id == current_user.id:
         return {n: True for n in names}
-    perms = {n: has_workspace_permission_on(cell_line, n) for n in names}
-    perms['delete_cell_line'] = has_workspace_permission_on(cell_line, 'delete_cell_line', roles=('admin',))
-    return perms
+    return {n: has_workspace_permission_on(cell_line, n) for n in names}
 
 
 def vial_totals(cell_line_ids):

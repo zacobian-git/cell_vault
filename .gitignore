@@ -6,4 +6,5 @@ __pycache__/
 .venv-1/
 static/uploads/
 .env.*
+!.env.example
 *.log
