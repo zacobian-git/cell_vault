@@ -40,7 +40,7 @@
                 </div>
                 
                 <div class="d-flex justify-content-between mt-4">
-                    <a href="{{ url_for('team.permission_manager', workspace_id=workspace.id) }}" class="btn btn-secondary">Cancel</a>
+                    <a href="{{ url_for('team.workspace_permission_manager', workspace_id=workspace.id) }}" class="btn btn-secondary">Cancel</a>
                     {{ form.submit(class="btn btn-primary") }}
                 </div>
             </form>

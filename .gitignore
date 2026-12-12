@@ -3,3 +3,7 @@
 .venv
 __pycache__/
 *.py[cod]
+.venv-1/
+static/uploads/
+.env.*
+*.log

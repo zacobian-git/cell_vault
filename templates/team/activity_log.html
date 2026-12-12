@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container mt-4">
+    <h1>Activity Log</h1>
+
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{{ url_for('team.workspaces') }}">Workspaces</a></li>
+            <li class="breadcrumb-item"><a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}">{{ workspace.name }}</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Activity</li>
+        </ol>
+    </nav>
+
+    <div class="card">
+        <div class="card-body">
+            {% if activity_logs %}
+            <ul class="list-group list-group-flush">
+                {% for log in activity_logs %}
+                <li class="list-group-item">
+                    <div class="d-flex justify-content-between">
+                        <strong>{{ log.user.username if log.user else 'Unknown' }}</strong>
+                        <small class="text-muted">{{ log.created_at.strftime('%Y-%m-%d %H:%M') }} UTC</small>
+                    </div>
+                    <div>{{ log.action|replace('_', ' ') }}{% if log.details %} &mdash; {{ log.details }}{% endif %}</div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="text-muted mb-0">No activity recorded yet.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

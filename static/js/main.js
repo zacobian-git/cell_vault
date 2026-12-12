@@ -11,7 +11,6 @@ document.addEventListener('DOMContentLoaded', function () {
   initFormValidations();
   initFreezerMap();
   initTabAnimations();
-  initCharts();
   initNotificationBell();
   initSearchFocus();
 });
@@ -88,15 +87,19 @@ function initRippleEffect() {
     const size = Math.max(rect.width, rect.height) * 2;
     const ripple = document.createElement('span');
     ripple.className = 'ripple-effect';
+    // Positioning is inline so a missing stylesheet rule can never stretch the button
     ripple.style.cssText = `
+      position:absolute; pointer-events:none; border-radius:50%;
       width:${size}px; height:${size}px;
       left:${e.clientX - rect.left - size / 2}px;
       top:${e.clientY - rect.top - size / 2}px;
     `;
-    btn.style.position = 'relative';
+    if (getComputedStyle(btn).position === 'static') btn.style.position = 'relative';
     btn.style.overflow = 'hidden';
     btn.appendChild(ripple);
-    ripple.addEventListener('animationend', () => ripple.remove());
+    const done = () => ripple.remove();
+    ripple.addEventListener('animationend', done);
+    setTimeout(done, 700);   // safety net if the animation never runs
   });
 }
 
@@ -160,71 +163,6 @@ function initTabAnimations() {
       });
     });
   });
-}
-
-/* ── Chart.js (analytics page) ───────────────────────────────── */
-function initCharts() {
-  const palette = ['#4f8ef7','#10b981','#f59e0b','#8b5cf6','#ef4444','#06b6d4','#f97316','#ec4899'];
-  const chartDefaults = {
-    animation: { duration: 900, easing: 'easeOutQuart' },
-    plugins: {
-      legend: { labels: { font: { family: 'Inter', size: 11, weight: '600' }, usePointStyle: true } }
-    }
-  };
-
-  // Usage bar chart
-  const usageEl = document.getElementById('usageChart');
-  if (usageEl) {
-    const usageData = JSON.parse(usageEl.dataset.usage || '[]');
-    new Chart(usageEl, {
-      type: 'bar',
-      data: {
-        labels: usageData.map(d => d.name),
-        datasets: [{
-          label: 'Vials Used',
-          data: usageData.map(d => d.usage),
-          backgroundColor: palette[0],
-          borderRadius: 8,
-          borderSkipped: false
-        }]
-      },
-      options: {
-        ...chartDefaults,
-        scales: {
-          y: { beginAtZero: true, grid: { color: 'rgba(0,0,0,.05)' } },
-          x: { grid: { display: false } }
-        }
-      }
-    });
-  }
-
-  // Stock doughnut
-  const stockEl = document.getElementById('stockChart');
-  if (stockEl) {
-    const stockData = JSON.parse(stockEl.dataset.stock || '[]');
-    new Chart(stockEl, {
-      type: 'doughnut',
-      data: {
-        labels: stockData.map(d => d.name),
-        datasets: [{ data: stockData.map(d => d.stock), backgroundColor: palette, borderColor: '#fff', borderWidth: 3, hoverOffset: 8 }]
-      },
-      options: { ...chartDefaults, cutout: '60%' }
-    });
-  }
-
-  // Contamination pie
-  const contEl = document.getElementById('contaminationChart');
-  if (contEl) {
-    const contData = JSON.parse(contEl.dataset.contamination || '{}');
-    new Chart(contEl, {
-      type: 'pie',
-      data: {
-        labels: ['Positive', 'Negative', 'Not Tested'],
-        datasets: [{ data: [contData.positive || 0, contData.negative || 0, contData.not_tested || 0], backgroundColor: ['#ef4444','#10b981','#f59e0b'], borderColor: '#fff', borderWidth: 3 }]
-      },
-      options: { ...chartDefaults }
-    });
-  }
 }
 
 /* ── Notification bell wiggle ────────────────────────────────── */

@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}Import cell lines{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ol class="breadcrumb">
+  <li class="breadcrumb-item"><a href="{{ url_for('inventory.cell_lines') }}">Cell lines</a></li>
+  <li class="breadcrumb-item active">Import</li>
+</ol></nav>
+
+<div class="page-head">
+  <div>
+    <span class="label">Inventory · bulk import</span>
+    <h1 class="page-title">Bring your <em>spreadsheet</em> across</h1>
+    <p class="page-subtitle">One row per vial works best. Rows that share a name become one cell line with several positions.</p>
+  </div>
+  <a href="{{ url_for('inventory.import_template') }}" class="btn btn-outline-secondary"><i class="fas fa-download"></i> Download template</a>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <form method="post" enctype="multipart/form-data" class="card taped" id="importForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="card-body p-4">
+        <label for="file" class="dropzone" id="dropzone">
+          <input type="file" name="file" id="file" accept=".csv,text/csv" required hidden>
+          <span class="glyph"><i class="fas fa-file-csv"></i></span>
+          <strong id="fileName">Drop a .csv file here, or click to choose</strong>
+          <span class="mono text-muted" style="font-size:.72rem">UTF-8 · comma, semicolon or tab · up to 2 MB / 5,000 rows</span>
+        </label>
+        <div class="form-check mt-3">
+          <input class="form-check-input" type="checkbox" name="dry_run" id="dry_run" value="1" checked>
+          <label class="form-check-label" for="dry_run">Check only. Validate every row without saving anything.</label>
+        </div>
+      </div>
+      <div class="cv-form-actions">
+        <a href="{{ url_for('inventory.cell_lines') }}" class="btn btn-secondary">Cancel</a>
+        <button type="submit" class="btn btn-primary" id="importBtn">Check file <span class="arrow">→</span></button>
+      </div>
+    </form>
+
+    {% if result %}
+    <div class="card reveal">
+      <div class="card-header">
+        <h5>{{ 'Check results' if result.dry_run else 'Import results' }}</h5>
+        <span class="mono text-muted ms-auto">{{ result.filename }}</span>
+      </div>
+      <div class="card-body">
+        <div class="spec-strip mb-3">
+          <div><div class="v">{{ result.stats.rows }}</div><p>rows read</p></div>
+          <div><div class="v">{{ result.stats.lines }}</div><p>new cell lines</p></div>
+          <div><div class="v">{{ result.stats.positions }}</div><p>box positions</p></div>
+          <div><div class="v">{{ result.stats.batches }}</div><p>batches</p></div>
+        </div>
+        {% if result.errors %}
+          <p class="mb-2"><span class="status bad">{{ result.errors|length }} row{{ '' if result.errors|length == 1 else 's' }} need attention</span>
+          {% if not result.dry_run %}<span class="text-muted small">. The other rows were saved.</span>{% endif %}</p>
+          <div class="table-responsive" style="max-height:320px">
+            <table class="table table-sm">
+              <thead><tr><th style="width:70px">Row</th><th>Problem</th></tr></thead>
+              <tbody>{% for n, msg in result.errors %}<tr><td class="mono">{{ n }}</td><td>{{ msg }}</td></tr>{% endfor %}</tbody>
+            </table>
+          </div>
+        {% else %}
+          <p class="mb-0"><span class="status ok">Every row is valid.</span>
+          {% if result.dry_run %} Untick "Check only" and upload again to save.{% endif %}</p>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header"><h5>Columns</h5></div>
+      <div class="card-body">
+        <p class="small text-muted">Headers aren't case-sensitive. Only <b>name</b> is required on every row; a new line also needs <b>source</b> and <b>cell_type</b>.</p>
+        <dl class="spec-list">
+          <dt>name</dt><dd>Line name. Repeat it on several rows to add more vials.</dd>
+          <dt>species</dt><dd>human, mouse, rat, hamster, monkey or a Latin name</dd>
+          <dt>contamination_status</dt><dd>negative · positive · not tested</dd>
+          <dt>freezer · rack · box</dt><dd>Where the vial lives</dd>
+          <dt>position</dt><dd>Box slot A1–I9, e.g. C4</dd>
+          <dt>batch_number · vials</dt><dd>Vials are added to that batch</dd>
+          <dt>cryopreservation_date</dt><dd>YYYY-MM-DD or DD/MM/YYYY</dd>
+        </dl>
+        <p class="mono text-muted mt-3 mb-0" style="font-size:.7rem">All columns: {{ columns|join(', ') }}</p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block styles %}
+<style>
+  .dropzone { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 38px 20px;
+    border: 1.5px dashed var(--ink-3); border-radius: 6px; background: var(--paper); cursor: pointer; transition: all .2s; }
+  .dropzone .glyph { width: 54px; height: 54px; border-radius: 50%; border: 1px solid var(--rule); display: flex; align-items: center; justify-content: center; color: var(--teal); font-size: 1.3rem; background: var(--card); transition: transform .3s var(--ease); }
+  .dropzone:hover, .dropzone.over { border-color: var(--teal); background: var(--teal-soft); }
+  .dropzone:hover .glyph, .dropzone.over .glyph { transform: translateY(-3px) rotate(-6deg); }
+  .dropzone.has-file { border-style: solid; border-color: var(--teal); }
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const dz = document.getElementById('dropzone'), input = document.getElementById('file'), name = document.getElementById('fileName');
+  const dry = document.getElementById('dry_run'), btn = document.getElementById('importBtn');
+  const show = () => { if (input.files[0]) { name.textContent = input.files[0].name; dz.classList.add('has-file'); } };
+  input.addEventListener('change', show);
+  ['dragenter', 'dragover'].forEach(t => dz.addEventListener(t, e => { e.preventDefault(); dz.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(t => dz.addEventListener(t, e => { e.preventDefault(); dz.classList.remove('over'); }));
+  dz.addEventListener('drop', e => { input.files = e.dataTransfer.files; show(); });
+  const label = () => btn.innerHTML = (dry.checked ? 'Check file' : 'Import now') + ' <span class="arrow">→</span>';
+  dry.addEventListener('change', label); label();
+  document.getElementById('importForm').addEventListener('submit', () => { btn.disabled = true; btn.textContent = 'Working…'; });
+})();
+</script>
+{% endblock %}

@@ -1,14 +1,14 @@
 import os
 from dotenv import load_dotenv
 load_dotenv()
-from flask import Flask, render_template, redirect, url_for, flash, request, jsonify, send_from_directory, session
+from flask import Flask, abort, render_template, redirect, url_for, flash, request, jsonify, send_from_directory, session, make_response
 from flask_mail import Mail
 from flask_login import LoginManager, login_user, logout_user, current_user, login_required
 from flask_wtf import FlaskForm
 from flask_wtf.file import FileField, FileAllowed
 from flask_wtf.csrf import CSRFProtect
 from wtforms import StringField, PasswordField, SubmitField, SelectField, TextAreaField, IntegerField, BooleanField, DateField
-from wtforms.validators import DataRequired, Email, Length, EqualTo, ValidationError
+from wtforms.validators import DataRequired, Email, Length, EqualTo, ValidationError, NumberRange, Optional, InputRequired
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 from authlib.integrations.flask_client import OAuth
@@ -17,6 +17,12 @@ from core.forms import ResetPasswordForm
 from core.email_utils import generate_otp, send_otp_email, save_otp, verify_otp
 from core.db import db
 from core.config import Config
+from core.helpers import (is_safe_redirect, workspace_user_ids_for, can_view_cell_line, has_workspace_permission_on,
+                          vial_totals, usage_totals, deduct_vials, parse_rack_box, csv_response, normalize_position,
+                          position_taken, attention_items, can_act, can_delete_cell_line, cell_line_permissions, LOW_STOCK_THRESHOLD,
+                          cell_line_health, boxes_for, BOX_ROWS, last_myco_tests, BOX_PRESETS, DEFAULT_BOX, MAX_BOX_ROWS, MAX_BOX_COLS,
+                          box_sizes, box_size_of, find_box, clean_box_size, row_labels,
+                          storage_tree, remember_places, place_in_use, split_rsb, PLACE_LIMITS)
 import json
 import uuid
 
@@ -33,19 +39,39 @@ login_manager = LoginManager(app)
 login_manager.login_view = 'login'
 login_manager.login_message_category = 'info'
 
+# Google OAuth (only enabled when credentials are configured)
+oauth = OAuth(app)
+google = None
+if app.config.get('GOOGLE_CLIENT_ID') and app.config.get('GOOGLE_CLIENT_SECRET'):
+    google = oauth.register(
+        name='google',
+        client_id=app.config['GOOGLE_CLIENT_ID'],
+        client_secret=app.config['GOOGLE_CLIENT_SECRET'],
+        server_metadata_url='https://accounts.google.com/.well-known/openid-configuration',
+        client_kwargs={'scope': 'openid email profile'},
+    )
+
 # Register blueprints
 from routes.team_routes import team_bp, inject_notification_data
 from routes.culture_routes import culture_bp
 from routes.shared_routes import shared_bp
+from routes.inventory_routes import inventory_bp, _qr_svg
+from core.registration import (parse_inventory, apply_inventory, occupancy_for, current_inventory, summarize, box_key,
+                               ALL_INVENTORY_RIGHTS, DOC_TYPES as REG_DOC_TYPES)
 
 app.register_blueprint(team_bp)
 app.register_blueprint(culture_bp)
 app.register_blueprint(shared_bp)
+app.register_blueprint(inventory_bp)
 app.context_processor(inject_notification_data)
+
+os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+
+IMAGE_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif'}
 
 # Import all models so SQLAlchemy knows about every table
 from models import (
-    User, CellLine, StorageLocation, Batch, UsageLog, Document, Protocol,
+    User, CellLine, StorageLocation, StorageBox, StoragePlace, Batch, UsageLog, Document, Protocol,
     OTPVerification, Role, Permission, UserPermission, Workspace,
     WorkspaceMember, Invitation, ActivityLog, TeamNotification,
     Culture, CultureObservation, PassagingLog, CryoThawLog, SharedCellLineData
@@ -69,7 +95,8 @@ def handle_error(e):
 
 @login_manager.user_loader
 def load_user(user_id):
-    return User.query.get(int(user_id))
+    return db.session.get(User, int(user_id))
+
 
 # Forms
 class RegistrationForm(FlaskForm):
@@ -112,7 +139,7 @@ class CellLineForm(FlaskForm):
         ('other', 'Other')
     ], validators=[DataRequired()])
     cell_type = StringField('Cell Type', validators=[DataRequired()])
-    passage_number = IntegerField('Passage Number', validators=[DataRequired()])
+    passage_number = IntegerField('Passage Number', validators=[InputRequired(message='Enter the current passage (0 if just received).'), NumberRange(min=0, max=500)])
     growth_medium = StringField('Growth Medium')
     culture_conditions = TextAreaField('Culture Conditions')
     doubling_time = StringField('Doubling Time')
@@ -136,12 +163,35 @@ class StorageLocationForm(FlaskForm):
     vial_position = StringField('Vial Position (e.g., A3, B2)', validators=[DataRequired()])
     submit = SubmitField('Add Storage Location')
 
+    def validate_vial_position(self, field):
+        pos = normalize_position(field.data)
+        if not pos:
+            raise ValidationError('Use a box position: a row letter and a column number, e.g. C4.')
+        field.data = pos
+
+    def rack_shelf_box(self):
+        return f"Rack {self.rack_number.data.strip()}, Box {self.box_number.data.strip()}"
+
+    def slot_conflict(self, owner_id, exclude_id=None):
+        """Adds a form error and returns True if the slot is outside the box or another vial already occupies it."""
+        rows, cols = box_size_of(owner_id, self.room_number.data, self.freezer_name.data, self.rack_shelf_box())
+        if not normalize_position(self.vial_position.data, rows, cols):
+            self.vial_position.errors = list(self.vial_position.errors) + [
+                f'{self.vial_position.data} is outside this {rows} × {cols} box (rows A–{row_labels(rows)[-1]}, columns 1–{cols}).']
+            return True
+        clash = position_taken(owner_id, self.room_number.data, self.freezer_name.data,
+                               self.rack_shelf_box(), self.vial_position.data, exclude_id)
+        if clash:
+            self.vial_position.errors = list(self.vial_position.errors) + [
+                f'{self.vial_position.data} in this box already holds {clash.cell_line.name}.']
+        return bool(clash)
+
 class BatchForm(FlaskForm):
     batch_number = StringField('Batch/Lot Number', validators=[DataRequired()])
-    thawing_date = DateField('Thawing Date', format='%Y-%m-%d')
+    thawing_date = DateField('Thawing Date', format='%Y-%m-%d', validators=[Optional()])
     expansion_details = TextAreaField('Expansion Details')
-    cryopreservation_date = DateField('Cryopreservation Date', format='%Y-%m-%d')
-    vial_count = IntegerField('Number of Vials', validators=[DataRequired()])
+    cryopreservation_date = DateField('Cryopreservation Date', format='%Y-%m-%d', validators=[Optional()])
+    vial_count = IntegerField('Number of Vials', validators=[DataRequired(), NumberRange(min=1)])
     submit = SubmitField('Add Batch Information')
 
 class DocumentForm(FlaskForm):
@@ -158,9 +208,9 @@ class DocumentForm(FlaskForm):
 
 class UsageLogForm(FlaskForm):
     purpose = TextAreaField('Purpose of Use', validators=[DataRequired()])
-    vials_used = IntegerField('Number of Vials Used', validators=[DataRequired()])
+    vials_used = IntegerField('Number of Vials Used', validators=[DataRequired(), NumberRange(min=1)])
     notes = TextAreaField('Notes')
-    date = DateField('Date', format='%Y-%m-%d', default=datetime.now)
+    date = DateField('Date', format='%Y-%m-%d', default=datetime.now, validators=[Optional()])
     submit = SubmitField('Log Usage')
 
 class VerifyEmailForm(FlaskForm):
@@ -206,12 +256,12 @@ def allowed_file(filename):
 
 @app.route('/upload_profile_picture', methods=['POST'])
 @login_required
-@csrf.exempt
 def upload_profile_picture():
     if 'profile_picture' in request.files:
         file = request.files['profile_picture']
-        if file and allowed_file(file.filename):
-            filename = secure_filename(f"profile_{current_user.id}.{file.filename.split('.')[-1]}")
+        ext = file.filename.rsplit('.', 1)[-1].lower() if file and '.' in file.filename else ''
+        if ext in IMAGE_EXTENSIONS:
+            filename = secure_filename(f"profile_{current_user.id}.{ext}")
             file.save(os.path.join(app.config['UPLOAD_FOLDER'], filename))
             current_user.profile_picture = filename
             db.session.commit()
@@ -238,8 +288,10 @@ def change_password():
     new_password = request.form.get('new_password')
     confirm_password = request.form.get('confirm_password')
     
-    if not check_password_hash(current_user.password, current_password):
+    if not current_password or not check_password_hash(current_user.password, current_password):
         flash('Current password is incorrect.', 'danger')
+    elif not new_password or len(new_password) < 8:
+        flash('New password must be at least 8 characters.', 'danger')
     elif new_password != confirm_password:
         flash('New passwords do not match.', 'danger')
     else:
@@ -317,72 +369,6 @@ def signup():
     """Direct signup route (alias for register)"""
     return register()
 
-@app.route('/quick-signup', methods=['GET', 'POST'])
-def quick_signup():
-    """Quick signup without email verification (for testing)"""
-    if current_user.is_authenticated:
-        return redirect(url_for('dashboard'))
-
-    form = RegistrationForm()
-    if form.validate_on_submit():
-        try:
-            print(f"Quick signup for: {form.email.data}")
-            hashed_password = generate_password_hash(form.password.data)
-            role_name = form.role.data
-            role_obj = Role.query.filter_by(name=role_name).first()
-            if not role_obj:
-                role_obj = Role(name=role_name, description=f'{role_name.title()} role')
-                db.session.add(role_obj)
-                db.session.commit()
-
-            user = User(
-                username=form.username.data,
-                email=form.email.data,
-                password=hashed_password,
-                role=form.role.data,
-                role_id=role_obj.id,
-                is_email_verified=True
-            )
-            user.workspace_id = str(uuid.uuid4())
-            print(f"Creating user: {user.username}, {user.email}")
-            db.session.add(user)
-            db.session.commit()
-            print(f"User created with ID: {user.id}")
-            flash('Account created successfully! You can now log in.', 'success')
-            return redirect(url_for('login'))
-
-        except Exception as e:
-            db.session.rollback()
-            print(f"Error in quick signup: {e}")
-            import traceback
-            traceback.print_exc()
-            flash(f'Registration failed: {str(e)}', 'danger')
-            return render_template('register.html', form=form)
-
-    if form.errors:
-        print(f"Form validation errors: {form.errors}")
-        for field, errors in form.errors.items():
-            for error in errors:
-                flash(f'{field}: {error}', 'danger')
-
-    return render_template('register.html', form=form)
-
-@app.route('/debug-db')
-def debug_db():
-    """Debug route to check database connectivity"""
-    try:
-        user_count = User.query.count()
-        return jsonify({
-            'status': 'success',
-            'user_count': user_count,
-            'database_url': bool(os.environ.get('DATABASE_URL'))
-        })
-    except Exception as e:
-        return jsonify({
-            'status': 'error',
-            'error': str(e)
-        }), 500
-
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     if current_user.is_authenticated:
@@ -416,7 +402,7 @@ def login():
                 return redirect(url_for('complete_profile'))
             
             next_page = request.args.get('next')
-            return redirect(next_page) if next_page else redirect(url_for('dashboard'))
+            return redirect(next_page if is_safe_redirect(next_page) else url_for('dashboard'))
         else:
             flash('Login unsuccessful. Please check email and password.', 'danger')
     return render_template('login.html', title='Login', form=form)
@@ -545,15 +531,30 @@ def reset_password():
 
 @app.route('/login/google')
 def google_login():
+    if google is None:
+        flash('Google sign-in is not configured.', 'warning')
+        return redirect(url_for('login'))
     redirect_uri = url_for('google_callback', _external=True)
     return google.authorize_redirect(redirect_uri)
 
 @app.route('/login/google/callback')
 def google_callback():
-    token = google.authorize_access_token()
-    resp = google.get('userinfo')
-    user_info = resp.json()
-    
+    if google is None:
+        flash('Google sign-in is not configured.', 'warning')
+        return redirect(url_for('login'))
+    try:
+        token = google.authorize_access_token()
+    except Exception as e:
+        app.logger.warning(f'Google OAuth failed: {e}')
+        flash('Google sign-in failed. Please try again.', 'danger')
+        return redirect(url_for('login'))
+    user_info = token.get('userinfo') or google.userinfo()
+    # OpenID Connect uses 'sub' as the stable account id
+    user_info['id'] = user_info.get('sub') or user_info.get('id')
+    if not user_info.get('email') or not user_info.get('email_verified', True):
+        flash('Your Google account email is not verified.', 'danger')
+        return redirect(url_for('login'))
+
     # Check if user exists with this Google ID
     user = User.query.filter_by(google_id=user_info['id']).first()
     is_new_user = False
@@ -571,7 +572,7 @@ def google_callback():
         else:
             # Create new user
             is_new_user = True
-            username = user_info.get('name', '').replace(' ', '_').lower()
+            username = (user_info.get('name') or user_info['email'].split('@')[0]).replace(' ', '_').lower()[:16]
             # Check if username exists and append numbers if needed
             base_username = username
             counter = 1
@@ -609,423 +610,354 @@ def google_callback():
 @app.route('/dashboard')
 @login_required
 def dashboard():
-    # Get user's workspace information
-    from models import WorkspaceMember, Culture, CultureObservation, PassagingLog, CryoThawLog
-    
-    # Get the user's workspace — current_user.workspace_id is a UUID string;
-    # WorkspaceMember.workspace_id is an integer FK to the Workspace table.
-    user_workspace_uuid = current_user.workspace_id
-    workspace_obj = Workspace.query.filter_by(uuid=user_workspace_uuid).first()
+    user_ids = workspace_user_ids_for(current_user)
+    now = datetime.now()
 
-    # Find all users in the same workspace (including the current user)
-    workspace_user_ids = [current_user.id]
-    if workspace_obj:
-        workspace_members = db.session.query(User.id).join(
-            WorkspaceMember, WorkspaceMember.user_id == User.id
-        ).filter(WorkspaceMember.workspace_id == workspace_obj.id).all()
-        for member in workspace_members:
-            if member[0] not in workspace_user_ids:
-                workspace_user_ids.append(member[0])
-    
-    # Get all cell lines for all users in the workspace
-    cell_lines = CellLine.query.filter(CellLine.user_id.in_(workspace_user_ids)).all()
-    
-    # Calculate total vials across all cell lines and batches
-    total_vials = 0
-    vials_by_cell_line = {}
-    batch_details_by_cell_line = {}
-    total_locations = StorageLocation.query.filter(StorageLocation.user_id.in_(workspace_user_ids)).count()
-    for cell_line in cell_lines:
-        # Get all batches for this cell line
-        batches = Batch.query.filter_by(cell_line_id=cell_line.id).order_by(Batch.cryopreservation_date.desc()).all()
-        
-        # Calculate total vials for this cell line
-        cell_line_vials = sum([batch.vial_count for batch in batches])
-        total_vials += cell_line_vials
-        vials_by_cell_line[cell_line.id] = cell_line_vials
-        
-        # Store batch details for this cell line
-        batch_details = []
-        for batch in batches:
-            batch_details.append({
-                'id': batch.id,
-                'batch_number': batch.batch_number,
-                'vial_count': batch.vial_count,
-                'cryopreservation_date': batch.cryopreservation_date,
-                'thawing_date': batch.thawing_date
-            })
-        batch_details_by_cell_line[cell_line.id] = batch_details
-    
-    # Get all storage locations for all users in the workspace
-    storage_locations = StorageLocation.query.filter(StorageLocation.user_id.in_(workspace_user_ids)).all()
-    
-    # Group storage locations by freezer for better organization
-    freezer_locations = {}
-    for location in storage_locations:
-        if location.freezer_name not in freezer_locations:
-            freezer_locations[location.freezer_name] = []
-        freezer_locations[location.freezer_name].append(location)
-    
-    # Enhanced low stock alerts with more details
-    low_stock_alerts = []
-    low_stock_threshold = 3  # Threshold for low stock alert
-    for cell_line in cell_lines:
-        cell_line_vials = vials_by_cell_line.get(cell_line.id, 0)
-        if cell_line_vials < low_stock_threshold:
-            # Get storage locations for this cell line
-            locations = [loc for loc in storage_locations if loc.cell_line_id == cell_line.id]
-            low_stock_alerts.append({
-                'cell_line': cell_line.name,
-                'cell_line_id': cell_line.id,
-                'vials': cell_line_vials,
-                'locations': locations,
-                'last_usage': UsageLog.query.filter_by(cell_line_id=cell_line.id)
-                                    .order_by(UsageLog.date.desc()).first()
-            })
-    
-    # Get recent activity with eager loading of cell_line relationship for all workspace users, but only for the last 2 days
-    two_days_ago = datetime.now() - timedelta(days=2)
-    recent_logs = UsageLog.query \
-        .filter(UsageLog.user_id.in_(workspace_user_ids), UsageLog.date >= two_days_ago) \
-        .join(UsageLog.cell_line) \
-        .options(db.joinedload(UsageLog.cell_line)) \
-        .order_by(UsageLog.date.desc()) \
-        .all()
-    
-    # Get usage statistics for all workspace users
-    usage_stats = db.session.query(
-        CellLine.name, 
-        db.func.sum(UsageLog.vials_used).label('total_used')
-    ).join(UsageLog).filter(CellLine.user_id.in_(workspace_user_ids))\
-     .group_by(CellLine.name).all()
-    
-    # Get vial distribution by species
-    vials_by_species = {}
-    for cell_line in cell_lines:
-        species = cell_line.species
-        vial_count = vials_by_cell_line.get(cell_line.id, 0)
-        if species in vials_by_species:
-            vials_by_species[species] += vial_count
-        else:
-            vials_by_species[species] = vial_count
-    
-    # Get user information for each cell line to display ownership
-    cell_line_owners = {}
-    for cell_line in cell_lines:
-        owner = User.query.get(cell_line.user_id)
-        cell_line_owners[cell_line.id] = owner.username if owner else 'Unknown'
-    
-    # Add a flag to indicate if we're showing workspace data
-    is_showing_workspace_data = len(workspace_user_ids) > 1
-    
-    # Get culture tracking data for the dashboard
-    active_cultures = Culture.query.filter(Culture.user_id.in_(workspace_user_ids), Culture.is_active == True).order_by(Culture.start_date.desc()).limit(5).all()
-    
-    # Get recent culture observations
-    recent_observations = CultureObservation.query.filter(CultureObservation.user_id.in_(workspace_user_ids)).order_by(CultureObservation.observation_date.desc()).limit(5).all()
-    
-    # Get recent passaging logs
-    recent_passaging = PassagingLog.query.filter(PassagingLog.user_id.in_(workspace_user_ids)).order_by(PassagingLog.passage_date.desc()).limit(3).all()
-    
-    # Count total active cultures
-    total_active_cultures = Culture.query.filter(Culture.user_id.in_(workspace_user_ids), Culture.is_active == True).count()
-    
-    return render_template('dashboard.html', title='Dashboard', 
-                           cell_lines=cell_lines, 
-                           total_vials=total_vials,
-                           storage_locations=storage_locations,
-                           freezer_locations=freezer_locations,
-                           low_stock_alerts=low_stock_alerts,
-                           recent_logs=recent_logs,
-                           usage_stats=usage_stats,
-                           vials_by_cell_line=vials_by_cell_line,
-                           total_locations=total_locations,
-                           batch_details_by_cell_line=batch_details_by_cell_line,
-                           vials_by_species=vials_by_species,
-                           cell_line_owners=cell_line_owners,
-                           is_showing_workspace_data=is_showing_workspace_data,
-                           now=datetime.now(),
-                           # Culture tracking data
-                           active_cultures=active_cultures,
-                           recent_observations=recent_observations,
-                           recent_passaging=recent_passaging,
-                           total_active_cultures=total_active_cultures)
+    cell_lines = CellLine.query.filter(CellLine.user_id.in_(user_ids)).all()
+    ids = [cl.id for cl in cell_lines]
+    stock = vial_totals(ids)
+    total_vials = sum(stock.values())
+    out_of_stock = sum(1 for cl in cell_lines if stock.get(cl.id, 0) == 0)
+    low_stock = sum(1 for cl in cell_lines if 0 < stock.get(cl.id, 0) < LOW_STOCK_THRESHOLD)
+    positive = sum(1 for cl in cell_lines if cl.contamination_status == 'positive')
+
+    # Cultures: count, and the next check due for each (latest observation's "next observation")
+    active = Culture.query.filter(Culture.user_id.in_(user_ids), Culture.is_active.is_(True)) \
+        .options(db.joinedload(Culture.cell_line)).all()
+    latest = {}
+    if active:
+        for obs in CultureObservation.query.filter(CultureObservation.culture_id.in_([c.id for c in active])) \
+                .order_by(CultureObservation.observation_date).all():
+            latest[obs.culture_id] = obs          # ordered ascending, so the last write wins
+    tasks = []
+    for c in active:
+        obs = latest.get(c.id)
+        if obs and obs.next_observation:
+            due = obs.next_observation
+            state = 'bad' if due < now else ('warn' if due.date() == now.date() else 'ok')
+            tasks.append(dict(culture=c, due=due, state=state))
+        elif not obs and (now - c.start_date).days >= 2:
+            tasks.append(dict(culture=c, due=None, state='warn'))   # started but never checked
+    tasks.sort(key=lambda t: (t['due'] is not None, t['due'] or now))
+
+    recent_logs = UsageLog.query.filter(UsageLog.cell_line_id.in_(ids), UsageLog.date >= now - timedelta(days=14)) \
+        .options(db.joinedload(UsageLog.cell_line), db.joinedload(UsageLog.user)) \
+        .order_by(UsageLog.date.desc()).limit(6).all() if ids else []
+
+    # Vials taken per week, last 12 weeks (weeks start on Monday), and the 12 weeks before for comparison
+    this_monday = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    first_week = this_monday - timedelta(weeks=11)
+    weeks = [dict(start=first_week + timedelta(weeks=i), label=(first_week + timedelta(weeks=i)).strftime('%d %b'), vials=0, entries=0) for i in range(12)]
+    prev_total = 0
+    if ids:
+        for log in UsageLog.query.filter(UsageLog.cell_line_id.in_(ids), UsageLog.date >= first_week - timedelta(weeks=12)) \
+                .with_entities(UsageLog.date, UsageLog.vials_used).all():
+            i = (log.date - first_week).days // 7
+            if 0 <= i < 12:
+                weeks[i]['vials'] += log.vials_used or 0
+                weeks[i]['entries'] += 1
+            elif i < 0:
+                prev_total += log.vials_used or 0
+    usage = dict(weeks=weeks, total=sum(w['vials'] for w in weeks), prev=prev_total,
+                 peak=max(weeks, key=lambda w: w['vials']), top=max([w['vials'] for w in weeks] + [1]))
+
+    # Mycoplasma: status split, and lines without a test report in the last 90 days
+    myco_last = last_myco_tests(ids)
+    myco = dict(negative=0, not_tested=0, positive=0)
+    for cl in cell_lines:
+        myco[cl.contamination_status if cl.contamination_status in myco else 'not_tested'] += 1
+    myco_due = sum(1 for cl in cell_lines if not myco_last.get(cl.id) or (now - myco_last[cl.id]).days > 90)
+    str_done = db.session.query(Document.cell_line_id).filter(Document.cell_line_id.in_(ids), Document.document_type == 'str_auth') \
+        .distinct().count() if ids else 0
+
+    # Stock, lowest first: the lines most likely to run out
+    stock_rows = sorted(({'cl': cl, 'vials': stock.get(cl.id, 0)} for cl in cell_lines), key=lambda r: (r['vials'], r['cl'].name.lower()))
+    for r in stock_rows:
+        r['state'] = 'out' if r['vials'] == 0 else ('low' if r['vials'] < LOW_STOCK_THRESHOLD else 'ok')
+    stock_top = max([r['vials'] for r in stock_rows] + [1])
+
+    # Freezer space: positions filled vs positions in every box (each box at its own size)
+    box_info = {}                                   # (owner, box key) -> [room, freezer, rows, cols, vials]
+    for b in StorageBox.query.filter(StorageBox.user_id.in_(user_ids)).all():
+        box_info[(b.user_id, box_key(b.room_number, b.freezer_name, b.rack_shelf_box))] = [b.room_number, b.freezer_name, b.rows, b.cols, 0]
+    for uid, room, freezer, rsb in StorageLocation.query.filter(StorageLocation.user_id.in_(user_ids)).with_entities(
+            StorageLocation.user_id, StorageLocation.room_number, StorageLocation.freezer_name, StorageLocation.rack_shelf_box).all():
+        info = box_info.setdefault((uid, box_key(room, freezer, rsb)), [room, freezer, *DEFAULT_BOX, 0])
+        info[4] += 1
+    by_freezer = {}
+    for (uid, _), (room, freezer, rows, cols, vials) in box_info.items():
+        f = by_freezer.setdefault((uid, room.strip().lower(), freezer.strip().lower()),
+                                  dict(room=room, freezer=freezer, boxes=0, used=0, capacity=0))
+        f['boxes'] += 1
+        f['used'] += min(vials, rows * cols)
+        f['capacity'] += rows * cols
+    freezers = sorted(by_freezer.values(), key=lambda f: (-f['used'] / f['capacity'], f['freezer'].lower()))
+    for f in freezers:
+        f['pct'] = round(100 * f['used'] / f['capacity'])
+    space = dict(capacity=sum(f['capacity'] for f in freezers), used=sum(f['used'] for f in freezers),
+                 empty_boxes=sum(1 for info in box_info.values() if not info[4]))
+
+    return render_template('dashboard.html', title='Dashboard', now=now,
+                           kpi=dict(lines=len(cell_lines), positive=positive, vials=total_vials, boxes=len(box_info),
+                                    low=low_stock, out=out_of_stock, cultures=len(active), due=sum(1 for t in tasks if t['state'] != 'ok')),
+                           attention=attention_items(cell_lines, stock),
+                           tasks=tasks[:6], recent_logs=recent_logs,
+                           usage=usage, myco=myco, myco_due=myco_due, str_done=str_done, space=space,
+                           stock_rows=stock_rows[:8], stock_more=max(len(stock_rows) - 8, 0), stock_top=stock_top,
+                           freezers=freezers[:6], freezer_more=max(len(freezers) - 6, 0),
+                           team_view=len(user_ids) > 1, team_size=len(user_ids))
+
+
+def _duplicate_name(owner_id, name, exclude_id=None):
+    q = CellLine.query.filter(CellLine.user_id == owner_id, db.func.lower(CellLine.name) == (name or '').strip().lower())
+    if exclude_id:
+        q = q.filter(CellLine.id != exclude_id)
+    return q.first() is not None
+
+
+def _render_cell_line_form(form, mode, cell_line=None, errors=None, can=None, details_locked=False):
+    owner_id = cell_line.user_id if cell_line else current_user.id
+    stored = current_inventory(cell_line)          # what is in the database now
+    inventory = dict(stored)                         # what the page starts from
+    if request.method == 'POST':                     # after a failed save, keep what the user typed
+        stored_keys = {box_key(b['room'], b['freezer'], b['rsb']) for b in stored['boxes']}
+        try:
+            inventory['batches'] = [b for b in json.loads(request.form.get('batches_json') or '[]') if isinstance(b, dict)]
+            inventory['boxes'] = [dict(b, existing=box_key(b.get('room'), b.get('freezer'), b.get('rsb')) in stored_keys)
+                                  for b in json.loads(request.form.get('positions_json') or '[]') if isinstance(b, dict)]
+        except ValueError:
+            pass
+    return render_template('cell_lines/form.html', title='Register cell line' if mode == 'new' else f'Edit {cell_line.name}',
+                           form=form, mode=mode, cell_line=cell_line, setup_errors=errors or {},
+                           setup=request.form if request.method == 'POST' else {},
+                           inventory=inventory, stored=stored if cell_line else dict(batches=[], boxes=[]),
+                           can=can or ALL_INVENTORY_RIGHTS,
+                           occupancy=occupancy_for(owner_id, cell_line.id if cell_line else None),
+                           doc_types=REG_DOC_TYPES, box_rows=BOX_ROWS, box_presets=BOX_PRESETS,
+                           max_rows=MAX_BOX_ROWS, max_cols=MAX_BOX_COLS, details_locked=details_locked,
+                           places=storage_tree(owner_id),
+                           start_step=request.args.get('step', type=int), start_box=request.args.get('box', ''), today=datetime.now().strftime('%Y-%m-%d'))
+
+
+def _save_cell_line(form, cell_line, plan, success_message):
+    """Commit the line and its inventory plan together; clean up files only once the commit is final."""
+    saved = None
+    try:
+        saved, remove_later = apply_inventory(cell_line, plan, current_user.id, app.config['UPLOAD_FOLDER'])
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        if saved and os.path.exists(saved):
+            os.remove(saved)
+        app.logger.exception('Saving cell line failed')
+        flash('Could not save. Nothing was changed; please try again.', 'danger')
+        return False
+    _remove_files(remove_later)
+    flash(success_message, 'success')
+    return True
+
 
 @app.route('/cell_line/new', methods=['GET', 'POST'])
 @login_required
 def new_cell_line():
     form = CellLineForm()
-    if form.validate_on_submit():
-        cell_line = CellLine(
-            name=form.name.data,
-            source=form.source.data,
-            species=form.species.data,
-            cell_type=form.cell_type.data,
-            passage_number=form.passage_number.data,
-            genetic_modification=form.genetic_modification.data,
-            contamination_status=form.contamination_status.data,
-            user_id=current_user.id,
-            growth_medium=form.growth_medium.data,
-            culture_conditions=form.culture_conditions.data,
-            doubling_time=form.doubling_time.data,
-            description=form.description.data,
-            special_properties=form.special_properties.data,
-            applications=form.applications.data
-            
-        )
-        db.session.add(cell_line)
-        db.session.commit()
-        flash('Cell line has been registered!', 'success')
-        return redirect(url_for('cell_line_detail', cell_line_id=cell_line.id))
-    return render_template('new_cell_line.html', title='Register Cell Line', form=form)
+    if request.method == 'POST':
+        valid = form.validate_on_submit()
+        plan, errors = parse_inventory(request.form, request.files, current_user.id, current_user.id)
+        if valid and _duplicate_name(current_user.id, form.name.data):
+            form.name.errors = list(form.name.errors) + ['You already have a cell line with this name.']
+            valid = False
+        if valid and not errors:
+            cell_line = CellLine(user_id=current_user.id, **{f: getattr(form, f).data for f in CELL_LINE_FIELDS})
+            cell_line.name = cell_line.name.strip()
+            db.session.add(cell_line)
+            extras = summarize(plan)
+            if _save_cell_line(form, cell_line, plan, f'{cell_line.name} registered' + (f' ({extras}).' if extras else '.')):
+                return redirect(url_for('cell_line_detail', cell_line_id=cell_line.id))
+        else:
+            flash('Please fix the highlighted fields.', 'danger')
+        return _render_cell_line_form(form, 'new', errors=errors)
+    return _render_cell_line_form(form, 'new')
 
-@app.route('/cell_line/<int:cell_line_id>', methods=['GET'])
-@login_required
-def cell_line_detail(cell_line_id):
-    cell_line = CellLine.query.get_or_404(cell_line_id)
-    
-    # Check if user is the owner of the cell line
-    if cell_line.user_id == current_user.id:
-        # User is viewing their own cell line
-        storage_locations = StorageLocation.query.filter_by(cell_line_id=cell_line_id).all()
-        batches = Batch.query.filter_by(cell_line_id=cell_line_id).all()
-        usage_logs = UsageLog.query.filter_by(cell_line_id=cell_line_id).order_by(UsageLog.date.desc()).all()
-        documents = Document.query.filter_by(cell_line_id=cell_line_id).all()
-        
-        return render_template('cell_line_detail.html', 
-                               title=cell_line.name,
-                               cell_line=cell_line,
-                               storage_locations=storage_locations,
-                               batches=batches,
-                               usage_logs=usage_logs,
-                               documents=documents)
-    
-    # Check if the cell line belongs to a workspace admin and the current user is a member/viewer
-    from models import WorkspaceMember, Workspace
-    
-    # Find workspaces where current user is a member and the cell line owner is the admin
-    workspaces = Workspace.query.filter_by(owner_id=cell_line.user_id).all()
-    
-    for workspace in workspaces:
-        # Check if current user is a member of this workspace
-        member = WorkspaceMember.query.filter_by(
-            workspace_id=workspace.id,
-            user_id=current_user.id
-        ).first()
-        
-        if member:
-            # User is a member/viewer of a workspace where the cell line owner is admin
-            # Allow access to view the cell line
-            storage_locations = StorageLocation.query.filter_by(cell_line_id=cell_line_id).all()
-            batches = Batch.query.filter_by(cell_line_id=cell_line_id).all()
-            usage_logs = UsageLog.query.filter_by(cell_line_id=cell_line_id).order_by(UsageLog.date.desc()).all()
-            documents = Document.query.filter_by(cell_line_id=cell_line_id).all()
-            
-            return render_template('cell_line_detail.html', 
-                                   title=cell_line.name,
-                                   cell_line=cell_line,
-                                   storage_locations=storage_locations,
-                                   batches=batches,
-                                   usage_logs=usage_logs,
-                                   documents=documents)
-    
-    # If we get here, the user doesn't have permission to view this cell line
-    flash('You do not have permission to view this cell line.', 'danger')
-    return redirect(url_for('dashboard'))
 
 @app.route('/cell_line/<int:cell_line_id>/edit', methods=['GET', 'POST'])
 @login_required
 def edit_cell_line(cell_line_id):
     cell_line = CellLine.query.get_or_404(cell_line_id)
-    
-    # Check if user is the owner of the cell line
-    if cell_line.user_id == current_user.id:
-        # User can edit their own cell line
-        can_edit = True
-    else:
-        # Check if the cell line belongs to a workspace admin and the current user is a member with edit permission
-        from models import WorkspaceMember, Workspace, Permission, UserPermission
-        
-        # Find workspaces where current user is a member and the cell line owner is the admin
-        workspaces = Workspace.query.filter_by(owner_id=cell_line.user_id).all()
-        can_edit = False
-        
-        for workspace in workspaces:
-            # Check if current user is a member of this workspace
-            member = WorkspaceMember.query.filter_by(
-                workspace_id=workspace.id,
-                user_id=current_user.id
-            ).first()
-            
-            if member and member.role.name in ['admin', 'member']:
-                # Check if user has edit_cell_line permission
-                permission = UserPermission.query.join(Permission).filter(
-                    UserPermission.user_id == current_user.id,
-                    UserPermission.workspace_id == workspace.id,
-                    Permission.name == 'edit_cell_line'
-                ).first()
-                
-                if permission and permission.is_enabled:
-                    can_edit = True
-                    break
-    
-    if not can_edit:
+    can = cell_line_permissions(cell_line)
+    # The same page edits the line and its vials. Someone allowed to manage vials or reports but not the
+    # line's details gets the page with the details locked.
+    details_locked = not can.get('edit_cell_line')
+    if details_locked and not any(can.get(k) for k in INVENTORY_RIGHTS):
         flash('You do not have permission to edit this cell line.', 'danger')
         return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id))
-    
-    form = CellLineForm()
-    
-    if request.method == 'GET':
-        form.name.data = cell_line.name
-        form.source.data = cell_line.source
-        form.species.data = cell_line.species
-        form.cell_type.data = cell_line.cell_type
-        form.passage_number.data = cell_line.passage_number
-        form.genetic_modification.data = cell_line.genetic_modification
-        form.contamination_status.data = cell_line.contamination_status
-        form.growth_medium.data = cell_line.growth_medium
-        form.culture_conditions.data = cell_line.culture_conditions
-        form.doubling_time.data = cell_line.doubling_time
-        form.description.data = cell_line.description
-        form.special_properties.data = cell_line.special_properties
-        form.applications.data = cell_line.applications
 
-    if form.validate_on_submit():
-        cell_line.name = form.name.data
-        cell_line.source = form.source.data
-        cell_line.species = form.species.data
-        cell_line.cell_type = form.cell_type.data
-        cell_line.passage_number = form.passage_number.data
-        cell_line.genetic_modification = form.genetic_modification.data
-        cell_line.contamination_status = form.contamination_status.data
-        cell_line.growth_medium = form.growth_medium.data
-        cell_line.culture_conditions = form.culture_conditions.data
-        cell_line.doubling_time = form.doubling_time.data
-        cell_line.description = form.description.data
-        cell_line.special_properties = form.special_properties.data
-        cell_line.applications = form.applications.data
+    form = CellLineForm(obj=cell_line) if request.method == 'GET' or details_locked else CellLineForm()
+    if request.method == 'POST':
+        # Details locked: only the CSRF token is checked here; the line's own fields are not read at all
+        valid = FlaskForm().validate_on_submit() if details_locked else form.validate_on_submit()
+        plan, errors = parse_inventory(request.form, request.files, cell_line.user_id, current_user.id, cell_line, can)
+        if valid and not details_locked and _duplicate_name(cell_line.user_id, form.name.data, exclude_id=cell_line.id):
+            form.name.errors = list(form.name.errors) + ['Another cell line already uses this name.']
+            valid = False
+        if valid and not errors:
+            if not details_locked:
+                for field in CELL_LINE_FIELDS:
+                    setattr(cell_line, field, getattr(form, field).data)
+                cell_line.name = cell_line.name.strip()
+            extras = summarize(plan)
+            if _save_cell_line(form, cell_line, plan, 'Changes saved' + (f' ({extras}).' if extras else '.')):
+                return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id))
+        else:
+            flash('Please fix the highlighted fields.', 'danger')
+        return _render_cell_line_form(form, 'edit', cell_line=cell_line, errors=errors, can=can, details_locked=details_locked)
+    return _render_cell_line_form(form, 'edit', cell_line=cell_line, can=can, details_locked=details_locked)
 
-        db.session.commit()
-        flash('Cell line information has been updated!', 'success')
-        return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id))
-    
-    return render_template('edit_cell_line.html', title='Edit Cell Line', form=form, cell_line=cell_line)
+
+INVENTORY_RIGHTS = ('create_batch', 'edit_batch', 'delete_batch', 'create_storage', 'edit_storage', 'delete_storage',
+                    'upload_document', 'delete_document')
+
+
+@app.route('/cell_line/<int:cell_line_id>', methods=['GET'])
+@login_required
+def cell_line_detail(cell_line_id):
+    cell_line = CellLine.query.get_or_404(cell_line_id)
+    if not can_view_cell_line(cell_line):
+        flash('You do not have permission to view this cell line.', 'danger')
+        return redirect(url_for('dashboard'))
+
+    storage_locations = StorageLocation.query.filter_by(cell_line_id=cell_line_id) \
+        .order_by(StorageLocation.freezer_name, StorageLocation.rack_shelf_box, StorageLocation.vial_position).all()
+    batches = Batch.query.filter_by(cell_line_id=cell_line_id) \
+        .order_by(Batch.cryopreservation_date.desc().nullslast(), Batch.date_added.desc()).all()
+    usage_logs = UsageLog.query.filter_by(cell_line_id=cell_line_id).order_by(UsageLog.date.desc()).all()
+    documents = Document.query.filter_by(cell_line_id=cell_line_id).order_by(Document.upload_date.desc()).all()
+    cultures = Culture.query.filter_by(cell_line_id=cell_line_id).order_by(Culture.start_date.desc()).all()
+    stock = sum(b.vial_count or 0 for b in batches)
+    qr = _qr_svg(url_for('cell_line_detail', cell_line_id=cell_line_id, _external=True))
+    people = {l.user_id for l in usage_logs} | {d.user_id for d in documents} | {cell_line.user_id}
+
+    return render_template('cell_line_detail.html',
+                           title=cell_line.name,
+                           cell_line=cell_line,
+                           storage_locations=storage_locations,
+                           batches=batches,
+                           usage_logs=usage_logs,
+                           documents=documents,
+                           cultures=cultures,
+                           boxes=boxes_for(storage_locations, cell_line.user_id),
+                           box_rows=BOX_ROWS,
+                           health=cell_line_health(cell_line, batches, usage_logs, documents, stock),
+                           doc_types=DOC_TYPES,
+                           users={u.id: u for u in User.query.filter(User.id.in_(people)).all()},
+                           can=cell_line_permissions(cell_line),
+                           qr=qr,
+                           stock=stock)
+
+
+DOC_TYPES = {'str_auth': 'STR authentication', 'mycoplasma': 'Mycoplasma test', 'certificate': 'Certificate', 'other': 'Other'}
+
+CELL_LINE_FIELDS = ('name', 'source', 'species', 'cell_type', 'passage_number', 'genetic_modification',
+                    'contamination_status', 'growth_medium', 'culture_conditions', 'doubling_time',
+                    'description', 'special_properties', 'applications')
+
+def _purge_cell_line(cell_line):
+    """Delete a line and everything hanging off it. Returns file paths to remove after the commit."""
+    files = [os.path.join(app.config['UPLOAD_FOLDER'], d.file_path) for d in cell_line.documents if d.file_path]
+    # storage, batches, usage logs and documents go via the ORM cascade; cultures and shares do not
+    for culture in cell_line.cultures:
+        db.session.delete(culture)
+    for shared in cell_line.shared_data:
+        db.session.delete(shared)
+    db.session.delete(cell_line)
+    return files
+
+
+def _remove_files(paths):
+    for path in paths:
+        try:
+            if os.path.exists(path):
+                os.remove(path)
+        except OSError:
+            app.logger.warning('Could not remove %s', path)
+
 
 @app.route('/cell_line/<int:cell_line_id>/delete', methods=['POST'])
 @login_required
 def delete_cell_line(cell_line_id):
     cell_line = CellLine.query.get_or_404(cell_line_id)
-    
-    # Check if user is the owner of the cell line
-    if cell_line.user_id == current_user.id:
-        # User can delete their own cell line
-        can_delete = True
-    else:
-        # Check if the cell line belongs to a workspace admin and the current user is an admin with delete permission
-        from models import WorkspaceMember, Workspace, Permission, UserPermission
-        
-        # Find workspaces where current user is a member and the cell line owner is the admin
-        workspaces = Workspace.query.filter_by(owner_id=cell_line.user_id).all()
-        can_delete = False
-        
-        for workspace in workspaces:
-            # Check if current user is an admin of this workspace
-            member = WorkspaceMember.query.filter_by(
-                workspace_id=workspace.id,
-                user_id=current_user.id
-            ).first()
-            
-            if member and member.role.name == 'admin':
-                # Check if user has delete_cell_line permission
-                permission = UserPermission.query.join(Permission).filter(
-                    UserPermission.user_id == current_user.id,
-                    UserPermission.workspace_id == workspace.id,
-                    Permission.name == 'delete_cell_line'
-                ).first()
-                
-                if permission and permission.is_enabled:
-                    can_delete = True
-                    break
-    
-    if not can_delete:
+    if not can_delete_cell_line(cell_line):
         flash('You do not have permission to delete this cell line.', 'danger')
         return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id))
-    
-    # Delete related documents and their files
-    for document in cell_line.documents:
-        if document.file_path:
-            file_path = os.path.join(app.config['UPLOAD_FOLDER'], document.file_path)
-            if os.path.exists(file_path):
-                os.remove(file_path)
-        db.session.delete(document)
-    
-    # Delete related storage locations
-    for location in cell_line.storage_locations:
-        db.session.delete(location)
-    
-    # Delete related batches
-    for batch in cell_line.batches:
-        db.session.delete(batch)
-    
-    # Delete related usage logs
-    for log in cell_line.usage_logs:
-        db.session.delete(log)
-    
-    # Finally delete the cell line
-    db.session.delete(cell_line)
+    name = cell_line.name
+    files = _purge_cell_line(cell_line)
     db.session.commit()
-    
-    flash('Cell line and all related data have been deleted!', 'success')
-    return redirect(url_for('dashboard'))
+    _remove_files(files)          # only after the database change is final
+    flash(f'{name} and all its data were deleted.', 'success')
+    return redirect(url_for('inventory.cell_lines'))
+
+
+@app.route('/cell-lines/delete', methods=['POST'])
+@login_required
+def bulk_delete_cell_lines():
+    ids = {int(i) for i in request.form.getlist('ids') if i.isdigit()}
+    back = request.form.get('next')
+    back = back if is_safe_redirect(back) else url_for('inventory.cell_lines')
+    if not ids:
+        flash('Select at least one cell line to delete.', 'warning')
+        return redirect(back)
+    if len(ids) > 500:
+        flash('Delete at most 500 lines at a time.', 'warning')
+        return redirect(back)
+
+    lines = CellLine.query.filter(CellLine.id.in_(ids)).all()
+    allowed = [cl for cl in lines if can_delete_cell_line(cl)]
+    denied = [cl.name for cl in lines if cl not in allowed]
+    files = []
+    for cl in allowed:
+        files += _purge_cell_line(cl)
+    db.session.commit()
+    _remove_files(files)
+
+    if allowed:
+        names = ', '.join(cl.name for cl in allowed[:5]) + (f' and {len(allowed) - 5} more' if len(allowed) > 5 else '')
+        flash(f'Deleted {len(allowed)} cell line{"s" if len(allowed) != 1 else ""}: {names}.', 'success')
+    if denied:
+        flash(f'Skipped {len(denied)} you are not allowed to delete: {", ".join(denied[:5])}.', 'warning')
+    if len(lines) < len(ids):
+        flash(f'{len(ids) - len(lines)} selected line(s) no longer existed.', 'info')
+    return redirect(back)
 
 @app.route('/cell_line/<int:cell_line_id>/storage/new', methods=['GET', 'POST'])
 @login_required
 def new_storage_location(cell_line_id):
     cell_line = CellLine.query.get_or_404(cell_line_id)
-    if cell_line.user_id != current_user.id:
+    if not can_act(cell_line, 'create_storage'):
         flash('You do not have permission to add storage for this cell line.', 'danger')
         return redirect(url_for('dashboard'))
     
     form = StorageLocationForm()
-    if form.validate_on_submit():
-        # Construct the rack_shelf_box field properly
-        rack_shelf_box = f"Rack {form.rack_number.data}, Box {form.box_number.data}"
-        
+    if form.validate_on_submit() and not form.slot_conflict(cell_line.user_id):
         storage_location = StorageLocation(
-            room_number=form.room_number.data,
-            freezer_name=form.freezer_name.data,
-            rack_shelf_box=rack_shelf_box,
+            room_number=form.room_number.data.strip(),
+            freezer_name=form.freezer_name.data.strip(),
+            rack_shelf_box=form.rack_shelf_box(),
             vial_position=form.vial_position.data,
             cell_line_id=cell_line_id,
-            user_id=current_user.id
+            user_id=cell_line.user_id
         )
         db.session.add(storage_location)
+        remember_places(cell_line.user_id, storage_location.room_number, storage_location.freezer_name, storage_location.rack_shelf_box)
         db.session.commit()
         flash('Storage location has been added!', 'success')
-        return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id))
+        return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id, _anchor='inventory'))
     
-    # Get existing storage locations for dropdowns
-    existing_rooms = db.session.query(StorageLocation.room_number).distinct().all()
-    existing_rooms = [room[0] for room in existing_rooms if room[0]]
-
-    existing_freezers = db.session.query(StorageLocation.freezer_name).distinct().all()
-    existing_freezers = [freezer[0] for freezer in existing_freezers if freezer[0]]
-
-    # Extract rack and box numbers from existing locations
-    existing_racks = []
-    existing_boxes = []
-    existing_locations = db.session.query(StorageLocation.rack_shelf_box).distinct().all()
-    for location in existing_locations:
-        if location[0]:
-            parts = location[0].split(',')
-            if len(parts) >= 1 and 'Rack' in parts[0]:
-                rack = parts[0].strip().replace('Rack ', '')
-                if rack not in existing_racks:
-                    existing_racks.append(rack)
-            if len(parts) >= 2 and 'Box' in parts[1]:
-                box = parts[1].strip().replace('Box ', '')
-                if box not in existing_boxes:
-                    existing_boxes.append(box)
+    # Saved and in-use places of the line's owner, for the suggestion lists
+    tree = storage_tree(cell_line.user_id)
+    existing_rooms = tree['rooms']
+    existing_freezers = sorted({f['name'] for f in tree['freezers']})
+    existing_racks = sorted({r['name'] for r in tree['racks']})
+    existing_boxes = sorted({b['box'] for b in tree['boxes']})
 
     return render_template('new_storage_location.html',
         title='Add Storage Location',
@@ -1041,7 +973,7 @@ def new_storage_location(cell_line_id):
 @login_required
 def edit_storage_location(storage_id):
     storage_location = StorageLocation.query.get_or_404(storage_id)
-    if storage_location.user_id != current_user.id:
+    if not can_act(storage_location.cell_line, 'edit_storage'):
         flash('You do not have permission to edit this storage location.', 'danger')
         return redirect(url_for('dashboard'))
     
@@ -1049,9 +981,7 @@ def edit_storage_location(storage_id):
     
     if request.method == 'GET':
         # Parse rack and box from rack_shelf_box
-        rack_box_parts = storage_location.rack_shelf_box.split(',')
-        rack_number = rack_box_parts[0].replace('Rack ', '').strip() if len(rack_box_parts) > 0 else ''
-        box_number = rack_box_parts[1].replace('Box ', '').strip() if len(rack_box_parts) > 1 else ''
+        rack_number, box_number = parse_rack_box(storage_location.rack_shelf_box)
         
         form.room_number.data = storage_location.room_number
         form.freezer_name.data = storage_location.freezer_name
@@ -1059,74 +989,34 @@ def edit_storage_location(storage_id):
         form.box_number.data = box_number
         form.vial_position.data = storage_location.vial_position
     
-    if form.validate_on_submit():
-        room_number = form.room_number.data
-        freezer_name = form.freezer_name.data
-        rack_number = form.rack_number.data
-        box_number = form.box_number.data
-        
-        rack_shelf_box = f"Rack {rack_number}, Box {box_number}"
-        
-        storage_location.room_number = room_number
-        storage_location.freezer_name = freezer_name
-        storage_location.rack_shelf_box = rack_shelf_box
+    if form.validate_on_submit() and not form.slot_conflict(storage_location.user_id, exclude_id=storage_location.id):
+        storage_location.room_number = form.room_number.data.strip()
+        storage_location.freezer_name = form.freezer_name.data.strip()
+        storage_location.rack_shelf_box = form.rack_shelf_box()
         storage_location.vial_position = form.vial_position.data
-        
+        remember_places(storage_location.user_id, storage_location.room_number, storage_location.freezer_name, storage_location.rack_shelf_box)
         db.session.commit()
         flash('Storage location has been updated!', 'success')
-        return redirect(url_for('cell_line_detail', cell_line_id=storage_location.cell_line_id))
+        return redirect(url_for('cell_line_detail', cell_line_id=storage_location.cell_line_id, _anchor='inventory'))
     
     return render_template('edit_storage_location.html',
         title='Edit Storage Location',
         form=form,
         storage_location=storage_location,
         cell_line=CellLine.query.get(storage_location.cell_line_id))
-    
-    # Get existing storage locations for dropdowns
-    existing_rooms = db.session.query(StorageLocation.room_number).distinct().all()
-    existing_rooms = [room[0] for room in existing_rooms if room[0]]
-
-    existing_freezers = db.session.query(StorageLocation.freezer_name).distinct().all()
-    existing_freezers = [freezer[0] for freezer in existing_freezers if freezer[0]]
-
-    # Extract rack and box numbers from existing locations
-    existing_racks = []
-    existing_boxes = []
-    existing_locations = db.session.query(StorageLocation.rack_shelf_box).distinct().all()
-    for location in existing_locations:
-        if location[0]:
-            parts = location[0].split(',')
-            if len(parts) >= 1 and 'Rack' in parts[0]:
-                rack = parts[0].strip().replace('Rack ', '')
-                if rack not in existing_racks:
-                    existing_racks.append(rack)
-            if len(parts) >= 2 and 'Box' in parts[1]:
-                box = parts[1].strip().replace('Box ', '')
-                if box not in existing_boxes:
-                    existing_boxes.append(box)
-
-    return render_template('new_storage_location.html',
-        title='Add Storage Location',
-        form=form,
-        cell_line=cell_line,
-        existing_rooms=existing_rooms,
-        existing_freezers=existing_freezers,
-        existing_racks=existing_racks,
-        existing_boxes=existing_boxes
-    )
 
 @app.route('/storage/<int:storage_id>/delete', methods=['POST'])
 @login_required
 def delete_storage_location(storage_id):
     storage_location = StorageLocation.query.get_or_404(storage_id)
-    if storage_location.user_id != current_user.id:
+    if not can_act(storage_location.cell_line, 'delete_storage'):
         flash('You do not have permission to delete this storage location.', 'danger')
         return redirect(url_for('dashboard'))
     
     db.session.delete(storage_location)
     db.session.commit()
     flash('Storage location has been deleted!', 'success')
-    return redirect(url_for('cell_line_detail', cell_line_id=storage_location.cell_line_id))
+    return redirect(url_for('cell_line_detail', cell_line_id=storage_location.cell_line_id, _anchor='inventory'))
 
 
 
@@ -1134,7 +1024,7 @@ def delete_storage_location(storage_id):
 @login_required
 def new_batch(cell_line_id):
     cell_line = CellLine.query.get_or_404(cell_line_id)
-    if cell_line.user_id != current_user.id:
+    if not can_act(cell_line, 'create_batch'):
         flash('You do not have permission to add batch information for this cell line.', 'danger')
         return redirect(url_for('dashboard'))
     
@@ -1147,19 +1037,19 @@ def new_batch(cell_line_id):
             cryopreservation_date=form.cryopreservation_date.data,
             vial_count=form.vial_count.data,
             cell_line_id=cell_line_id,
-            user_id=current_user.id
+            user_id=cell_line.user_id
         )
         db.session.add(batch)
         db.session.commit()
         flash('Batch information has been added!', 'success')
-        return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id))
+        return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id, _anchor='inventory'))
     return render_template('new_batch.html', title='Add Batch Information', form=form, cell_line=cell_line)
 
 @app.route('/batch/<int:batch_id>/edit', methods=['GET', 'POST'])
 @login_required
 def edit_batch(batch_id):
     batch = Batch.query.get_or_404(batch_id)
-    if batch.user_id != current_user.id:
+    if not can_act(batch.cell_line, 'edit_batch'):
         flash('You do not have permission to edit this batch.', 'danger')
         return redirect(url_for('dashboard'))
     
@@ -1181,7 +1071,7 @@ def edit_batch(batch_id):
         
         db.session.commit()
         flash('Batch information has been updated!', 'success')
-        return redirect(url_for('cell_line_detail', cell_line_id=batch.cell_line_id))
+        return redirect(url_for('cell_line_detail', cell_line_id=batch.cell_line_id, _anchor='inventory'))
     
     return render_template('edit_batch.html', title='Edit Batch Information', form=form, batch=batch, cell_line=CellLine.query.get(batch.cell_line_id))
 
@@ -1189,7 +1079,7 @@ def edit_batch(batch_id):
 @login_required
 def delete_batch(batch_id):
     batch = Batch.query.get_or_404(batch_id)
-    if batch.user_id != current_user.id:
+    if not can_act(batch.cell_line, 'delete_batch'):
         flash('You do not have permission to delete this batch.', 'danger')
         return redirect(url_for('dashboard'))
     
@@ -1197,14 +1087,25 @@ def delete_batch(batch_id):
     db.session.delete(batch)
     db.session.commit()
     flash('Batch has been deleted!', 'success')
-    return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id))
+    return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id, _anchor='inventory'))
+
+@app.before_request
+def block_public_uploads():
+    """Documents are stored in static/uploads (next to profile pictures), but a document must only be served
+    through the permission-checked /uploads/ route, never as a public static file."""
+    path = request.path.replace('\\', '/')
+    if path.lower().startswith('/static/uploads/'):
+        name = path.rsplit('/', 1)[-1]
+        if Document.query.filter(db.func.lower(Document.file_path) == name.lower()).first():
+            abort(404)
+
 
 @app.route('/uploads/<filename>')
 @login_required
 def uploaded_file(filename):
     # Security check: verify the document belongs to the current user
     document = Document.query.filter_by(file_path=filename).first_or_404()
-    if document.user_id != current_user.id:
+    if document.user_id != current_user.id and not can_view_cell_line(document.cell_line):
         flash('You do not have permission to access this file.', 'danger')
         return redirect(url_for('dashboard'))
     
@@ -1214,46 +1115,40 @@ def uploaded_file(filename):
 @login_required
 def new_usage_log(cell_line_id):
     cell_line = CellLine.query.get_or_404(cell_line_id)
-    if cell_line.user_id != current_user.id:
+    if not can_act(cell_line, 'create_usage_log'):
         flash('You do not have permission to log usage for this cell line.', 'danger')
         return redirect(url_for('dashboard'))
     
     form = UsageLogForm()
-    form.date.data = datetime.now()
     if form.validate_on_submit():
+        log_date = datetime.combine(form.date.data, datetime.now().time()) if form.date.data else datetime.now()
         usage_log = UsageLog(
             purpose=form.purpose.data,
             vials_used=form.vials_used.data,
             notes=form.notes.data,
             cell_line_id=cell_line_id,
             user_id=current_user.id,
-            date=datetime.now()
+            date=log_date
         )
+        available = vial_totals([cell_line_id]).get(cell_line_id, 0)
+        if form.vials_used.data > available:
+            # Never log vials that were not there: deleting or editing the log later would add them back
+            form.vials_used.errors = list(form.vials_used.errors) + [
+                f'Only {available} vial{"" if available == 1 else "s"} in stock. Add a batch first if more were frozen.']
+            return render_template('new_usage_log.html', title='Log Usage', form=form, cell_line=cell_line)
         db.session.add(usage_log)
-        
-        # Update vial count in batches
-        batches = Batch.query.filter_by(cell_line_id=cell_line_id).order_by(Batch.cryopreservation_date).all()
-        vials_to_deduct = form.vials_used.data
-        for batch in batches:
-            if vials_to_deduct <= 0:
-                break
-            if batch.vial_count >= vials_to_deduct:
-                batch.vial_count -= vials_to_deduct
-                vials_to_deduct = 0
-            else:
-                vials_to_deduct -= batch.vial_count
-                batch.vial_count = 0
-        
+        deduct_vials(cell_line_id, form.vials_used.data)
+
         db.session.commit()
         flash('Usage has been logged!', 'success')
-        return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id))
+        return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id, _anchor='usage'))
     return render_template('new_usage_log.html', title='Log Usage', form=form, cell_line=cell_line)
 
 @app.route('/usage/<int:usage_id>/edit', methods=['GET', 'POST'])
 @login_required
 def edit_usage_log(usage_id):
     usage_log = UsageLog.query.get_or_404(usage_id)
-    if usage_log.user_id != current_user.id:
+    if usage_log.user_id != current_user.id and not can_act(usage_log.cell_line, 'edit_usage_log'):
         flash('You do not have permission to edit this usage log.', 'danger')
         return redirect(url_for('dashboard'))
     
@@ -1270,36 +1165,34 @@ def edit_usage_log(usage_id):
         original_vials = usage_log.vials_used
         new_vials = form.vials_used.data
         vial_difference = new_vials - original_vials
+        available = vial_totals([usage_log.cell_line_id]).get(usage_log.cell_line_id, 0)
+        if vial_difference > available:
+            form.vials_used.errors = list(form.vials_used.errors) + [
+                f'Only {available} more vial{"" if available == 1 else "s"} in stock, so this log can go up to {original_vials + available}.']
+            return render_template('edit_usage_log.html', title='Edit Usage Log', form=form, usage_log=usage_log,
+                                   cell_line=usage_log.cell_line)
         
         usage_log.purpose = form.purpose.data
         usage_log.vials_used = new_vials
         usage_log.notes = form.notes.data
-        usage_log.date = form.date.data
+        if form.date.data:
+            usage_log.date = datetime.combine(form.date.data, usage_log.date.time() if usage_log.date else datetime.min.time())
         
         # Only adjust batch vial counts if the number of vials used has changed
         if vial_difference != 0:
             # If using more vials, deduct from batches
             if vial_difference > 0:
-                batches = Batch.query.filter_by(cell_line_id=usage_log.cell_line_id).order_by(Batch.cryopreservation_date).all()
-                vials_to_deduct = vial_difference
-                for batch in batches:
-                    if vials_to_deduct <= 0:
-                        break
-                    if batch.vial_count >= vials_to_deduct:
-                        batch.vial_count -= vials_to_deduct
-                        vials_to_deduct = 0
-                    else:
-                        vials_to_deduct -= batch.vial_count
-                        batch.vial_count = 0
+                deduct_vials(usage_log.cell_line_id, vial_difference)
             # If using fewer vials, add back to the most recent batch
             elif vial_difference < 0:
-                most_recent_batch = Batch.query.filter_by(cell_line_id=usage_log.cell_line_id).order_by(Batch.cryopreservation_date.desc()).first()
+                most_recent_batch = Batch.query.filter_by(cell_line_id=usage_log.cell_line_id) \
+                    .order_by(Batch.cryopreservation_date.desc().nullslast(), Batch.date_added.desc(), Batch.id.desc()).first()
                 if most_recent_batch:
                     most_recent_batch.vial_count += abs(vial_difference)
         
         db.session.commit()
         flash('Usage log has been updated!', 'success')
-        return redirect(url_for('cell_line_detail', cell_line_id=usage_log.cell_line_id))
+        return redirect(url_for('cell_line_detail', cell_line_id=usage_log.cell_line_id, _anchor='usage'))
     
     return render_template('edit_usage_log.html', title='Edit Usage Log', form=form, usage_log=usage_log, cell_line=CellLine.query.get(usage_log.cell_line_id))
 
@@ -1307,7 +1200,7 @@ def edit_usage_log(usage_id):
 @login_required
 def delete_usage_log(usage_id):
     usage_log = UsageLog.query.get_or_404(usage_id)
-    if usage_log.user_id != current_user.id:
+    if usage_log.user_id != current_user.id and not can_act(usage_log.cell_line, 'delete_usage_log'):
         flash('You do not have permission to delete this usage log.', 'danger')
         return redirect(url_for('dashboard'))
     
@@ -1321,20 +1214,20 @@ def delete_usage_log(usage_id):
     db.session.delete(usage_log)
     db.session.commit()
     flash('Usage log has been deleted!', 'success')
-    return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id))
+    return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id, _anchor='usage'))
 
 @app.route('/cell_line/<int:cell_line_id>/document/new', methods=['GET', 'POST'])
 @login_required
 def new_document(cell_line_id):
     cell_line = CellLine.query.get_or_404(cell_line_id)
-    if cell_line.user_id != current_user.id:
+    if not can_act(cell_line, 'upload_document'):
         flash('You do not have permission to add documents for this cell line.', 'danger')
         return redirect(url_for('dashboard'))
     
     form = DocumentForm()
     if form.validate_on_submit():
         if form.file.data:
-            filename = secure_filename(form.file.data.filename)
+            filename = secure_filename(form.file.data.filename) or 'upload'
             unique_filename = f"{uuid.uuid4().hex}_{filename}"
             file_path = os.path.join(app.config['UPLOAD_FOLDER'], unique_filename)
             form.file.data.save(file_path)
@@ -1353,10 +1246,147 @@ def new_document(cell_line_id):
         db.session.add(document)
         db.session.commit()
         flash('Document has been uploaded!', 'success')
-        return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id))
+        return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id, _anchor='documents'))
     return render_template('new_document.html', title='Upload Document', form=form, cell_line=cell_line)
 
 # Route for uploaded files is defined above
+
+def _box_fields(form):
+    """room, freezer, 'Rack X, Box Y' from a box form (rack+box fields, or a ready rsb)."""
+    room = (form.get('room') or '').strip()[:50]
+    freezer = (form.get('freezer') or '').strip()[:100]
+    rsb = (form.get('rsb') or '').strip()
+    if not rsb and (form.get('rack') or '').strip() and (form.get('box') or '').strip():
+        rsb = f"Rack {form['rack'].strip()}, Box {form['box'].strip()}"
+    return room, freezer, rsb[:100]
+
+
+def _box_vials(owner_id, room, freezer, rsb):
+    return StorageLocation.query.filter(
+        StorageLocation.user_id == owner_id,
+        db.func.lower(StorageLocation.room_number) == room.lower(),
+        db.func.lower(StorageLocation.freezer_name) == freezer.lower(),
+        db.func.lower(StorageLocation.rack_shelf_box) == rsb.lower()).all()
+
+
+def _back_to_map():
+    nxt = request.form.get('next')
+    return redirect(nxt if nxt and is_safe_redirect(nxt) else url_for('freezer_map'))
+
+
+@app.route('/boxes/new', methods=['POST'])
+@login_required
+def create_box():
+    room, freezer, rsb = _box_fields(request.form)
+    size, bad = clean_box_size(request.form.get('rows'), request.form.get('cols'))
+    if not (room and freezer and rsb):
+        flash('A box needs a room, freezer, rack and box.', 'danger')
+    elif bad:
+        flash(bad, 'danger')
+    elif find_box(current_user.id, room, freezer, rsb) or _box_vials(current_user.id, room, freezer, rsb):
+        flash(f'{rsb} in {freezer} already exists. Use “Change size” on it instead.', 'warning')
+    else:
+        db.session.add(StorageBox(user_id=current_user.id, room_number=room, freezer_name=freezer,
+                                  rack_shelf_box=rsb, rows=size[0], cols=size[1]))
+        remember_places(current_user.id, room, freezer, rsb)
+        db.session.commit()
+        flash(f'{rsb} ({size[0]} × {size[1]}) added to {freezer}.', 'success')
+    return _back_to_map()
+
+
+@app.route('/boxes/resize', methods=['POST'])
+@login_required
+def resize_box():
+    room, freezer, rsb = _box_fields(request.form)
+    size, bad = clean_box_size(request.form.get('rows'), request.form.get('cols'))
+    if bad or not (room and freezer and rsb):
+        flash(bad or 'Unknown box.', 'danger')
+        return _back_to_map()
+    box = find_box(current_user.id, room, freezer, rsb)
+    vials = _box_vials(current_user.id, room, freezer, rsb)
+    if not box and not vials:
+        flash('That box no longer exists.', 'warning')
+        return _back_to_map()
+    old = (box.rows, box.cols) if box else DEFAULT_BOX
+    # A vial that sits on the grid now must still fit; nothing is moved or dropped silently
+    outside = sorted({l.vial_position for l in vials
+                      if normalize_position(l.vial_position, *old) and not normalize_position(l.vial_position, *size)})
+    if outside:
+        flash(f'{rsb} cannot become {size[0]} × {size[1]}: vials sit at {", ".join(outside[:8])}'
+              f'{"…" if len(outside) > 8 else ""}. Move them first.', 'danger')
+        return _back_to_map()
+    if box:
+        box.rows, box.cols = size
+    else:
+        db.session.add(StorageBox(user_id=current_user.id, room_number=vials[0].room_number, freezer_name=vials[0].freezer_name,
+                                  rack_shelf_box=vials[0].rack_shelf_box, rows=size[0], cols=size[1]))
+    db.session.commit()
+    flash(f'{rsb} is now {size[0]} × {size[1]} ({size[0] * size[1]} positions).', 'success')
+    return _back_to_map()
+
+
+@app.route('/boxes/delete', methods=['POST'])
+@login_required
+def delete_box():
+    room, freezer, rsb = _box_fields(request.form)
+    box = find_box(current_user.id, room, freezer, rsb)
+    if _box_vials(current_user.id, room, freezer, rsb):
+        flash(f'{rsb} still holds vials. Move or remove them first.', 'danger')
+    elif box:
+        db.session.delete(box)
+        db.session.commit()
+        flash(f'{rsb} removed from {freezer}.', 'success')
+    return _back_to_map()
+
+
+@app.route('/storage/places', methods=['POST'])
+@login_required
+def storage_places():
+    """Add or remove a saved room / freezer / rack. JSON in, the updated tree out."""
+    data = request.get_json(silent=True) or {}
+    action, kind = data.get('action'), data.get('kind')
+    room = str(data.get('room') or '').strip()[:PLACE_LIMITS['room']]
+    freezer = str(data.get('freezer') or '').strip()[:PLACE_LIMITS['freezer']]
+    name = str(data.get('name') or '').strip()
+    if kind not in ('room', 'freezer', 'rack') or action not in ('add', 'delete'):
+        return jsonify(error='Unknown request.'), 400
+    if kind == 'room':
+        room = name = name[:PLACE_LIMITS['room']]
+    elif kind == 'freezer':
+        freezer = name = name[:PLACE_LIMITS['freezer']]
+    else:
+        name = name[:PLACE_LIMITS['rack']]
+    if not name or (kind != 'room' and not room) or (kind == 'rack' and not freezer):
+        return jsonify(error='Enter a name.'), 400
+    if ',' in name and kind == 'rack':
+        return jsonify(error='A rack name cannot contain a comma.'), 400
+
+    lower = db.func.lower
+    q = StoragePlace.query.filter(StoragePlace.user_id == current_user.id, StoragePlace.kind == kind, lower(StoragePlace.name) == name.lower())
+    if kind != 'room':
+        q = q.filter(lower(StoragePlace.room) == room.lower())
+    if kind == 'rack':
+        q = q.filter(lower(StoragePlace.freezer) == freezer.lower())
+    existing = q.all()
+    if action == 'add':
+        if not existing:
+            remember_places(current_user.id, room, freezer if kind != 'room' else None,
+                            f'Rack {name}, Box 1' if kind == 'rack' else None)
+            db.session.commit()
+    else:
+        if place_in_use(current_user.id, kind, room, freezer, name if kind == 'rack' else None):
+            return jsonify(error=f'{name} still has boxes or vials in it, so it stays in the list.'), 409
+        # removing a room or freezer also removes the saved places inside it
+        children = StoragePlace.query.filter(StoragePlace.user_id == current_user.id, lower(StoragePlace.room) == room.lower())
+        if kind == 'room':
+            existing += children.filter(StoragePlace.kind.in_(('freezer', 'rack'))).all()
+        elif kind == 'freezer':
+            existing += children.filter(StoragePlace.kind == 'rack', lower(StoragePlace.freezer) == freezer.lower()).all()
+        for p in existing:
+            db.session.delete(p)
+        db.session.commit()
+    return jsonify(tree=storage_tree(current_user.id))
+
 
 @app.route('/freezer_map')
 @login_required
@@ -1375,6 +1405,7 @@ def freezer_map():
     
     # Get all cell lines for filter options
     all_cell_lines = CellLine.query.filter_by(user_id=current_user.id).all()
+    cell_lines_by_id = {cl.id: cl for cl in all_cell_lines}
     species_options = sorted(list(set([cl.species for cl in all_cell_lines])))
     cell_type_options = sorted(list(set([cl.cell_type for cl in all_cell_lines])))
     contamination_options = ['not_tested', 'negative', 'positive']
@@ -1384,27 +1415,17 @@ def freezer_map():
     freezer_options = sorted(list(set([loc.freezer_name for loc in storage_locations if loc.freezer_name])))
     
     # Extract rack and box options from rack_shelf_box field
-    rack_options = []
-    box_options = []
-    for location in storage_locations:
-        if location.rack_shelf_box:
-            parts = location.rack_shelf_box.split(',')
-            if len(parts) >= 1 and 'Rack' in parts[0]:
-                rack = parts[0].strip().replace('Rack ', '')
-                if rack not in rack_options:
-                    rack_options.append(rack)
-            if len(parts) >= 2 and 'Box' in parts[1]:
-                box = parts[1].strip().replace('Box ', '')
-                if box not in box_options:
-                    box_options.append(box)
-    rack_options.sort()
-    box_options.sort()
-    
+    parsed = {loc.id: parse_rack_box(loc.rack_shelf_box) for loc in storage_locations}
+    rack_options = sorted({r for r, _ in parsed.values() if r})
+    box_options = sorted({b for _, b in parsed.values() if b})
+
     # Organize by room and freezer
     freezers = {}
     for location in storage_locations:
-        cell_line = CellLine.query.get(location.cell_line_id)
-        
+        cell_line = cell_lines_by_id.get(location.cell_line_id) or db.session.get(CellLine, location.cell_line_id)
+        if cell_line is None:
+            continue
+
         # Apply cell line filters
         if species_filter and cell_line.species != species_filter:
             continue
@@ -1420,20 +1441,10 @@ def freezer_map():
             continue
         
         # Apply rack and box filters
-        if rack_filter or box_filter:
-            parts = location.rack_shelf_box.split(',') if location.rack_shelf_box else []
-            rack_match = True
-            box_match = True
-            
-            if rack_filter and (len(parts) < 1 or 'Rack' not in parts[0] or rack_filter != parts[0].strip().replace('Rack ', '')):
-                rack_match = False
-            
-            if box_filter and (len(parts) < 2 or 'Box' not in parts[1] or box_filter != parts[1].strip().replace('Box ', '')):
-                box_match = False
-                
-            if not (rack_match and box_match):
-                continue
-            
+        rack, box = parsed[location.id]
+        if (rack_filter and rack != rack_filter) or (box_filter and box != box_filter):
+            continue
+
         room_key = location.room_number
         freezer_key = location.freezer_name
         
@@ -1455,9 +1466,54 @@ def freezer_map():
             'rack_shelf_box_details': location.rack_shelf_box
         })
     
-    return render_template('freezer_map.html', 
-                           title='Freezer Map', 
+    # Lay each box out at its own size (9 × 9 unless the lab set another); positions off the grid are listed separately
+    palette = ['#0E6B66', '#E0532F', '#C98A1B', '#5B4F9B', '#5E7D33', '#2F78B4', '#9C5A3C', '#7A7F86']
+    sizes = box_sizes(current_user.id)
+    line_colors, boxes = {}, {}
+
+    def new_box(room, freezer, label):
+        rows, cols = sizes.get(box_key(room, freezer, label), DEFAULT_BOX)
+        return dict(room=room, freezer=freezer, label=label, rows=rows, cols=cols, row_labels=row_labels(rows),
+                    capacity=rows * cols, custom=box_key(room, freezer, label) in sizes, slots={}, loose=[], lines=set())
+
+    for room, by_freezer in freezers.items():
+        for freezer, items in by_freezer.items():
+            for item in items:
+                color = line_colors.setdefault(item['cell_line_id'], (item['cell_line_name'], palette[len(line_colors) % len(palette)]))[1]
+                key = (room, freezer, item['rack_shelf_box'])
+                if key not in boxes:
+                    boxes[key] = new_box(*key)
+                box = boxes[key]
+                pos = normalize_position(item['vial_position'], box['rows'], box['cols'])
+                item['color'] = color
+                box['lines'].add(item['cell_line_id'])
+                if pos and pos not in box['slots']:
+                    box['slots'][pos] = item
+                else:
+                    box['loose'].append(item)
+    # Empty boxes the lab set up show too, unless a cell-line filter is narrowing the view
+    if not (species_filter or cell_type_filter or contamination_filter):
+        used = {box_key(*k) for k in boxes}
+        for sb in StorageBox.query.filter_by(user_id=current_user.id).all():
+            k = box_key(sb.room_number, sb.freezer_name, sb.rack_shelf_box)
+            rack, bx = parse_rack_box(sb.rack_shelf_box)
+            if k in used or (room_filter and sb.room_number != room_filter) or (freezer_filter and sb.freezer_name != freezer_filter) \
+                    or (rack_filter and rack != rack_filter) or (box_filter and bx != box_filter):
+                continue
+            boxes[(sb.room_number, sb.freezer_name, sb.rack_shelf_box)] = new_box(sb.room_number, sb.freezer_name, sb.rack_shelf_box)
+            room_options = sorted(set(room_options) | {sb.room_number})
+            freezer_options = sorted(set(freezer_options) | {sb.freezer_name})
+    box_list = sorted(boxes.values(), key=lambda b: (b['room'] or '', b['freezer'] or '', b['label'] or ''))
+    for b in box_list:
+        b['occupied'] = len(b['slots']) + len(b['loose'])
+
+    return render_template('freezer_map.html',
+                           title='Freezer Map',
                            freezers=freezers,
+                           boxes=box_list,
+                           line_colors=line_colors,
+                           box_presets=BOX_PRESETS, max_rows=MAX_BOX_ROWS, max_cols=MAX_BOX_COLS,
+                           places=storage_tree(current_user.id),
                            species_options=species_options,
                            room_options=room_options,
                            freezer_options=freezer_options,
@@ -1479,34 +1535,18 @@ def analytics():
     # Get analytics data for the current user
     cell_lines = CellLine.query.filter_by(user_id=current_user.id).all()
     
-    # Prepare usage data
-    usage_data = []
-    for cell_line in cell_lines:
-        usage_logs = UsageLog.query.filter_by(cell_line_id=cell_line.id).all()
-        total_usage = sum([log.vials_used for log in usage_logs])
-        usage_data.append({
-            'name': cell_line.name,
-            'usage': total_usage,
-            'age': (datetime.now() - cell_line.date_created).days
-        })
-    
-    # Prepare stock data
-    stock_data = []
-    for cell_line in cell_lines:
-        batches = Batch.query.filter_by(cell_line_id=cell_line.id).all()
-        total_stock = sum([batch.vial_count for batch in batches])
-        stock_data.append({
-            'name': cell_line.name,
-            'stock': total_stock
-        })
-    
+    ids = [cl.id for cl in cell_lines]
+    usage, stock = usage_totals(ids), vial_totals(ids)
+    usage_data = [{'name': cl.name, 'usage': usage.get(cl.id, 0), 'age': (datetime.now() - cl.date_created).days}
+                  for cl in cell_lines]
+    stock_data = [{'name': cl.name, 'stock': stock.get(cl.id, 0)} for cl in cell_lines]
+
     # Prepare contamination data
-    contamination_counts = {
-        'positive': CellLine.query.filter_by(user_id=current_user.id, contamination_status='positive').count(),
-        'negative': CellLine.query.filter_by(user_id=current_user.id, contamination_status='negative').count(),
-        'not_tested': CellLine.query.filter_by(user_id=current_user.id, contamination_status='not_tested').count()
-    }
-    
+    contamination_counts = {'positive': 0, 'negative': 0, 'not_tested': 0}
+    for cl in cell_lines:
+        if cl.contamination_status in contamination_counts:
+            contamination_counts[cl.contamination_status] += 1
+
     return render_template('analytics.html', 
                           usage_data=json.dumps(usage_data),
                           stock_data=json.dumps(stock_data),
@@ -1515,92 +1555,23 @@ def analytics():
 @app.route('/export/analytics/csv')
 @login_required
 def export_analytics_csv():
-    # Get analytics data for the current user
     cell_lines = CellLine.query.filter_by(user_id=current_user.id).all()
-    
-    # Prepare CSV data
-    csv_data = []
-    csv_data.append(['Cell Line', 'Vials Used', 'Current Stock', 'Contamination Status'])
-    
-    for cell_line in cell_lines:
-        # Get usage data
-        usage_logs = UsageLog.query.filter_by(cell_line_id=cell_line.id).all()
-        total_usage = sum([log.vials_used for log in usage_logs])
-        
-        # Get stock data
-        batches = Batch.query.filter_by(cell_line_id=cell_line.id).all()
-        total_stock = sum([batch.vial_count for batch in batches])
-        
-        csv_data.append([
-            cell_line.name,
-            total_usage,
-            total_stock,
-            cell_line.contamination_status
-        ])
-    
-    # Convert to CSV string
-    csv_string = '\n'.join([','.join(map(str, row)) for row in csv_data])
-    
-    # Create response
-    response = make_response(csv_string)
-    response.headers['Content-Disposition'] = f'attachment; filename=cell_vault_analytics_{datetime.now().strftime("%Y%m%d")}.csv'
-    response.headers['Content-type'] = 'text/csv'
-    return response
-
-@app.route('/export/analytics/pdf')
-@login_required
-def export_analytics_pdf():
-    # Get analytics data for the current user
-    cell_lines = CellLine.query.filter_by(user_id=current_user.id).all()
-    
-    # Prepare data for PDF
-    data = {
-        'title': 'Cell Vault Analytics Report',
-        'date': datetime.now().strftime('%Y-%m-%d'),
-        'total_cell_lines': len(cell_lines),
-        'total_vials': sum([sum([batch.vial_count for batch in Batch.query.filter_by(cell_line_id=cell_line.id).all()]) for cell_line in cell_lines]),
-        'cell_lines': [
-            {
-                'name': cell_line.name,
-                'usage': sum([log.vials_used for log in UsageLog.query.filter_by(cell_line_id=cell_line.id).all()]),
-                'stock': sum([batch.vial_count for batch in Batch.query.filter_by(cell_line_id=cell_line.id).all()]),
-                'contamination_status': cell_line.contamination_status
-            } for cell_line in cell_lines
-        ]
-    }
-    
-    # Render PDF template
-    pdf = render_template('analytics_pdf.html', data=data)
-    
-    # Create response (using pdfkit or similar would be better for production)
-    response = make_response(pdf)
-    response.headers['Content-Disposition'] = f'attachment; filename=cell_vault_analytics_{datetime.now().strftime("%Y%m%d")}.pdf'
-    response.headers['Content-type'] = 'application/pdf'
-    return response
-    contamination_data=json.dumps(contamination_counts)
+    ids = [cl.id for cl in cell_lines]
+    usage, stock = usage_totals(ids), vial_totals(ids)
+    rows = [['Cell Line', 'Vials Used', 'Current Stock', 'Contamination Status']]
+    rows += [[cl.name, usage.get(cl.id, 0), stock.get(cl.id, 0), cl.contamination_status] for cl in cell_lines]
+    return csv_response(rows, f'cell_vault_analytics_{datetime.now():%Y%m%d}.csv')
 
 @app.route('/export/csv')
 @login_required
 def export_csv():
-    # Get analytics data
     cell_lines = CellLine.query.filter_by(user_id=current_user.id).all()
-    
-    # Prepare CSV data
-    csv_data = "Name,Species,Cell Type,Passage,Vials Used,Total Stock,Contamination Status\n"
-    for cell_line in cell_lines:
-        usage_logs = UsageLog.query.filter_by(cell_line_id=cell_line.id).all()
-        batches = Batch.query.filter_by(cell_line_id=cell_line.id).all()
-        total_usage = sum([log.vials_used for log in usage_logs])
-        total_stock = sum([batch.vial_count for batch in batches])
-        
-        csv_data += f"{cell_line.name},{cell_line.species},{cell_line.cell_type},{cell_line.passage_number},"
-        csv_data += f"{total_usage},{total_stock},{cell_line.contamination_status}\n"
-    
-    # Create response with CSV data
-    response = make_response(csv_data)
-    response.headers['Content-Disposition'] = 'attachment; filename=cell_vault_export.csv'
-    response.headers['Content-type'] = 'text/csv'
-    return response
+    ids = [cl.id for cl in cell_lines]
+    usage, stock = usage_totals(ids), vial_totals(ids)
+    rows = [['Name', 'Species', 'Cell Type', 'Passage', 'Vials Used', 'Total Stock', 'Contamination Status']]
+    rows += [[cl.name, cl.species, cl.cell_type, cl.passage_number, usage.get(cl.id, 0), stock.get(cl.id, 0),
+              cl.contamination_status] for cl in cell_lines]
+    return csv_response(rows, 'cell_vault_export.csv')
 
 @app.route('/export/pdf')
 @login_required
@@ -1618,27 +1589,29 @@ def export_print():
 @app.route('/search')
 @login_required
 def search():
-    query = request.args.get('query', '')
+    query = request.args.get('query', '').strip()
     if not query:
         return render_template('search_results.html', title='Search Results', results=[])
     
+    pattern = f"%{query}%"
+
     # Search in cell lines
     cell_lines = CellLine.query.filter(
         CellLine.user_id == current_user.id,
-        (CellLine.name.contains(query) |
-         CellLine.source.contains(query) |
-         CellLine.species.contains(query) |
-         CellLine.cell_type.contains(query) |
-         CellLine.genetic_modification.contains(query))
+        (CellLine.name.ilike(pattern) |
+         CellLine.source.ilike(pattern) |
+         CellLine.species.ilike(pattern) |
+         CellLine.cell_type.ilike(pattern) |
+         CellLine.genetic_modification.ilike(pattern))
     ).all()
     
     # Search in storage locations
     storage_locations = StorageLocation.query.filter(
         StorageLocation.user_id == current_user.id,
-        (StorageLocation.room_number.contains(query) |
-         StorageLocation.freezer_name.contains(query) |
-         StorageLocation.rack_shelf_box.contains(query) |
-         StorageLocation.vial_position.contains(query))
+        (StorageLocation.room_number.ilike(pattern) |
+         StorageLocation.freezer_name.ilike(pattern) |
+         StorageLocation.rack_shelf_box.ilike(pattern) |
+         StorageLocation.vial_position.ilike(pattern))
     ).all()
     
     # Combine results
@@ -1665,7 +1638,6 @@ def health_check():
         return jsonify({
             'status': 'unhealthy',
             'database': 'disconnected',
-            'error': str(e),
             'timestamp': datetime.utcnow().isoformat()
         }), 500
 
@@ -1695,8 +1667,6 @@ def api_storage_locations():
     } for location in storage_locations])
 
 if __name__ == '__main__':
-    with app.app_context():
-        db.create_all()
     port = int(os.environ.get('PORT', 5000))
     debug_mode = os.environ.get('FLASK_ENV') == 'development'
     app.run(host='0.0.0.0', port=port, debug=debug_mode)

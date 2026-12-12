@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Documents{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="label">Inventory · document vault</span>
+    <h1 class="page-title">Documents</h1>
+    <p class="page-subtitle">STR profiles, mycoplasma reports and certificates, filed against the line they belong to.</p>
+  </div>
+</div>
+
+<div class="toolbar">
+  <a href="{{ url_for('inventory.documents', q=q) }}" class="btn btn-sm {{ 'btn-primary' if not doc_type else 'btn-outline-secondary' }}">All <span class="mono">{{ counts.values()|sum }}</span></a>
+  {% for key, label in doc_types.items() %}
+    <a href="{{ url_for('inventory.documents', type=key, q=q) }}" class="btn btn-sm {{ 'btn-primary' if doc_type == key else 'btn-outline-secondary' }}">{{ label }} <span class="mono">{{ counts.get(key, 0) }}</span></a>
+  {% endfor %}
+  <form method="get" class="ms-auto d-flex gap-2">
+    <input type="hidden" name="type" value="{{ doc_type }}">
+    <input type="search" name="q" value="{{ q }}" class="form-control" placeholder="Title or cell line…">
+  </form>
+</div>
+
+<div class="card">
+  {% if docs %}
+  <div class="table-responsive">
+    <table class="table table-hover">
+      <thead><tr><th>Title</th><th>Type</th><th>Cell line</th><th>Uploaded</th><th class="text-end">Actions</th></tr></thead>
+      <tbody>
+        {% for d in docs %}
+        <tr style="animation-delay: {{ loop.index0 * 25 }}ms">
+          <td>
+            <span class="fw-semibold">{{ d.title }}</span>
+            {% if d.description %}<div class="small text-muted text-truncate" style="max-width:360px">{{ d.description }}</div>{% endif %}
+          </td>
+          <td><span class="badge {{ {'str_auth': 'bg-primary', 'mycoplasma': 'bg-success', 'certificate': 'bg-info'}.get(d.document_type, 'bg-secondary') }}">{{ doc_types.get(d.document_type, d.document_type) }}</span></td>
+          <td><a href="{{ url_for('cell_line_detail', cell_line_id=d.cell_line_id) }}">{{ d.cell_line.name }}</a></td>
+          <td class="mono text-muted">{{ d.upload_date.strftime('%d %b %Y') if d.upload_date }}</td>
+          <td class="text-end">
+            <div class="d-inline-flex gap-1">
+              {% if d.file_path %}<a href="{{ url_for('uploaded_file', filename=d.file_path) }}" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener"><i class="fas fa-arrow-up-right-from-square"></i> Open</a>{% endif %}
+              {% if current_user.id in (d.user_id, d.cell_line.user_id) %}
+              <form method="post" action="{{ url_for('inventory.delete_document', document_id=d.id) }}" data-confirm="Delete “{{ d.title }}”? The file is removed permanently.">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="next" value="{{ request.full_path }}">
+                <button class="btn btn-sm btn-outline-danger" type="submit" title="Delete"><i class="fas fa-trash"></i></button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <div class="glyph"><i class="fas fa-folder-open"></i></div>
+    <h4>No documents{% if doc_type or q %} match{% endif %}</h4>
+    <p>Upload STR or mycoplasma reports from a cell line's page. They'll be listed here.</p>
+    <a href="{{ url_for('inventory.cell_lines') }}" class="btn btn-outline-primary btn-sm">Go to cell lines</a>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

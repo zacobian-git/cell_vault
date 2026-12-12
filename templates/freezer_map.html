@@ -1,244 +1,354 @@
 {% extends "base.html" %}
-
-{% block title %}Freezer Map{% endblock %}
-
-{% block styles %}
-<style>
-{% if current_species or current_cell_type or current_contamination %}
-@keyframes cv-cell-pulse {
-  0%   { box-shadow: 0 0 0 0 rgba(16,185,129,.5); }
-  70%  { box-shadow: 0 0 0 6px rgba(16,185,129,0); }
-  100% { box-shadow: 0 0 0 0 rgba(16,185,129,0); }
-}
-.freezer-cell.occupied { animation: cv-cell-pulse 2s infinite; background: linear-gradient(135deg,#10b981,#06b6d4) !important; }
-{% endif %}
-</style>
-{% endblock %}
+{% block title %}Freezer map{% endblock %}
 
 {% block content %}
-<div class="cv-page-wrap">
-
-  <!-- Page header -->
-  <div class="cv-page-header mb-4">
-    <div>
-      <h1 class="page-title"><i class="fas fa-map-marked-alt" style="color:var(--cv-blue);margin-right:10px;"></i>Freezer Map</h1>
-      <p class="page-subtitle">Visual representation of your cell line storage locations</p>
-    </div>
-    <a href="{{ url_for('new_storage_location', cell_line_id=0) if false else url_for('dashboard') }}" class="btn btn-outline-secondary btn-sm">
-      <i class="fas fa-arrow-left"></i> Back
-    </a>
+{% set any_filter = current_species or current_cell_type or current_contamination or current_room or current_freezer or current_rack or current_box %}
+<div class="page-head">
+  <div>
+    <span class="label">Inventory · cryostorage</span>
+    <h1 class="page-title">Freezer <em>map</em></h1>
+    <p class="page-subtitle">Every box at its real size. Hover a vial to see what's in it, click to open the line.</p>
   </div>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('inventory.cell_lines') }}" class="btn btn-outline-primary">Cell lines</a>
+    <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#placesModal" title="Saved rooms, freezers and racks"><i class="fas fa-building me-1"></i> Storage places</button>
+    <button type="button" class="btn btn-dark" data-bs-toggle="modal" data-bs-target="#boxNewModal"><i class="fas fa-plus me-1"></i> New box</button>
+  </div>
+</div>
 
-  <!-- Filter card -->
-  <div class="card mb-4">
-    <div class="card-header" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
-      <span><i class="fas fa-sliders"></i> Filters</span>
-      {% if current_species or current_cell_type or current_contamination or current_room or current_freezer or current_rack or current_box %}
-      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
-        {% if current_species %}<span class="badge bg-info">Species: {{ current_species|title }}</span>{% endif %}
-        {% if current_cell_type %}<span class="badge bg-info">Type: {{ current_cell_type }}</span>{% endif %}
-        {% if current_contamination %}<span class="badge bg-info">Status: {{ current_contamination|replace('_',' ')|title }}</span>{% endif %}
-        {% if current_room %}<span class="badge bg-info">Room: {{ current_room }}</span>{% endif %}
-        {% if current_freezer %}<span class="badge bg-info">Freezer: {{ current_freezer }}</span>{% endif %}
-        {% if current_rack %}<span class="badge bg-info">Rack: {{ current_rack }}</span>{% endif %}
-        {% if current_box %}<span class="badge bg-info">Box: {{ current_box }}</span>{% endif %}
-        <a href="{{ url_for('freezer_map') }}" class="btn btn-sm btn-outline-secondary" style="padding:2px 8px;font-size:.72rem;">
-          <i class="fas fa-xmark"></i> Clear
-        </a>
+<div class="spec-strip">
+  <div><div class="v">{{ boxes|length }}</div><p>box{{ 'es' if boxes|length != 1 }} {{ 'matching' if any_filter else 'in the freezers' }}</p></div>
+  <div><div class="v">{{ boxes|sum(attribute='occupied') }}<small>/ {{ boxes|sum(attribute='capacity') }}</small></div><p>positions filled</p></div>
+  <div><div class="v">{{ freezers|length }}</div><p>room{{ 's' if freezers|length != 1 }}</p></div>
+  <div><div class="v">{{ line_colors|length }}</div><p>cell line{{ 's' if line_colors|length != 1 }}</p></div>
+</div>
+
+<form method="get" class="toolbar">
+  {% for name, opts, cur, all_label in [
+      ('species', species_options, current_species, 'All species'),
+      ('cell_type', cell_type_options, current_cell_type, 'All cell types'),
+      ('contamination', contamination_options, current_contamination, 'Any mycoplasma status'),
+      ('room', room_options, current_room, 'All rooms'),
+      ('freezer', freezer_options, current_freezer, 'All freezers'),
+      ('rack', rack_options, current_rack, 'All racks'),
+      ('box', box_options, current_box, 'All boxes')] %}
+  <select class="form-select" name="{{ name }}" onchange="this.form.submit()" aria-label="{{ all_label }}">
+    <option value="">{{ all_label }}</option>
+    {% for o in opts %}<option value="{{ o }}" {% if cur == o %}selected{% endif %}>{{ o|replace('_', ' ') if name == 'contamination' else o }}</option>{% endfor %}
+  </select>
+  {% endfor %}
+  {% if any_filter %}<a href="{{ url_for('freezer_map') }}" class="btn btn-link btn-sm">Clear filters</a>{% endif %}
+  <input type="search" id="vialFind" class="form-control grow" placeholder="Highlight a line in every box…" aria-label="Highlight cell line">
+</form>
+
+{% if line_colors %}
+<div class="box-legend mb-3" id="legend">
+  {% for cl_id, (name, color) in line_colors.items() %}<span style="--c: {{ color }}"><i></i>{{ name }}</span>{% endfor %}
+</div>
+{% endif %}
+
+{% if boxes %}
+<div class="row g-3">
+  {% for box in boxes %}
+  {% set filled = box.slots|length %}
+  <div class="col-md-6 col-xl-4">
+    <div class="box-card {% if loop.first %}taped{% endif %}" style="animation: cv-fadeUp .5s var(--ease) both; animation-delay: {{ loop.index0 * 60 }}ms">
+      <div class="d-flex justify-content-between align-items-baseline gap-2">
+        <h4>{{ box.label }}</h4>
+        <div class="d-flex align-items-center gap-1">
+          <span class="meta">{{ filled }}/{{ box.capacity }}</span>
+          <div class="dropdown">
+            <button type="button" class="box-menu-btn" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Box options for {{ box.label }}"><i class="fas fa-ellipsis"></i></button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><button type="button" class="dropdown-item" data-resize data-room="{{ box.room }}" data-freezer="{{ box.freezer }}" data-rsb="{{ box.label }}"
+                          data-rows="{{ box.rows }}" data-cols="{{ box.cols }}"><i class="fas fa-up-right-and-down-left-from-center me-2"></i>Change size</button></li>
+              {% if not box.occupied %}
+              <li><form method="post" action="{{ url_for('delete_box') }}" class="m-0" data-confirm="Remove the empty box {{ box.label }} from {{ box.freezer }}?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="room" value="{{ box.room }}"><input type="hidden" name="freezer" value="{{ box.freezer }}"><input type="hidden" name="rsb" value="{{ box.label }}">
+                <input type="hidden" name="next" value="{{ request.full_path }}">
+                <button type="submit" class="dropdown-item text-danger"><i class="fas fa-trash-can me-2"></i>Remove empty box</button></form></li>
+              {% endif %}
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="meta">{{ box.room }} · {{ box.freezer }} · <span class="box-size" title="{{ box.capacity }} positions">{{ box.rows }} × {{ box.cols }}</span></div>
+      <div class="fill"><i style="--w: {{ (filled / box.capacity * 100)|round(1) }}%"></i></div>
+      <div class="cryo3d"><div class="cryo3d-box" style="--cols: {{ box.cols }}">
+      <i class="wall front" aria-hidden="true"><span>{{ box.label }}</span></i><i class="wall left" aria-hidden="true"></i><i class="wall right" aria-hidden="true"></i>
+      <div class="cryobox" role="grid" aria-label="{{ box.label }} in {{ box.freezer }}">
+        <span></span>{% for c in range(1, box.cols + 1) %}<span class="axis">{{ c }}</span>{% endfor %}
+        {% for r in box.row_labels %}
+          {% set ri = loop.index0 %}
+          <span class="axis">{{ r }}</span>
+          {% for c in range(1, box.cols + 1) %}
+            {% set pos = r ~ c %}
+            {% set v = box.slots.get(pos) %}
+            {% if v %}
+              <a class="slot full" href="{{ url_for('cell_line_detail', cell_line_id=v.cell_line_id) }}" style="--c: {{ v.color }}; --i: {{ ri * box.cols + c }}"
+                 data-line="{{ v.cell_line_name|lower }}" data-bs-toggle="tooltip" data-bs-title="{{ pos }} · {{ v.cell_line_name }} · {{ v.species }} · {{ v.contamination_status|replace('_', ' ') }}" aria-label="{{ pos }} {{ v.cell_line_name }}"></a>
+            {% else %}
+              <span class="slot" title="{{ pos }} · empty" style="--i: {{ ri * box.cols + c }}"></span>
+            {% endif %}
+          {% endfor %}
+        {% endfor %}
+      </div>
+      </div></div>
+      {% if box.loose %}
+      <div class="loose-list">
+        <span class="label">Other positions</span><br>
+        {% for v in box.loose %}<a href="{{ url_for('cell_line_detail', cell_line_id=v.cell_line_id) }}" data-line="{{ v.cell_line_name|lower }}">{{ v.vial_position }} · {{ v.cell_line_name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
       </div>
       {% endif %}
     </div>
-    <div class="card-body">
-      <form method="get" action="{{ url_for('freezer_map') }}" class="row g-3">
-        <div class="col-md-4 col-sm-6">
-          <label class="form-label">Species</label>
-          <select class="form-select" name="species">
-            <option value="">All Species</option>
-            {% for s in species_options %}
-            <option value="{{ s }}" {% if current_species == s %}selected{% endif %}>{{ s|title }}</option>
-            {% endfor %}
-          </select>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card">
+  <div class="empty-state">
+    <div class="glyph"><i class="fas fa-table-cells"></i></div>
+    {% if any_filter %}
+      <h4>Nothing stored matches these filters</h4>
+      <a href="{{ url_for('freezer_map') }}" class="btn btn-outline-primary btn-sm">Clear filters</a>
+    {% else %}
+      <h4>No boxes yet</h4>
+      <p>Set up your boxes at their real size, or place vials from a cell line's page and the box appears here.</p>
+      <div class="d-flex gap-2 justify-content-center">
+        <button type="button" class="btn btn-dark btn-sm" data-bs-toggle="modal" data-bs-target="#boxNewModal"><i class="fas fa-plus me-1"></i> New box</button>
+        <a href="{{ url_for('inventory.cell_lines') }}" class="btn btn-outline-primary btn-sm">Go to cell lines</a>
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% macro size_picker(prefix) %}
+<div class="size-picker" data-size-picker>
+  <div class="size-presets">
+    {% for r, c, name in box_presets %}
+    <label class="size-opt"><input type="radio" name="{{ prefix }}_preset" value="{{ r }}x{{ c }}" {{ 'checked' if loop.first }}>
+      <span><b>{{ r }} × {{ c }}</b><small>{{ r * c }} · {{ name }}</small></span></label>
+    {% endfor %}
+    <label class="size-opt"><input type="radio" name="{{ prefix }}_preset" value="custom"><span><b>Custom</b><small>any rows × columns</small></span></label>
+  </div>
+  <div class="size-custom">
+    <label>Rows <input type="number" class="form-control" name="rows" min="1" max="{{ max_rows }}" value="9" required></label>
+    <span>×</span>
+    <label>Columns <input type="number" class="form-control" name="cols" min="1" max="{{ max_cols }}" value="9" required></label>
+    <span class="size-total" data-total>81 positions</span>
+  </div>
+  <div class="size-preview" data-preview aria-hidden="true"></div>
+</div>
+{% endmacro %}
+
+<div class="modal fade" id="boxNewModal" tabindex="-1" aria-labelledby="boxNewTitle" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <form class="modal-content" method="post" action="{{ url_for('create_box') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ request.full_path }}">
+      <div class="modal-header"><h5 class="modal-title" id="boxNewTitle">New freezer box</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+      <div class="modal-body">
+        <div class="box-where" id="bnWhere">
+          <label>Room<div class="pp-field" data-place="room" data-name="room"></div></label>
+          <label>Freezer<div class="pp-field" data-place="freezer" data-name="freezer"></div></label>
+          <label>Rack<div class="pp-field" data-place="rack" data-name="rack"></div></label>
+          <label>Box<div class="pp-field" data-place="box" data-name="box"></div></label>
         </div>
-        <div class="col-md-4 col-sm-6">
-          <label class="form-label">Cell Type</label>
-          <select class="form-select" name="cell_type">
-            <option value="">All Cell Types</option>
-            {% for ct in cell_type_options %}
-            <option value="{{ ct }}" {% if current_cell_type == ct %}selected{% endif %}>{{ ct }}</option>
-            {% endfor %}
-          </select>
+        <div class="wz-sub-lite">Size</div>
+        {{ size_picker('bn') }}
+      </div>
+      <div class="modal-footer"><button type="button" class="btn btn-link" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-dark">Add box</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="modal fade" id="placesModal" tabindex="-1" aria-labelledby="placesTitle" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered">
+    <div class="modal-content" id="placesMgr" data-url="{{ url_for('storage_places') }}" data-csrf="{{ csrf_token() }}">
+      <div class="modal-header">
+        <div><h5 class="modal-title" id="placesTitle">Storage places</h5>
+          <div class="small text-muted">Saved here, they appear as dropdowns when you register a line, edit one or set up a box. Places you use are saved automatically.</div></div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="place-cols">
+          <div class="place-col" data-col="room"><h6>Rooms</h6><ul></ul>
+            <form><input class="form-control" maxlength="50" placeholder="New room, e.g. B2.14" aria-label="New room"><button class="btn btn-dark">Add</button></form></div>
+          <div class="place-col" data-col="freezer"><h6>Freezers <b data-in></b></h6><ul></ul>
+            <form><input class="form-control" maxlength="100" placeholder="New freezer, e.g. LN2 tank 3" aria-label="New freezer"><button class="btn btn-dark">Add</button></form></div>
+          <div class="place-col" data-col="rack"><h6>Racks <b data-in></b></h6><ul></ul>
+            <form><input class="form-control" maxlength="30" placeholder="New rack, e.g. D" aria-label="New rack"><button class="btn btn-dark">Add</button></form></div>
         </div>
-        <div class="col-md-4 col-sm-6">
-          <label class="form-label">Contamination Status</label>
-          <select class="form-select" name="contamination">
-            <option value="">All Statuses</option>
-            {% for st in contamination_options %}
-            <option value="{{ st }}" {% if current_contamination == st %}selected{% endif %}>{{ st|replace('_',' ')|title }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="col-md-3 col-sm-6">
-          <label class="form-label">Room</label>
-          <select class="form-select" name="room">
-            <option value="">All Rooms</option>
-            {% for r in room_options %}
-            <option value="{{ r }}" {% if current_room == r %}selected{% endif %}>{{ r }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="col-md-3 col-sm-6">
-          <label class="form-label">Freezer</label>
-          <select class="form-select" name="freezer">
-            <option value="">All Freezers</option>
-            {% for f in freezer_options %}
-            <option value="{{ f }}" {% if current_freezer == f %}selected{% endif %}>{{ f }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="col-md-3 col-sm-6">
-          <label class="form-label">Rack</label>
-          <select class="form-select" name="rack">
-            <option value="">All Racks</option>
-            {% for rk in rack_options %}
-            <option value="{{ rk }}" {% if current_rack == rk %}selected{% endif %}>{{ rk }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="col-md-3 col-sm-6">
-          <label class="form-label">Box</label>
-          <select class="form-select" name="box">
-            <option value="">All Boxes</option>
-            {% for b in box_options %}
-            <option value="{{ b }}" {% if current_box == b %}selected{% endif %}>{{ b }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="col-12 d-flex gap-2 justify-content-end">
-          <a href="{{ url_for('freezer_map') }}" class="btn btn-outline-secondary btn-sm">
-            <i class="fas fa-rotate-left"></i> Reset
-          </a>
-          <button type="submit" class="btn btn-primary btn-sm">
-            <i class="fas fa-sliders"></i> Apply Filters
-          </button>
-        </div>
-      </form>
+        <div class="place-msg" role="status" id="placesMsg"></div>
+      </div>
     </div>
   </div>
+</div>
 
-  {% if freezers %}
-
-    {% set total_locations = namespace(count=0) %}
-    {% for room, freezer_data in freezers.items() %}
-      {% for freezer, locations in freezer_data.items() %}
-        {% set total_locations.count = total_locations.count + locations|length %}
-      {% endfor %}
-    {% endfor %}
-
-    <div class="alert alert-info mb-4">
-      <i class="fas fa-circle-info"></i>
-      Showing <strong>{{ total_locations.count }}</strong> storage location{{ 's' if total_locations.count != 1 }} matching your filters
-    </div>
-
-    {% for room_number, room_freezers in freezers.items() %}
-    <div class="card mb-4">
-      <div class="card-header">
-        <i class="fas fa-door-open"></i> Room: {{ room_number }}
+<div class="modal fade" id="boxSizeModal" tabindex="-1" aria-labelledby="boxSizeTitle" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <form class="modal-content" method="post" action="{{ url_for('resize_box') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="{{ request.full_path }}">
+      <input type="hidden" name="room"><input type="hidden" name="freezer"><input type="hidden" name="rsb">
+      <div class="modal-header"><h5 class="modal-title" id="boxSizeTitle">Change box size</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+      <div class="modal-body">
+        <p class="small text-muted mb-3">Vials keep their positions. If a vial would end up outside the new grid, the change is refused so nothing gets lost.</p>
+        {{ size_picker('bs') }}
       </div>
-      <div class="card-body" style="padding:20px 24px;">
-        <div style="display:flex;flex-wrap:wrap;gap:20px;">
-
-          {% for freezer_name, locations in room_freezers.items() %}
-          <div class="freezer" style="flex:1;min-width:320px;">
-            <div class="freezer-header">
-              <i class="fas fa-temperature-low" style="margin-right:8px;"></i>{{ freezer_name }}
-            </div>
-            <div style="padding:18px 20px 20px;">
-
-              <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
-                <span class="badge bg-info" style="font-size:.75rem;">{{ locations|length }} location{{ 's' if locations|length != 1 }}</span>
-                <span style="font-size:.8rem;color:var(--cv-mid);">{{ locations[0].rack_shelf_box_details }}</span>
-              </div>
-
-              <div style="font-size:.75rem;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--cv-mid);margin-bottom:10px;">
-                Box Layout
-              </div>
-
-              <div class="freezer-grid">
-                {% set expanded_positions = {} %}
-                {% for location in locations %}
-                  {% set vial_pos = location.vial_position.strip() %}
-                  {% if '-' in vial_pos %}
-                    {% set parts = vial_pos.split('-') %}
-                    {% set s = parts[0].strip() %}
-                    {% set e = parts[1].strip() %}
-                    {% if s[0] == e[0] %}
-                      {% for cn in range(s[1:]|int, e[1:]|int + 1) %}
-                        {% set _ = expanded_positions.update({s[0] ~ cn: location}) %}
-                      {% endfor %}
-                    {% endif %}
-                  {% elif ',' in vial_pos %}
-                    {% for p in vial_pos.split(',') %}
-                      {% if p.strip() %}{% set _ = expanded_positions.update({p.strip(): location}) %}{% endif %}
-                    {% endfor %}
-                  {% else %}
-                    {% set _ = expanded_positions.update({vial_pos: location}) %}
-                  {% endif %}
-                {% endfor %}
-
-                {% for row in 'ABCDEFGH' %}
-                  {% for col in range(1, 13) %}
-                    {% set pos = row ~ col %}
-                    {% if pos in expanded_positions %}
-                      {% set loc = expanded_positions[pos] %}
-                      <div class="freezer-cell occupied"
-                           data-bs-toggle="tooltip" data-bs-html="true"
-                           title="<strong>{{ loc.cell_line_name }}</strong><br>{{ loc.species|title }} · {{ loc.cell_type }}<br>{{ loc.contamination_status|replace('_',' ')|title }}"
-                           data-cell-line-id="{{ loc.cell_line_id }}">
-                        {{ pos }}
-                      </div>
-                    {% else %}
-                      <div class="freezer-cell">{{ pos }}</div>
-                    {% endif %}
-                  {% endfor %}
-                {% endfor %}
-              </div>
-
-            </div>
-          </div>
-          {% endfor %}
-
-        </div>
-      </div>
-    </div>
-    {% endfor %}
-
-  {% else %}
-  <div class="card">
-    <div class="card-body d-flex flex-column align-items-center justify-content-center py-5 text-center" style="min-height:280px;">
-      <div style="width:72px;height:72px;border-radius:18px;background:var(--cv-blue-light);display:flex;align-items:center;justify-content:center;font-size:2rem;color:var(--cv-blue);margin-bottom:18px;">
-        <i class="fas fa-map-marked-alt"></i>
-      </div>
-      <h4 style="font-weight:700;margin-bottom:8px;">No Storage Locations Yet</h4>
-      <p style="color:var(--cv-mid);font-size:.875rem;max-width:340px;margin-bottom:20px;">
-        Add storage locations to your cell lines to visualise them here.
-      </p>
-      <a href="{{ url_for('dashboard') }}" class="btn btn-primary">
-        <i class="fas fa-flask"></i> Go to Cell Lines
-      </a>
-    </div>
+      <div class="modal-footer"><button type="button" class="btn btn-link" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-dark">Save size</button></div>
+    </form>
   </div>
-  {% endif %}
-
 </div>
 {% endblock %}
 
 {% block scripts %}
+<script src="{{ url_for('static', filename='js/place_picker.js') }}"></script>
 <script>
-document.addEventListener('DOMContentLoaded', function () {
-  document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => new bootstrap.Tooltip(el, {html:true}));
+(() => {
+  document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => new bootstrap.Tooltip(el, { container: 'body' }));
+  // gentle tilt that follows the pointer
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    document.querySelectorAll('.box-card').forEach(card => {
+      const box = card.querySelector('.cryo3d-box');
+      if (!box) return;
+      card.addEventListener('pointermove', e => {
+        const r = card.getBoundingClientRect();
+        const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+        box.style.setProperty('--ry', (x * 14).toFixed(2) + 'deg');
+        box.style.setProperty('--rx', (22 + y * 10).toFixed(2) + 'deg');
+      });
+      card.addEventListener('pointerleave', () => { box.style.removeProperty('--ry'); box.style.removeProperty('--rx'); });
+    });
+  }
+  // size pickers: presets fill rows × cols, custom unlocks them, preview follows
+  document.querySelectorAll('[data-size-picker]').forEach(p => {
+    const rows = p.querySelector('[name=rows]'), cols = p.querySelector('[name=cols]');
+    const radios = [...p.querySelectorAll('input[type=radio]')];
+    const draw = () => {
+      const r = Math.max(1, Math.min(+rows.value || 1, +rows.max)), c = Math.max(1, Math.min(+cols.value || 1, +cols.max));
+      p.querySelector('[data-total]').textContent = `${r * c} positions`;
+      const prev = p.querySelector('[data-preview]');
+      prev.style.setProperty('--cols', c);
+      prev.innerHTML = '<i></i>'.repeat(r * c);
+    };
+    const sync = () => {
+      const v = radios.find(x => x.checked)?.value || 'custom';
+      if (v !== 'custom') { const [r, c] = v.split('x'); rows.value = r; cols.value = c; }
+      rows.readOnly = cols.readOnly = v !== 'custom';
+      p.classList.toggle('is-custom', v === 'custom');
+      draw();
+    };
+    radios.forEach(x => x.addEventListener('change', () => { sync(); if (x.value === 'custom' && x.checked) rows.focus(); }));
+    [rows, cols].forEach(x => x.addEventListener('input', draw));
+    p.setSize = (r, c) => {
+      const match = radios.find(x => x.value === `${r}x${c}`) || radios.find(x => x.value === 'custom');
+      match.checked = true; rows.value = r; cols.value = c; sync();
+    };
+    sync();
+  });
+  // Room → freezer → rack dropdowns in "New box"; the box itself is always new here
+  let tree = {{ places|tojson }};
+  const newPicker = PlacePicker(document.getElementById('bnWhere'), tree, { boxMode: 'new', required: true });
+  document.getElementById('boxNewModal').addEventListener('shown.bs.modal', () => newPicker.focus());
+  if (location.hash === '#new-box') {                 // shortcut from the dashboard
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('boxNewModal')).show();
+    history.replaceState(null, '', location.pathname + location.search);
+  }
 
-  anime({ targets: '.card', translateY:[18,0], opacity:[0,1], delay: anime.stagger(120), duration:600, easing:'easeOutExpo' });
-  anime({ targets: '.freezer-cell', scale:[0,1], opacity:[0,1], delay: anime.stagger(8,{grid:[12,8],from:'center'}), duration:400, easing:'easeOutBack' });
-});
+  // Storage places manager: rooms → freezers → racks, add and remove
+  (() => {
+    const mgr = document.getElementById('placesMgr'), msg = document.getElementById('placesMsg');
+    const low = s => String(s || '').toLowerCase();
+    const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    let room = tree.rooms[0] || '', freezer = '';
+    const col = k => mgr.querySelector(`[data-col="${k}"]`);
+    const saved = new Set(tree.saved);
+    function render() {
+      const freezers = tree.freezers.filter(f => low(f.room) === low(room));
+      if (!freezers.some(f => low(f.name) === low(freezer))) freezer = freezers[0]?.name || '';
+      const racks = tree.racks.filter(r => low(r.room) === low(room) && low(r.freezer) === low(freezer));
+      const boxesIn = (r, f, k) => tree.boxes.filter(b => low(b.room) === low(r) && (f == null || low(b.freezer) === low(f)) && (k == null || low(b.rack) === low(k))).length;
+      const item = (name, on, kind, count) => `<li class="${on ? 'on' : ''}" data-name="${esc(name)}" data-kind="${kind}"><span>${esc(kind === 'rack' ? 'Rack ' + name : name)}</span>`
+        + `<small>${count ? count + ' box' + (count > 1 ? 'es' : '') : ''}</small>`
+        + (count ? '' : `<button type="button" title="Remove from the list" data-del><i class="fas fa-xmark"></i></button>`) + '</li>';
+      col('room').querySelector('ul').innerHTML = tree.rooms.map(r => item(r, low(r) === low(room), 'room', boxesIn(r))).join('') || '<li class="empty">No rooms yet. Add the first one below.</li>';
+      col('freezer').querySelector('ul').innerHTML = !room ? '<li class="empty">Add a room first.</li>'
+        : freezers.map(f => item(f.name, low(f.name) === low(freezer), 'freezer', boxesIn(room, f.name))).join('') || '<li class="empty">No freezers in this room yet.</li>';
+      col('rack').querySelector('ul').innerHTML = !freezer ? '<li class="empty">Pick or add a freezer first.</li>'
+        : racks.map(r => item(r.name, false, 'rack', boxesIn(room, freezer, r.name))).join('') || '<li class="empty">No racks in this freezer yet.</li>';
+      col('freezer').querySelector('[data-in]').textContent = room ? `in ${room}` : '';
+      col('rack').querySelector('[data-in]').textContent = freezer ? `in ${freezer}` : '';
+      col('freezer').querySelector('form').hidden = !room;
+      col('rack').querySelector('form').hidden = !freezer;
+    }
+    async function send(body) {
+      msg.textContent = '';
+      try {
+        const r = await fetch(mgr.dataset.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': mgr.dataset.csrf }, body: JSON.stringify(body) });
+        const data = await r.json();
+        if (!r.ok) { msg.textContent = data.error || 'Could not save.'; return false; }
+        tree = data.tree; newPicker.setTree(tree); render(); return true;
+      } catch (e) { msg.textContent = 'Could not reach the server. Try again.'; return false; }
+    }
+    ['room', 'freezer', 'rack'].forEach(kind => {
+      const c = col(kind);
+      c.querySelector('form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const inp = c.querySelector('input'), name = inp.value.trim();
+        if (!name) return;
+        if (await send({ action: 'add', kind, name, room, freezer })) {
+          inp.value = '';
+          if (kind === 'room') room = name; else if (kind === 'freezer') freezer = name;
+          render();
+        }
+      });
+      c.querySelector('ul').addEventListener('click', async e => {
+        const li = e.target.closest('li[data-name]'); if (!li) return;
+        const name = li.dataset.name;
+        if (e.target.closest('[data-del]')) {
+          const what = kind === 'room' ? `room ${name} and the freezers and racks saved in it` : kind === 'freezer' ? `freezer ${name} and its saved racks` : `rack ${name}`;
+          if (!li.classList.contains('confirming')) {     // first click asks, second click removes
+            mgr.querySelectorAll('li.confirming').forEach(x => x.classList.remove('confirming'));
+            li.classList.add('confirming');
+            msg.textContent = `Click × again to remove ${what} from the list. Stored vials are not affected.`;
+            return;
+          }
+          if (await send({ action: 'delete', kind, name, room, freezer })) {
+            if (kind === 'room' && low(name) === low(room)) room = tree.rooms[0] || '';
+            if (kind === 'freezer' && low(name) === low(freezer)) freezer = '';
+            render();
+          }
+          return;
+        }
+        if (kind === 'room') { room = name; freezer = ''; } else if (kind === 'freezer') freezer = name;
+        render();
+      });
+    });
+    render();
+  })();
+
+  // "Change size" on a box card
+  const sizeModal = document.getElementById('boxSizeModal');
+  document.querySelectorAll('[data-resize]').forEach(btn => btn.addEventListener('click', () => {
+    const f = sizeModal.querySelector('form'), d = btn.dataset;
+    f.room.value = d.room; f.freezer.value = d.freezer; f.rsb.value = d.rsb;
+    document.getElementById('boxSizeTitle').textContent = `Change size · ${d.rsb}`;
+    sizeModal.querySelector('[data-size-picker]').setSize(+d.rows, +d.cols);
+    bootstrap.Modal.getOrCreateInstance(sizeModal).show();
+  }));
+  const find = document.getElementById('vialFind');
+  if (!find) return;
+  find.addEventListener('input', () => {
+    const q = find.value.trim().toLowerCase();
+    document.querySelectorAll('.cryobox .slot').forEach(s => {
+      const hit = q && s.dataset.line && s.dataset.line.includes(q);
+      s.classList.toggle('hl', !!hit);
+      s.classList.toggle('dim', !!q && !hit);
+    });
+  });
+})();
 </script>
 {% endblock %}

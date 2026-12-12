@@ -62,17 +62,10 @@ def has_culture_access(culture):
     if culture.user_id == current_user.id:
         return True
         
-    # Check if user is a member of the workspace that contains this culture
+    # Member of a workspace owned by the culture's owner
     from models import WorkspaceMember, Workspace
-    workspace_memberships = WorkspaceMember.query.filter_by(user_id=current_user.id).all()
-    
-    for membership in workspace_memberships:
-        workspace = Workspace.query.get(membership.workspace_id)
-        if workspace and workspace.owner_id == culture.user_id:
-            # User is a member of a workspace owned by the culture owner
-            return True
-    
-    return False
+    return db.session.query(WorkspaceMember.id).join(Workspace, Workspace.id == WorkspaceMember.workspace_id) \
+        .filter(WorkspaceMember.user_id == current_user.id, Workspace.owner_id == culture.user_id).first() is not None
 
 # Routes
 @culture_bp.route('/')
@@ -81,26 +74,12 @@ def cultures():
     # Get user's own cultures
     own_cultures = Culture.query.filter_by(user_id=current_user.id).all()
     
-    # Get cultures shared through workspaces
-    shared_cultures = []
-    
-    # Get workspaces where user is a member
+    # Cultures owned by the owners of workspaces the user belongs to
     from models import WorkspaceMember, Workspace
-    workspace_memberships = WorkspaceMember.query.filter_by(user_id=current_user.id).all()
-    
-    for membership in workspace_memberships:
-        workspace = Workspace.query.get(membership.workspace_id)
-        if workspace:
-            # Get cultures owned by the workspace owner
-            owner_cultures = Culture.query.filter_by(user_id=workspace.owner_id).all()
-            shared_cultures.extend(owner_cultures)
-    
-    # Remove duplicates
-    shared_cultures = list({c.id: c for c in shared_cultures}.values())
-    
-    # Filter out cultures that are already in own_cultures
-    shared_cultures = [c for c in shared_cultures if c.id not in [oc.id for oc in own_cultures]]
-    
+    owner_ids = db.session.query(Workspace.owner_id).join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id) \
+        .filter(WorkspaceMember.user_id == current_user.id, Workspace.owner_id != current_user.id).distinct()
+    shared_cultures = Culture.query.filter(Culture.user_id.in_(owner_ids)).all()
+
     return render_template('culture/index.html', cultures=own_cultures, shared_cultures=shared_cultures)
 
 @culture_bp.route('/new', methods=['GET', 'POST'])
@@ -111,7 +90,14 @@ def new_culture():
     # Get cell lines for the dropdown
     cell_lines = CellLine.query.filter_by(user_id=current_user.id).all()
     form.cell_line_id.choices = [(cl.id, cl.name) for cl in cell_lines]
-    
+    if not cell_lines:
+        flash('Register a cell line before starting a culture.', 'info')
+        return redirect(url_for('new_cell_line'))
+    if request.method == 'GET':
+        preselect = request.args.get('cell_line_id', type=int)
+        if preselect in {cl.id for cl in cell_lines}:
+            form.cell_line_id.data = preselect
+
     if form.validate_on_submit():
         culture = Culture(
             cell_line_id=form.cell_line_id.data,
@@ -152,7 +138,8 @@ def culture_detail(culture_id):
                            culture=culture, 
                            observations=observations, 
                            passaging_logs=passaging_logs, 
-                           cryo_thaw_logs=cryo_thaw_logs)
+                           cryo_thaw_logs=cryo_thaw_logs,
+                           now=datetime.utcnow())
 
 @culture_bp.route('/<int:culture_id>/observation/new', methods=['GET', 'POST'])
 @login_required
@@ -165,7 +152,8 @@ def new_observation(culture_id):
         return redirect(url_for('culture.cultures'))
     
     form = ObservationForm()
-    form.observation_date.data = datetime.utcnow()
+    if request.method == 'GET':
+        form.observation_date.data = datetime.utcnow()
     
     if form.validate_on_submit():
         observation = CultureObservation(
@@ -187,7 +175,7 @@ def new_observation(culture_id):
         flash('Observation added successfully!', 'success')
         return redirect(url_for('culture.culture_detail', culture_id=culture_id))
     
-    return render_template('culture/observation_form.html', form=form, culture=culture, title='Add Observation')
+    return render_template('culture/forms.html', form=form, culture=culture, title='Add Observation')
 
 @culture_bp.route('/<int:culture_id>/passaging/new', methods=['GET', 'POST'])
 @login_required
@@ -200,11 +188,10 @@ def new_passaging(culture_id):
         return redirect(url_for('culture.cultures'))
     
     form = PassagingForm()
-    form.passage_date.data = datetime.utcnow()
-    
-    # Get the cell line's current passage number
-    cell_line = CellLine.query.get(culture.cell_line_id)
-    form.new_passage_number.data = cell_line.passage_number + 1 if cell_line else None
+    cell_line = culture.cell_line
+    if request.method == 'GET':
+        form.passage_date.data = datetime.utcnow()
+        form.new_passage_number.data = cell_line.passage_number + 1 if cell_line else None
     
     if form.validate_on_submit():
         passaging = PassagingLog(
@@ -226,7 +213,7 @@ def new_passaging(culture_id):
         flash('Passaging log added successfully!', 'success')
         return redirect(url_for('culture.culture_detail', culture_id=culture_id))
     
-    return render_template('culture/passaging_form.html', form=form, culture=culture, title='Add Passaging Log')
+    return render_template('culture/forms.html', form=form, culture=culture, title='Add Passaging Log')
 
 @culture_bp.route('/<int:culture_id>/cryothaw/new', methods=['GET', 'POST'])
 @login_required
@@ -239,7 +226,8 @@ def new_cryothaw(culture_id):
         return redirect(url_for('culture.cultures'))
     
     form = CryoThawForm()
-    form.log_date.data = datetime.utcnow()
+    if request.method == 'GET':
+        form.log_date.data = datetime.utcnow()
     
     if form.validate_on_submit():
         cryothaw = CryoThawLog(
@@ -263,7 +251,7 @@ def new_cryothaw(culture_id):
         flash('Cryo/Thaw log added successfully!', 'success')
         return redirect(url_for('culture.culture_detail', culture_id=culture_id))
     
-    return render_template('culture/cryothaw_form.html', form=form, culture=culture, title='Add Cryo/Thaw Log')
+    return render_template('culture/forms.html', form=form, culture=culture, title='Add Cryo/Thaw Log')
 
 @culture_bp.route('/<int:culture_id>/edit', methods=['GET', 'POST'])
 @login_required
@@ -275,7 +263,7 @@ def edit_culture(culture_id):
         flash('You do not have permission to edit this culture.', 'danger')
         return redirect(url_for('culture.cultures'))
     
-    form = CultureForm(obj=culture)
+    form = CultureForm(obj=culture) if request.method == 'GET' else CultureForm()
     
     # Get cell lines for the dropdown
     cell_lines = CellLine.query.filter_by(user_id=current_user.id).all()
@@ -297,6 +285,19 @@ def edit_culture(culture_id):
         return redirect(url_for('culture.culture_detail', culture_id=culture_id))
     
     return render_template('culture/edit.html', form=form, culture=culture, title='Edit Culture')
+
+@culture_bp.route('/<int:culture_id>/toggle', methods=['POST'])
+@login_required
+def toggle_culture(culture_id):
+    """End an active culture (discarded / harvested) or resume one that was ended by mistake."""
+    culture = Culture.query.get_or_404(culture_id)
+    if culture.user_id != current_user.id:
+        flash('Only the person who started this culture can end or resume it.', 'danger')
+        return redirect(url_for('culture.culture_detail', culture_id=culture_id))
+    culture.is_active = not culture.is_active
+    db.session.commit()
+    flash('Culture resumed.' if culture.is_active else 'Culture ended. Its records are kept.', 'success')
+    return redirect(url_for('culture.culture_detail', culture_id=culture_id))
 
 @culture_bp.route('/<int:culture_id>/delete', methods=['POST'])
 @login_required

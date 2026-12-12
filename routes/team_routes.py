@@ -16,7 +16,6 @@ from functools import wraps
 team_bp = Blueprint('team', __name__, url_prefix='/team')
 
 # Context processor to make notification count available in all templates
-@team_bp.context_processor
 def inject_notification_data():
     """Inject notification data into all templates"""
     if current_user.is_authenticated:
@@ -59,7 +58,7 @@ class MultiCheckboxField(SelectMultipleField):
 # Forms
 class InviteUserForm(FlaskForm):
     email = EmailField('Email', validators=[DataRequired(), Email()])
-    role = SelectField('Role', validators=[DataRequired()])
+    role = SelectField('Role', coerce=int, validators=[DataRequired()])
     custom_message = TextAreaField('Custom Message')
     custom_permissions = MultiCheckboxField('Custom Permissions')
     submit = SubmitField('Send Invitation')
@@ -140,8 +139,12 @@ Best regards,
 The Cell Vault Team
 """
     
-    # Send email
-    mail.send(msg)
+    try:
+        mail.send(msg)
+        return True
+    except Exception as e:
+        current_app.logger.error(f'Failed to send invitation email: {e}')
+        return False
 
 def create_default_roles():
     """Create default roles if they don't exist"""
@@ -576,14 +579,9 @@ def workspace_detail(workspace_id):
             WorkspaceMember.user_id != current_user.id
         ).all()
         
-        # Get cell lines for each member
-        for member in workspace_members:
-            member_lines = CellLine.query.filter_by(user_id=member.user_id).all()
-            if member_lines:
-                member_cell_lines.extend(member_lines)
-    
-    # Log activity
-    log_activity(workspace_id, 'viewed_workspace')
+        member_ids = [m.user_id for m in workspace_members]
+        if member_ids:
+            member_cell_lines = CellLine.query.filter(CellLine.user_id.in_(member_ids)).all()
     
     return render_template(
         'team/workspace_detail.html',
@@ -633,13 +631,15 @@ def invite_user(workspace_id):
         db.session.commit()
 
         # Send invitation email
-        send_invitation_email(invitation)
+        if not send_invitation_email(invitation):
+            flash('Invitation created, but the email could not be sent. Share this link manually: '
+                  + url_for('team.accept_invitation', token=invitation.token, _external=True), 'warning')
 
         # Log activity
         log_activity(
             workspace_id=workspace_id,
             action='invited_user',
-            details=f"Invited {form.email.data} with role {Role.query.get(form.role.data).name}"
+            details=f"Invited {form.email.data} with role {db.session.get(Role, form.role.data).name}"
         )
 
         flash(f'Invitation sent to {form.email.data}!', 'success')
@@ -661,7 +661,7 @@ def accept_invitation(token):
 
     if invitation.is_expired:
         flash('This invitation has expired.', 'danger')
-        return redirect(url_for('main.index'))
+        return redirect(url_for('index'))
 
     if invitation.is_accepted:
         flash('This invitation has already been accepted.', 'info')
@@ -669,12 +669,19 @@ def accept_invitation(token):
 
     if invitation.email != current_user.email:
         flash('This invitation was sent to a different email address.', 'danger')
-        return redirect(url_for('main.index'))
+        return redirect(url_for('index'))
 
     workspace = Workspace.query.get(invitation.workspace_id)
     if not workspace:
         flash('Workspace not found.', 'danger')
         return redirect(url_for('team.workspaces'))
+
+    if WorkspaceMember.query.filter_by(workspace_id=workspace.id, user_id=current_user.id).first():
+        invitation.is_accepted = True
+        invitation.accepted_at = datetime.utcnow()
+        db.session.commit()
+        flash('You are already a member of this workspace.', 'info')
+        return redirect(url_for('team.workspace_detail', workspace_id=workspace.id))
 
     # Accept invitation
     invitation.is_accepted = True
@@ -751,7 +758,7 @@ def register_from_invitation(token):
 
     if invitation.is_expired:
         flash('This invitation has expired.', 'danger')
-        return redirect(url_for('main.index'))
+        return redirect(url_for('index'))
 
     if invitation.is_accepted:
         flash('This invitation has already been accepted.', 'info')
@@ -760,9 +767,11 @@ def register_from_invitation(token):
     workspace = Workspace.query.get(invitation.workspace_id)
     if not workspace:
         flash('Workspace not found.', 'danger')
-        return redirect(url_for('main.index'))
+        return redirect(url_for('index'))
 
     form = RegistrationForm()
+    # The role comes from the invitation, not from the user (the template has no role field)
+    del form.role
 
     # Pre-fill email and make it read-only
     form.email.data = invitation.email
@@ -883,138 +892,6 @@ def view_paginated_notifications():
         unread_count=unread_count
     )
 
-@team_bp.route('/workspace/<int:workspace_id>/members')
-@login_required
-@require_permission('manage_users')
-def workspace_members(workspace_id):
-    """View and manage workspace members"""
-    workspace = validate_workspace_access(workspace_id)
-    
-    # Check if user has permission to manage users
-    if not is_workspace_admin(workspace_id):
-        flash('You do not have permission to manage members for this workspace.', 'danger')
-        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-    
-    # Get all members with their roles
-    members = db.session.query(WorkspaceMember, User, Role).join(
-        User, WorkspaceMember.user_id == User.id
-    ).join(
-        Role, WorkspaceMember.role_id == Role.id
-    ).filter(
-        WorkspaceMember.workspace_id == workspace_id
-    ).all()
-    
-    # Get all available roles for role change dropdown
-    roles = Role.query.all()
-    
-    # Get all permissions for the permission manager
-    permissions = Permission.query.order_by(Permission.name).all()
-    
-    # Get user permissions for each member
-    # Optimize by fetching all user permissions for the workspace in one query
-    all_user_permissions = UserPermission.query.join(Permission).filter(
-        UserPermission.workspace_id == workspace_id,
-        UserPermission.is_enabled == True
-    ).all()
-    
-    # Organize permissions by user ID
-    member_permissions = {}
-    for user_perm in all_user_permissions:
-        if user_perm.user_id not in member_permissions:
-            member_permissions[user_perm.user_id] = []
-        member_permissions[user_perm.user_id].append(user_perm.permission.name)
-
-    # Get recent activity logs
-    recent_activities = ActivityLog.query.filter_by(
-        workspace_id=workspace_id
-    ).order_by(ActivityLog.created_at.desc()).limit(10).all()
-    
-    return render_template(
-        'team/workspace_members.html',
-        workspace=workspace,
-        members=members,
-        roles=roles,
-        permissions=permissions,
-        member_permissions=member_permissions,
-        is_admin=is_workspace_admin(workspace_id),
-        recent_activities=recent_activities
-    )
-
-@team_bp.route('/workspace/<int:workspace_id>/roles/manage', methods=['GET', 'POST'])
-@login_required
-@require_permission('manage_users')
-def manage_workspace_roles(workspace_id):
-    """Manage custom roles for a workspace"""
-    workspace = validate_workspace_access(workspace_id)
-    
-    # Get all roles
-    roles = Role.query.all()
-    
-    # Get all permissions
-    all_permissions = Permission.query.all()
-    
-    # Group permissions by role
-    permissions_by_role = {}
-    for role in roles:
-        permissions_by_role[role.id] = Permission.query.filter_by(role_id=role.id).all()
-    
-    return render_template(
-        'team/manage_roles.html',
-        workspace=workspace,
-        roles=roles,
-        all_permissions=all_permissions,
-        permissions_by_role=permissions_by_role
-    )
-
-@team_bp.route('/workspace/<int:workspace_id>/role/new', methods=['GET', 'POST'])
-@login_required
-@require_permission('manage_users')
-def create_custom_role(workspace_id):
-    """Create a new custom role for a workspace"""
-    workspace = validate_workspace_access(workspace_id)
-    
-    # Get all available permissions
-    all_permissions = Permission.query.all()
-    
-    form = RoleForm()
-    form.permissions.choices = [(str(perm.id), f"{perm.name} - {perm.description}") for perm in all_permissions]
-    
-    if form.validate_on_submit():
-        # Create new role
-        role = Role(
-            name=form.name.data.lower(),
-            description=form.description.data
-        )
-        db.session.add(role)
-        db.session.flush()  # Get role ID
-        
-        # Add selected permissions to the role
-        for perm_id in form.permissions.data:
-            permission = Permission(
-                name=f"custom_{form.name.data.lower()}_{perm_id}",
-                description=f"Custom permission for {form.name.data}",
-                role_id=role.id
-            )
-            db.session.add(permission)
-        
-        db.session.commit()
-        
-        # Log activity
-        log_activity(
-            workspace_id=workspace_id,
-            action='created_role',
-            details=f"Created new role: {role.name}"
-        )
-        
-        flash(f'Role {role.name} created successfully!', 'success')
-        return redirect(url_for('team.manage_workspace_roles', workspace_id=workspace_id))
-    
-    return render_template(
-        'team/new_role.html',
-        form=form,
-        workspace=workspace
-    )
-
 @team_bp.route('/notifications/mark-all')
 @login_required
 def view_and_mark_notifications():
@@ -1059,7 +936,7 @@ def workspace_activity(workspace_id):
     # Get activity logs for the workspace
     activity_logs = ActivityLog.query.filter_by(
         workspace_id=workspace_id
-    ).order_by(ActivityLog.created_at.desc()).all()
+    ).order_by(ActivityLog.created_at.desc()).limit(200).all()
     
     return render_template(
         'team/activity_log.html',
@@ -1080,8 +957,8 @@ def update_member_role(workspace_id, user_id):
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
     
     # Get the new role ID from the form
-    new_role_id = request.form.get('role_id')
-    if not new_role_id:
+    new_role_id = request.form.get('role_id', type=int)
+    if not new_role_id or not db.session.get(Role, new_role_id):
         flash('No role selected.', 'danger')
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
     
@@ -1123,32 +1000,15 @@ def update_member_role(workspace_id, user_id):
     if hasattr(g, cache_key):
         delattr(g, cache_key)
     
-    # Log the role change
-    target_user = User.query.get(user_id)
+    # Log the role change (log_activity also notifies the target user)
+    target_user = db.session.get(User, user_id)
     log_activity(
         workspace_id=workspace_id,
         action='updated_member_role',
-        details=f"Changed {target_user.username}'s role from {old_role.name} to {new_role.name}",
+        details=f"{target_user.username}'s role in '{workspace.name}' changed from {old_role.name} to {new_role.name}",
         target_user_id=user_id
     )
-    
-    # Create notification for the target user and link it to the activity log
-    activity = ActivityLog.query.filter_by(
-        workspace_id=workspace_id,
-        user_id=current_user.id,
-        action='updated_member_role',
-        target_user_id=user_id
-    ).order_by(ActivityLog.created_at.desc()).first()
-    
-    notification = TeamNotification(
-        user_id=user_id,
-        activity_log_id=activity.id if activity else None,
-        message=f"Your role in workspace '{workspace.name}' has been changed from {old_role.name} to {new_role.name}.",
-        created_at=datetime.utcnow()
-    )
-    db.session.add(notification)
-    db.session.commit()
-    
+
     flash(f'Updated {target_user.username}\'s role to {new_role.name}.', 'success')
     return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
 
@@ -1183,31 +1043,14 @@ def remove_workspace_member(workspace_id, user_id):
     # Remove the member
     db.session.delete(member)
     
-    # Log the removal
+    # Log the removal (log_activity also notifies the removed user)
     log_activity(
         workspace_id=workspace_id,
         action='removed_member',
-        details=f"Removed {target_user.username} ({member_role.name}) from workspace",
+        details=f"Removed {target_user.username} ({member_role.name}) from workspace '{workspace.name}'",
         target_user_id=user_id
     )
-    
-    # Create notification for the removed user and link it to the activity log
-    activity = ActivityLog.query.filter_by(
-        workspace_id=workspace_id,
-        user_id=current_user.id,
-        action='removed_member',
-        target_user_id=user_id
-    ).order_by(ActivityLog.created_at.desc()).first()
-    
-    notification = TeamNotification(
-        user_id=user_id,
-        activity_log_id=activity.id if activity else None,
-        message=f"You have been removed from workspace '{workspace.name}'.",
-        created_at=datetime.utcnow()
-    )
-    db.session.add(notification)
-    db.session.commit()
-    
+
     flash(f'Removed {target_user.username} from the workspace.', 'success')
     return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
 
@@ -1322,132 +1165,6 @@ def manage_user_permissions(workspace_id, user_id):
         permissions=role_permissions
     )
 
-@team_bp.route('/workspace/<int:workspace_id>/member/<int:user_id>/change-role', methods=['POST'])
-@login_required
-def change_user_role(workspace_id, user_id):
-    """Change a user's role"""
-    workspace = validate_workspace_access(workspace_id)
-    user = User.query.get_or_404(user_id)
-    
-    # Check if current user is admin
-    if not is_workspace_admin(workspace_id):
-        flash('You do not have permission to change user roles.', 'danger')
-        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-    
-    # Get new role ID
-    new_role_id = request.form.get('role_id', type=int)
-    if not new_role_id:
-        flash('Invalid role selected.', 'danger')
-        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-    
-    # Get member
-    member = WorkspaceMember.query.filter_by(
-        workspace_id=workspace_id,
-        user_id=user_id
-    ).first_or_404()
-    
-    # Update role
-    old_role_id = member.role_id
-    member.role_id = new_role_id
-    
-    # Update permissions
-    # Remove old permissions
-    old_permissions = Permission.query.filter_by(role_id=old_role_id).all()
-    for perm in old_permissions:
-        user_perm = UserPermission.query.filter_by(
-            user_id=user_id,
-            permission_id=perm.id
-        ).first()
-        
-        if user_perm:
-            db.session.delete(user_perm)
-    
-    # Add new permissions
-    new_permissions = Permission.query.filter_by(role_id=new_role_id).all()
-    for perm in new_permissions:
-        user_perm = UserPermission(
-            user_id=user_id,
-            permission_id=perm.id,
-            is_enabled=True
-        )
-        db.session.add(user_perm)
-    
-    db.session.commit()
-    
-    flash(f'User role updated successfully!', 'success')
-    return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-
-@team_bp.route('/workspace/<int:workspace_id>/member/<int:user_id>/remove', methods=['POST'], endpoint='remove_member')
-@login_required
-def remove_member(workspace_id, user_id):
-    """Remove a member from the workspace and revoke their access to admin-related data"""
-    try:
-        workspace = Workspace.query.get_or_404(workspace_id)
-
-        # Restrict to workspace owner only
-        if workspace.owner_id != current_user.id:
-            flash('Only the workspace owner can remove members.', 'danger')
-            return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-        
-        # Check if current user is admin
-        if not is_workspace_admin(workspace_id):
-            flash('You do not have permission to remove members.', 'danger')
-            return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-        
-        # Cannot remove workspace owner
-        if workspace.owner_id == user_id:
-            flash('Cannot remove the workspace owner.', 'danger')
-            return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-        
-        # Get member
-        member = WorkspaceMember.query.filter_by(
-            workspace_id=workspace_id,
-            user_id=user_id
-        ).first_or_404()
-        
-        # Log activity before removing the member
-        log_activity(
-            workspace_id=workspace_id,
-            action=f"Removed user {member.user.username} from workspace",
-            details=f"User ID: {user_id}, Role: {member.role.name}"
-        )
-        
-        # Remove member
-        db.session.delete(member)
-        
-        # Remove all permissions for this user in this workspace (bulk delete)
-        UserPermission.query.filter_by(
-            user_id=user_id,
-            workspace_id=workspace_id
-        ).delete(synchronize_session=False)
-
-        # Helper to remove user_id from shared_with fields
-        def remove_from_shared(model):
-            items = model.query.filter_by(workspace_id=workspace_id).all()
-            for item in items:
-                if item.shared_with:
-                    users = [u for u in item.shared_with.split(',') if u]
-                    if str(user_id) in users:
-                        users = [u for u in users if u != str(user_id)]
-                        item.shared_with = ','.join(users) if users else None
-        
-        from models import CellLine, StorageLocation, Document, Protocol
-        remove_from_shared(CellLine)
-        remove_from_shared(Document)
-        remove_from_shared(StorageLocation)
-        remove_from_shared(Protocol)
-
-        db.session.commit()
-        flash(f'Team member has been removed and their access to workspace resources has been revoked.', 'success')
-        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-    except Exception as e:
-        import traceback
-        db.session.rollback()
-        print('Error removing member:', e)
-        print(traceback.format_exc())
-        flash('An error occurred while removing the member. Please try again or contact support.', 'danger')
-        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-
 @team_bp.route('/invitation/<token>/cancel', methods=['POST'])
 @login_required
 def cancel_invitation(token):
@@ -1499,11 +1216,11 @@ def edit_role(workspace_id, role_id):
     workspace = Workspace.query.get_or_404(workspace_id)
     role = Role.query.get_or_404(role_id)
     
-    # Check if user is admin
-    if not is_workspace_admin(workspace_id):
-        flash('You do not have permission to manage roles.', 'danger')
+    # Roles are shared by all workspaces, so only site administrators may edit them
+    if not current_user.is_admin:
+        flash('Roles are shared across all workspaces and can only be edited by a site administrator.', 'danger')
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-    
+
     # Get all permissions for this role
     permissions = Permission.query.filter_by(role_id=role_id).all()
     
@@ -1533,7 +1250,8 @@ def edit_role(workspace_id, role_id):
     form.permissions.choices = [(p[0], p[1]) for p in all_permissions]
     
     # Set default selected permissions
-    form.permissions.data = [p.name for p in permissions]
+    if request.method == 'GET':
+        form.permissions.data = [p.name for p in permissions]
     
     if form.validate_on_submit():
         # Update role details
@@ -1558,7 +1276,7 @@ def edit_role(workspace_id, role_id):
         
         db.session.commit()
         flash(f'Role "{role.name}" updated successfully!', 'success')
-        return redirect(url_for('team.permission_manager', workspace_id=workspace_id))
+        return redirect(url_for('team.workspace_permission_manager', workspace_id=workspace_id))
     
     return render_template(
         'team/edit_role.html',
@@ -1572,31 +1290,23 @@ def edit_role(workspace_id, role_id):
 def update_role_permissions(workspace_id, role_id):
     """Update permissions for a specific role"""
     workspace = Workspace.query.get_or_404(workspace_id)
-    if not current_user.is_authenticated:
-        return redirect(url_for('login'))
-    if not is_workspace_admin(workspace_id):
-        flash('You do not have permission to manage permissions for this workspace.', 'danger')
-        return redirect(url_for('team.workspace', workspace_id=workspace_id))
     role = Role.query.get_or_404(role_id)
-    
-    # Check if user is admin
+
     if not is_workspace_admin(workspace_id):
         flash('You do not have permission to manage permissions.', 'danger')
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
     
-    # Get all permissions for this role
     permissions = Permission.query.filter_by(role_id=role_id).all()
-    
-    # Update permissions based on form data
+    members = WorkspaceMember.query.filter_by(workspace_id=workspace_id, role_id=role_id).all()
+
+    # Update the per-user overrides in THIS workspace only
     for perm in permissions:
         is_enabled = request.form.get(f'perm_{perm.id}') is not None
-        
-        # Update all user permissions for this workspace and permission
-        members = WorkspaceMember.query.filter_by(workspace_id=workspace_id, role_id=role_id).all()
         for member in members:
             user_perm = UserPermission.query.filter_by(
                 user_id=member.user_id,
-                permission_id=perm.id
+                permission_id=perm.id,
+                workspace_id=workspace_id
             ).first()
             
             if not user_perm:
