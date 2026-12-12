@@ -5,7 +5,7 @@ Flask-SQLAlchemy==3.1.1
 SQLAlchemy==2.0.35
 Flask-WTF==1.2.1
 WTForms==3.1.1
-email-validator==2.1.0
+email-validator==2.1.1
 Flask-Mail==0.9.1
 itsdangerous==2.1.2
 python-dotenv==1.0.0
