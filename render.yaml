@@ -23,7 +23,14 @@ services:
         generateValue: true
       - key: SECURITY_PASSWORD_SALT
         generateValue: true
-      # ---- SMTP: fill these in on the dashboard (sync: false = asked for on first deploy)
+      # ---- Email via Resend (sync: false = asked for on first deploy).
+      # MAIL_DEFAULT_SENDER must use a domain verified in Resend, e.g. noreply@yourdomain.com
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_DEFAULT_SENDER
+        sync: false
+      # ---- SMTP fallback, only used when RESEND_API_KEY is empty.
+      # Render's free plan blocks outgoing SMTP ports, so leave these unused there.
       - key: MAIL_SERVER
         value: smtp.gmail.com
       - key: MAIL_PORT
