@@ -236,6 +236,39 @@ class StorageLocation(db.Model):
         return f"<StorageLocation {self.freezer_name} {self.vial_position}>"
 
 
+class StorageBox(db.Model):
+    """A physical freezer box and its grid size. Boxes without a row here are standard 9 × 9."""
+    __tablename__ = 'storage_box'
+
+    id             = db.Column(db.Integer, primary_key=True)
+    room_number    = db.Column(db.String(50),  nullable=False)
+    freezer_name   = db.Column(db.String(100), nullable=False)
+    rack_shelf_box = db.Column(db.String(100), nullable=False)
+    rows           = db.Column(db.Integer, nullable=False, default=9)
+    cols           = db.Column(db.Integer, nullable=False, default=9)
+    created_at     = db.Column(db.DateTime, default=datetime.utcnow)
+    user_id        = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+
+    def __repr__(self):
+        return f"<StorageBox {self.freezer_name} {self.rack_shelf_box} {self.rows}x{self.cols}>"
+
+
+class StoragePlace(db.Model):
+    """A saved room, freezer (inside a room) or rack (inside a freezer), offered in the storage dropdowns."""
+    __tablename__ = 'storage_place'
+
+    id         = db.Column(db.Integer, primary_key=True)
+    kind       = db.Column(db.String(10),  nullable=False)       # 'room' | 'freezer' | 'rack'
+    name       = db.Column(db.String(100), nullable=False)
+    room       = db.Column(db.String(50),  nullable=True)        # parent room (freezer, rack)
+    freezer    = db.Column(db.String(100), nullable=True)        # parent freezer (rack)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+
+    def __repr__(self):
+        return f"<StoragePlace {self.kind} {self.name}>"
+
+
 class Batch(db.Model):
     __tablename__ = 'batch'
 

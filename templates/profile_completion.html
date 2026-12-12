@@ -4,128 +4,20 @@
 
 {% block styles %}
 <style>
-    body {
-        background: linear-gradient(135deg, var(--primary), var(--dark));
-    }
-    .app-container {
-        display: block;
-    }
-    .content-container {
-        margin-left: 0;
-    }
-    
-    .profile-completion-container {
-        max-width: 800px;
-        margin: 2rem auto;
-        padding: 0 1rem;
-    }
-    
-    .profile-completion-header {
-        text-align: center;
-        margin-bottom: 2rem;
-    }
-    
-    .profile-completion-title {
-        font-size: 2.5rem;
-        color: white;
-        margin-bottom: 1rem;
-    }
-    
-    .profile-completion-subtitle {
-        font-size: 1.2rem;
-        color: rgba(255, 255, 255, 0.8);
-        max-width: 700px;
-        margin: 0 auto;
-    }
-    
-    .profile-completion-steps {
-        display: flex;
-        justify-content: center;
-        margin-bottom: 2rem;
-    }
-    
-    .step {
-        display: flex;
-        align-items: center;
-        margin: 0 1rem;
-        color: rgba(255, 255, 255, 0.7);
-    }
-    
-    .step.active {
-        color: white;
-        font-weight: bold;
-    }
-    
-    .step-number {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 30px;
-        height: 30px;
-        border-radius: 50%;
-        background-color: rgba(255, 255, 255, 0.2);
-        margin-right: 0.5rem;
-    }
-    
-    .step.active .step-number {
-        background-color: var(--secondary);
-    }
-    
-    .profile-completion-card {
-        background: white;
-        border-radius: 10px;
-        box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
-        padding: 2rem;
-    }
-    
-    .form-group {
-        margin-bottom: 1.5rem;
-    }
-    
-    .form-label {
-        font-weight: bold;
-        margin-bottom: 0.5rem;
-        display: block;
-    }
-    
-    .form-control {
-        width: 100%;
-        padding: 0.75rem;
-        border: 1px solid #ddd;
-        border-radius: 5px;
-        font-size: 1rem;
-    }
-    
-    .form-control:focus {
-        border-color: var(--primary);
-        outline: none;
-        box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.25);
-    }
-    
-    .submit-button {
-        display: block;
-        width: 100%;
-        padding: 1rem;
-        background: var(--primary);
-        color: white;
-        border: none;
-        border-radius: 5px;
-        font-size: 1.1rem;
-        font-weight: bold;
-        cursor: pointer;
-        transition: background 0.3s ease;
-        margin-top: 1rem;
-    }
-    
-    .submit-button:hover {
-        background: var(--primary-dark);
-    }
-    
-    .required-field::after {
-        content: '*';
-        color: red;
-        margin-left: 4px;
-    }
+    .profile-completion-container { max-width: 760px; margin: 0 auto; }
+    .profile-completion-header { margin-bottom: 1.6rem; }
+    .profile-completion-title { font-family: var(--serif); font-weight: 400; font-size: 2.4rem; letter-spacing: -.03em; margin-bottom: .4rem; }
+    .profile-completion-subtitle { color: var(--ink-2); max-width: 560px; }
+    .profile-completion-steps { display: flex; gap: 6px; margin: 1.4rem 0 0; border-top: 1px solid var(--ink); padding-top: 14px; flex-wrap: wrap; }
+    .profile-completion-steps .step { display: flex; align-items: center; gap: 8px; margin-right: 18px; color: var(--ink-3); font-size: .86rem; }
+    .profile-completion-steps .step .step-number { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--rule); display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: .72rem; }
+    .profile-completion-steps .step:not(.active) .step-number { background: var(--moss-soft); border-color: transparent; color: var(--moss); }
+    .profile-completion-steps .step.active { color: var(--ink); font-weight: 500; }
+    .profile-completion-steps .step.active .step-number { background: var(--tape); border-color: var(--tape); color: #fff; animation: cv-pulse 2.2s infinite; }
+    .profile-completion-card { background: var(--card); border: 1px solid var(--rule); border-radius: 4px; padding: 2rem; position: relative; }
+    .profile-completion-card::before { content: ""; position: absolute; top: -4px; left: 24px; width: 78px; height: 7px; background: var(--tape); opacity: .85; transform: rotate(-1.5deg); }
+    .submit-button { display: inline-flex; width: 100%; justify-content: center; padding: 12px; background: var(--ink); color: var(--paper); border: 0; border-radius: 999px; font-weight: 500; margin-top: 1rem; transition: background .2s; }
+    .submit-button:hover { background: var(--teal); }
 </style>
 {% endblock %}
 

@@ -1,0 +1,738 @@
+{% extends "base.html" %}
+{% set is_new = mode == 'new' %}
+
+{% block title %}{{ 'Register cell line' if is_new else 'Edit ' ~ cell_line.name }}{% endblock %}
+
+{# ---------- field helpers ---------- #}
+{% macro err(f) %}{% if f.errors %}<div class="invalid-feedback d-block">{{ f.errors|join(' ') }}</div>{% endif %}{% endmacro %}
+{% macro serr(key) %}{% if setup_errors.get(key) %}<div class="invalid-feedback d-block wz-err">{{ setup_errors[key] }}</div>{% endif %}{% endmacro %}
+{% macro cls(f) %}form-control{{ ' is-invalid' if f.errors }}{% endmacro %}
+
+{% block styles %}
+<style>
+.content { padding-top: 18px; padding-bottom: 10px; }
+.wz { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 22px; align-items: start; }
+.wz-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--ink); }
+.wz-head h1 { font-family: var(--serif); font-weight: 400; font-size: 1.6rem; margin: 2px 0 0; letter-spacing: -.02em; }
+.wz-head h1 em { color: var(--teal); }
+
+/* stepper */
+.wz-steps { list-style: none; margin: 0; padding: 0; position: sticky; top: 84px; }
+.wz-steps li { position: relative; }
+.wz-steps li:not(:last-child)::after { content: ""; position: absolute; left: 15px; top: 36px; bottom: -4px; width: 1px; background: var(--rule); }
+.wz-steps button { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 31px 1fr; gap: 12px; width: 100%; padding: 6px 8px 14px 0; cursor: pointer; }
+.wz-steps button:disabled { cursor: default; }
+.wz-steps .n { width: 31px; height: 31px; border-radius: 50%; border: 1px solid var(--rule); background: var(--card); display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: .76rem; color: var(--ink-3); transition: all .2s; position: relative; z-index: 1; }
+.wz-steps .t { font-size: .9rem; font-weight: 600; color: var(--ink-2); line-height: 1.2; padding-top: 2px; }
+.wz-steps .d { display: block; font-size: .76rem; font-weight: 400; color: var(--ink-3); margin-top: 2px; }
+.wz-steps .opt { font-family: var(--mono); font-size: .6rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); border: 1px solid var(--rule); border-radius: 99px; padding: 0 6px; margin-left: 4px; vertical-align: 1px; }
+.wz-steps li.current .n { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.wz-steps li.current .t { color: var(--ink); }
+.wz-steps li.done .n { background: var(--teal); border-color: var(--teal); color: #fff; }
+.wz-steps li.done .n::before { content: "\f00c"; font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: .7rem; }
+.wz-steps li.done .n span { display: none; }
+.wz-steps li.has-error .n { background: var(--tape); border-color: var(--tape); color: #fff; }
+.wz-steps li.changed .t::after { content: "edited"; font-family: var(--mono); font-size: .58rem; letter-spacing: .08em; text-transform: uppercase; color: var(--teal); border: 1px solid var(--teal); border-radius: 99px; padding: 0 5px; margin-left: 5px; vertical-align: 1px; }
+
+/* panel */
+.wz-card { background: var(--card); border: 1px solid var(--rule); border-radius: 4px; display: flex; flex-direction: column; }
+.wz-panel { display: none; padding: 16px 22px 4px; animation: cv-fadeUp .35s var(--ease) backwards; }
+.wz-panel.active { display: block; }
+.wz-panel h2 { font-family: var(--serif); font-weight: 500; font-size: 1.3rem; margin: 0 0 2px; }
+.wz-panel .lead-s { font-size: .84rem; color: var(--ink-3); margin-bottom: 12px; }
+.wz-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px 16px; }
+.wz-grid > .c2 { grid-column: span 2; } .wz-grid > .c3 { grid-column: span 3; } .wz-grid > .c6 { grid-column: span 6; }
+.wz .form-label { margin-bottom: 4px; font-size: .8rem; }
+.wz .form-label .req { color: var(--tape); margin-left: 2px; }
+.wz .form-label .hint { font-weight: 400; color: var(--ink-3); margin-left: 4px; }
+.wz .form-control, .wz .form-select { padding: 8px 11px; font-size: .9rem; }
+.wz textarea.form-control { resize: vertical; min-height: 58px; }
+.wz-err { margin: 0 0 10px; padding: 8px 12px; background: var(--tape-soft); border-radius: 4px; }
+.wz-foot { display: flex; align-items: center; gap: 10px; padding: 10px 22px; border-top: 1px solid var(--rule); background: var(--paper); margin-top: 10px; }
+.wz-foot .grow { flex: 1; font-size: .8rem; color: var(--ink-3); }
+.wz-sub { font-family: var(--mono); font-size: .66rem; letter-spacing: .12em; text-transform: uppercase; color: var(--tape); margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center; }
+.wz-sub a, .wz-sub button { font-family: var(--sans); letter-spacing: 0; text-transform: none; font-size: .8rem; font-weight: 600; color: var(--teal); background: none; border: 0; padding: 0; }
+.wz-sub a:disabled, .wz-sub button:disabled { color: var(--ink-3); }
+
+/* segmented radio */
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; background: var(--white); }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label { padding: 7px 12px; font-size: .84rem; cursor: pointer; border-right: 1px solid var(--rule); display: flex; align-items: center; gap: 7px; color: var(--ink-2); }
+.seg label:last-of-type { border-right: 0; }
+.seg label::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--ink-3)); }
+.seg input:checked + label { background: var(--ink); color: var(--paper); }
+.seg input:focus-visible + label { outline: 2px solid var(--teal); outline-offset: -2px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chip { border: 1px dashed var(--rule); background: none; border-radius: 99px; font-size: .74rem; padding: 2px 9px; color: var(--ink-2); }
+.chip:hover { border-color: var(--teal); color: var(--teal); }
+
+/* step 3: batches + freezer */
+.inv { display: grid; grid-template-columns: minmax(0, 1fr) 286px; gap: 22px; }
+.brows { max-height: 300px; overflow: auto; border: 1px solid var(--rule); border-radius: 4px; }
+.brow { display: grid; grid-template-columns: minmax(0, 1.1fr) 132px 72px minmax(0, 1.2fr) 30px; gap: 6px; align-items: center; padding: 6px 8px; border-bottom: 1px dotted var(--rule); }
+.brow:last-child { border-bottom: 0; }
+.brow.head { position: sticky; top: 0; background: var(--paper); z-index: 1; font-family: var(--mono); font-size: .62rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); padding-top: 7px; padding-bottom: 7px; }
+.brow .form-control { padding: 5px 8px; font-size: .84rem; }
+.brow.is-deleted { background: var(--tape-soft); }
+.brow.is-deleted .form-control { text-decoration: line-through; opacity: .55; }
+.brow .x { border: 0; background: none; color: var(--ink-3); width: 28px; height: 28px; border-radius: 6px; }
+.brow .x:hover { color: var(--tape); background: var(--tape-soft); }
+.brow.is-deleted .x { color: var(--teal); }
+.brow.is-new { box-shadow: inset 3px 0 0 var(--teal); background: rgba(14,107,102,.04); }
+#invError { display: block; }
+.wz-locked { font-size: .82rem; color: var(--ink-2); background: var(--paper-2); border-radius: 4px; padding: 8px 12px; margin: -4px 0 12px; }
+.wz-locked i { color: var(--ink-3); margin-right: 6px; }
+#invError[hidden] { display: none !important; }
+.btotal { font-size: .78rem; color: var(--ink-3); margin-top: 6px; display: flex; justify-content: space-between; }
+.btotal b { color: var(--ink); font-family: var(--mono); }
+
+.boxsel { display: flex; gap: 6px; margin-bottom: 8px; }
+.boxsel select { flex: 1; min-width: 0; padding: 6px 30px 6px 10px !important; font-size: .84rem !important; }
+.boxsel .btn { padding: 4px 10px; font-size: .8rem; }
+.newbox { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 14px; padding: 10px 12px 12px; border: 1px dashed var(--teal); border-radius: 4px; background: rgba(14,107,102,.03); }
+.newbox[hidden] { display: none; }
+.newbox .wz-sub { margin: 0 0 2px; justify-content: flex-start; }
+.newbox .nb-hint { font-family: var(--sans, inherit); text-transform: none; letter-spacing: 0; font-size: .74rem; color: var(--ink-3); margin-left: 6px; }
+.newbox .nb-size, .newbox .nb-custom-row { grid-column: span 2; }
+.newbox .nb-where { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.newbox:has(#nbCustom[hidden]) .nb-size { grid-column: 1 / -1; }
+.newbox .form-control, .newbox .form-select { padding: 5px 8px; font-size: .82rem; }
+.newbox .form-select { padding-right: 28px !important; }
+.newbox .nb-wide { grid-column: 1 / -1; }
+.picker-box .cryobox { max-width: calc(var(--cols, 9) * 28px + 20px); margin-inline: auto; }
+.nb-size { display: flex; gap: 6px; align-items: center; font-size: .8rem; color: var(--ink-3); }
+.nb-size select { flex: 1; min-width: 0; }
+.nb-custom { display: flex; align-items: center; gap: 6px; font-size: .78rem; color: var(--ink-3); }
+.nb-custom[hidden] { display: none; }
+.nb-custom .form-control { width: 54px; padding: 5px 6px; }
+.nb-locked { font-family: var(--mono); font-size: .7rem; color: var(--teal); white-space: nowrap; }
+.picker-box .cryobox { gap: clamp(1px, calc(45px / var(--cols, 9)), 5px); font-size: clamp(.45rem, calc(5.4rem / var(--cols, 9) / 1.0), .6rem); }
+.picker-box { border: 1px solid var(--rule); border-radius: 4px; padding: 10px 10px 8px; background: var(--paper); }
+.picker-box.off { opacity: .45; pointer-events: none; }
+.picker-box .cryobox { width: 100%; }
+.picker-box .slot { cursor: pointer; transition: transform .1s; padding: 0; }
+.picker-box .slot:hover:not(.taken) { transform: scale(1.12); border-color: var(--teal); }
+.picker-box .slot.sel { background: var(--teal); border-color: transparent; box-shadow: inset 0 -2px 0 rgba(0,0,0,.18); }
+.picker-box .slot.sel.added { background: var(--moss); }
+.picker-box .slot.removed { border: 1.5px dashed var(--tape); }
+.picker-box .slot.taken { background: var(--rule); border-color: transparent; cursor: not-allowed; }
+.picker-meta { font-family: var(--mono); font-size: .7rem; color: var(--ink-3); margin-top: 6px; display: flex; justify-content: space-between; gap: 8px; }
+.picker-meta a { white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-family: var(--mono); font-size: .64rem; color: var(--ink-3); margin-top: 6px; }
+.legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; background: var(--c); border: 1px solid var(--b, transparent); }
+
+/* step 4: reports */
+.docs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+.doclist { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); border-radius: 4px; max-height: 250px; overflow: auto; }
+.doclist li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 10px; border-bottom: 1px dotted var(--rule); font-size: .84rem; }
+.doclist li:last-child { border-bottom: 0; }
+.doclist li.is-deleted { background: var(--tape-soft); }
+.doclist li.is-deleted .ttl { text-decoration: line-through; opacity: .6; }
+.doclist .ttl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doclist .ttl small { display: block; color: var(--ink-3); font-size: .72rem; }
+.doclist .x { border: 0; background: none; color: var(--ink-3); font-size: .78rem; font-weight: 600; }
+.doclist .x:hover { color: var(--tape); }
+.doclist li.is-deleted .x { color: var(--teal); }
+.drop { border: 1.5px dashed var(--rule); border-radius: 4px; padding: 14px; text-align: center; background: var(--paper); cursor: pointer; transition: border-color .2s, background .2s; display: block; }
+.drop:hover, .drop.over { border-color: var(--teal); background: var(--teal-soft); }
+.drop input { display: none; }
+.drop .fname { font-family: var(--mono); font-size: .8rem; color: var(--teal); margin-top: 4px; }
+
+/* review */
+.rv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.rv section { border: 1px solid var(--rule); border-radius: 4px; padding: 10px 12px; background: var(--paper); }
+.rv h3 { font-family: var(--mono); font-size: .66rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 8px; display: flex; justify-content: space-between; }
+.rv h3 a { color: var(--teal); text-transform: none; letter-spacing: 0; font-size: .74rem; cursor: pointer; }
+.rv dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; font-size: .83rem; }
+.rv dt { color: var(--ink-3); font-weight: 400; }
+.rv dd { margin: 0; word-break: break-word; }
+.rv .none { color: var(--ink-3); font-style: italic; font-size: .84rem; }
+.rv .chg { color: var(--teal); font-weight: 600; }
+.rv .del { color: var(--tape-2); font-weight: 600; }
+.rv-warn { margin-top: 12px; font-size: .84rem; display: flex; flex-direction: column; gap: 6px; }
+.rv-warn div { display: flex; gap: 8px; align-items: baseline; }
+.rv-warn i { color: var(--amber); }
+
+@media (max-width: 1150px) { .wz { grid-template-columns: 1fr; } .wz-steps { position: static; display: flex; overflow-x: auto; gap: 4px; } .wz-steps li::after { display: none; } .wz-steps .d { display: none; } .inv, .docs { grid-template-columns: 1fr; } .rv { grid-template-columns: 1fr; } }
+@media (max-width: 700px) { .wz-grid > [class^="c"] { grid-column: span 6; } .brow { grid-template-columns: 1fr 1fr 60px 30px; } .brow .notes-cell { display: none; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="wz-head">
+  <div>
+    <span class="label">{{ 'Inventory · new record' if is_new else 'Specimen record · #CV-%04d'|format(cell_line.id) }}</span>
+    <h1>{% if is_new %}Register a <em>cell line</em>{% else %}Edit <em>{{ cell_line.name }}</em>{% endif %}</h1>
+  </div>
+  <a href="{{ url_for('cell_line_detail', cell_line_id=cell_line.id) if cell_line else url_for('inventory.cell_lines') }}" class="btn btn-outline-secondary btn-sm">Cancel</a>
+</div>
+
+<form method="POST" enctype="multipart/form-data" class="wz" id="wizard" novalidate>
+  {{ form.hidden_tag() }}
+  <input type="hidden" name="batches_json" id="batches_json">
+  <input type="hidden" name="positions_json" id="positions_json">
+  <input type="hidden" name="doc_delete_json" id="doc_delete_json">
+
+  <ol class="wz-steps" id="steps">
+    <li data-step="0"><button type="button"><span class="n"><span>1</span></span><span class="t">Identity<span class="d">What the line is</span></span></button></li>
+    <li data-step="1"><button type="button"><span class="n"><span>2</span></span><span class="t">Growing &amp; quality<span class="d">Medium, conditions, mycoplasma</span></span></button></li>
+    <li data-step="2"><button type="button"><span class="n"><span>3</span></span><span class="t">{{ 'First batch' if is_new else 'Batches & freezer' }}{% if is_new %}<span class="opt">optional</span>{% endif %}<span class="d">Vials and where they sit</span></span></button></li>
+    <li data-step="3"><button type="button"><span class="n"><span>4</span></span><span class="t">Reports{% if is_new %}<span class="opt">optional</span>{% endif %}<span class="d">Tests and certificates</span></span></button></li>
+    <li data-step="4"><button type="button"><span class="n"><span>5</span></span><span class="t">Review<span class="d">Check and save</span></span></button></li>
+  </ol>
+
+  <div class="wz-card">
+
+    <!-- ═══ 1 · Identity ═══ -->
+    <section class="wz-panel" data-panel="0">
+      <h2>Identity</h2>
+      <p class="lead-s">The essentials anyone needs to recognise this line.</p>
+      {% if details_locked %}<div class="wz-locked"><i class="fas fa-lock"></i> You can manage vials and reports for this line, but not change these details. Ask the owner if something here is wrong.</div>{% endif %}
+      <div class="wz-grid">
+        <div class="c3">
+          <label class="form-label" for="name">Cell line name<span class="req">*</span></label>
+          {{ form.name(class=cls(form.name), id='name', required=True, maxlength=100, placeholder='e.g. HeLa, HEK293T', autofocus=is_new) }}
+          {{ err(form.name) }}
+        </div>
+        <div class="c3">
+          <label class="form-label" for="source">Source / catalogue no.<span class="req">*</span></label>
+          {{ form.source(class=cls(form.source), id='source', required=True, maxlength=100, placeholder='e.g. ATCC CCL-2', list='sourceList') }}
+          <datalist id="sourceList"><option value="ATCC "><option value="ECACC "><option value="DSMZ "><option value="JCRB "><option value="Collaborator: "><option value="Derived in-house"></datalist>
+          {{ err(form.source) }}
+        </div>
+        <div class="c2">
+          <label class="form-label" for="species">Species<span class="req">*</span></label>
+          {{ form.species(class='form-select' ~ (' is-invalid' if form.species.errors), id='species', required=True) }}
+          {{ err(form.species) }}
+        </div>
+        <div class="c2">
+          <label class="form-label" for="cell_type">Cell type<span class="req">*</span></label>
+          {{ form.cell_type(class=cls(form.cell_type), id='cell_type', required=True, maxlength=100, placeholder='e.g. Epithelial', list='typeList') }}
+          <datalist id="typeList"><option value="Epithelial"><option value="Fibroblast"><option value="Lymphoblast"><option value="T lymphocyte"><option value="Macrophage"><option value="Stem cell"><option value="Endothelial"><option value="Neuronal"></datalist>
+          {{ err(form.cell_type) }}
+        </div>
+        <div class="c2">
+          <label class="form-label" for="passage_number">Current passage<span class="req">*</span></label>
+          {{ form.passage_number(class=cls(form.passage_number), id='passage_number', type='number', min=0, max=500, required=True, placeholder='0') }}
+          {{ err(form.passage_number) }}
+        </div>
+        <div class="c6">
+          <label class="form-label" for="genetic_modification">Genetic modification <span class="hint">leave blank for wild type</span></label>
+          {{ form.genetic_modification(class=cls(form.genetic_modification), id='genetic_modification', rows=2, placeholder='e.g. Stable GFP reporter, CRISPR KO of TP53') }}
+          {{ err(form.genetic_modification) }}
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══ 2 · Growing & quality ═══ -->
+    <section class="wz-panel" data-panel="1">
+      <h2>Growing &amp; quality</h2>
+      <p class="lead-s">How to keep it alive, and whether it's clean.</p>
+      {% if details_locked %}<div class="wz-locked"><i class="fas fa-lock"></i> You can manage vials and reports for this line, but not change these details. Ask the owner if something here is wrong.</div>{% endif %}
+      <div class="wz-grid">
+        <div class="c3">
+          <label class="form-label" for="growth_medium">Growth medium</label>
+          {{ form.growth_medium(class=cls(form.growth_medium), id='growth_medium', list='mediumList', placeholder='e.g. DMEM + 10% FBS') }}
+          <datalist id="mediumList"><option value="DMEM + 10% FBS"><option value="RPMI-1640 + 10% FBS"><option value="MEM + 10% FBS"><option value="DMEM/F-12 + 10% FBS"><option value="Ham's F-12K + 10% FBS"><option value="McCoy's 5A + 10% FBS"></datalist>
+        </div>
+        <div class="c3">
+          <label class="form-label" for="doubling_time">Doubling time</label>
+          {{ form.doubling_time(class=cls(form.doubling_time), id='doubling_time', placeholder='e.g. 24 h') }}
+        </div>
+        <div class="c3">
+          <label class="form-label" for="culture_conditions">Culture conditions</label>
+          {{ form.culture_conditions(class=cls(form.culture_conditions), id='culture_conditions', rows=2, placeholder='e.g. 37 °C, 5% CO₂, humidified') }}
+          <div class="chips" data-target="culture_conditions">
+            <button type="button" class="chip">37 °C, 5% CO₂</button><button type="button" class="chip">Adherent</button><button type="button" class="chip">Suspension</button><button type="button" class="chip">Split 1:5 twice a week</button>
+          </div>
+        </div>
+        <div class="c3">
+          <span class="form-label d-block">Mycoplasma status<span class="req">*</span></span>
+          <div class="seg" role="radiogroup" aria-label="Mycoplasma status">
+            {% for value, label, color in [('not_tested', 'Not tested', 'var(--ink-3)'), ('negative', 'Negative', 'var(--moss)'), ('positive', 'Positive', 'var(--tape)')] %}
+              <input type="radio" name="contamination_status" id="cs_{{ value }}" value="{{ value }}" {{ 'checked' if (form.contamination_status.data or 'not_tested') == value }}>
+              <label for="cs_{{ value }}" style="--c: {{ color }}">{{ label }}</label>
+            {% endfor %}
+          </div>
+          <div class="form-text">Attach the test report in step 4.</div>
+          {{ err(form.contamination_status) }}
+        </div>
+        <div class="c2">
+          <label class="form-label" for="description">Description</label>
+          {{ form.description(class=cls(form.description), id='description', rows=2, placeholder='Origin, disease, donor…') }}
+        </div>
+        <div class="c2">
+          <label class="form-label" for="special_properties">Special properties</label>
+          {{ form.special_properties(class=cls(form.special_properties), id='special_properties', rows=2, placeholder='e.g. High transfection efficiency') }}
+        </div>
+        <div class="c2">
+          <label class="form-label" for="applications">Applications</label>
+          {{ form.applications(class=cls(form.applications), id='applications', rows=2, placeholder='e.g. Protein production, viral packaging') }}
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══ 3 · Batches & freezer ═══ -->
+    <section class="wz-panel" data-panel="2">
+      <h2>{{ 'First batch' if is_new else 'Batches & freezer' }}{% if is_new %} <span class="text-muted fw-normal" style="font-size:.9rem">· optional</span>{% endif %}</h2>
+      <p class="lead-s">{{ 'Record the vials you froze and click where they sit. Skip this if nothing is frozen yet.' if is_new else 'Change counts, add or remove batches, and click slots to add, move or remove vials.' }}</p>
+      {{ serr('batches') }}{{ serr('positions') }}
+      <div class="invalid-feedback wz-err" id="invError" role="alert" hidden></div>
+      <div class="inv">
+        <div>
+          <div class="wz-sub">Batches <button type="button" id="addBatch" {{ 'disabled' if not can.create_batch }}>+ Add batch</button></div>
+          <div class="brows" id="batchRows">
+            <div class="brow head"><span>Batch / lot</span><span>Frozen on</span><span>Vials</span><span class="notes-cell">Notes</span><span></span></div>
+          </div>
+          <div class="btotal"><span id="batchHint">Stock is the sum of vials in every batch.</span><span><b id="vialTotal">0</b> vials</span></div>
+          {% if inventory.loose %}<div class="small text-muted mt-2"><i class="fas fa-circle-info"></i> Kept as they are (not on the box grid): {{ inventory.loose|join('; ') }}</div>{% endif %}
+          <div class="newbox" id="newBox" hidden>
+            <div class="wz-sub nb-wide">New box <span class="nb-hint">where it sits and how many positions it has</span></div>
+            <div class="nb-where" id="nbWhere">
+              <div class="pp-field" data-place="room"></div>
+              <div class="pp-field" data-place="freezer"></div>
+              <div class="pp-field" data-place="rack"></div>
+              <div class="pp-field" data-place="box"></div>
+            </div>
+            <div class="nb-size">
+              <select class="form-select" id="nbSize" aria-label="Box size" title="Box size">
+                {% for r, c, name in box_presets %}<option value="{{ r }}x{{ c }}">{{ r }} × {{ c }} · {{ name }}</option>{% endfor %}
+                <option value="custom">Custom size…</option>
+              </select>
+              <span class="nb-locked" id="nbLocked" hidden></span>
+            </div>
+            <span class="nb-custom nb-custom-row" id="nbCustom" hidden>
+              Rows <input type="number" class="form-control" id="nbRows" min="1" max="{{ max_rows }}" value="9" aria-label="Rows"> ×
+              Columns <input type="number" class="form-control" id="nbCols" min="1" max="{{ max_cols }}" value="9" aria-label="Columns">
+            </span>
+          </div>
+        </div>
+
+        <div>
+          <div class="wz-sub">Freezer <span id="posSummary" style="font-family:var(--mono);font-size:.66rem;color:var(--ink-3);letter-spacing:0"></span></div>
+          <div class="boxsel">
+            <select class="form-select" id="boxSelect" aria-label="Choose a freezer box"></select>
+            <button type="button" class="btn btn-outline-secondary" id="addBox" title="Add another box" {{ 'disabled' if not can.create_storage }}><i class="fas fa-plus"></i> Box</button>
+          </div>
+          <div class="picker-box off" id="pickerBox">
+            <div class="cryobox" id="pickGrid" aria-label="Box layout"></div>
+            <div class="picker-meta"><span id="pickCount">Add a box to place vials</span><a href="#" id="autoFill">auto-fill</a></div>
+          </div>
+          <div class="legend"><span style="--c:var(--teal)">this line</span>{% if not is_new %}<span style="--c:var(--moss)">adding</span><span style="--c:transparent;--b:var(--tape)">removing</span>{% endif %}<span style="--c:var(--rule)">other line</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══ 4 · Reports ═══ -->
+    <section class="wz-panel" data-panel="3">
+      <h2>Reports{% if is_new %} <span class="text-muted fw-normal" style="font-size:.9rem">· optional</span>{% endif %}</h2>
+      <p class="lead-s">A mycoplasma test and an STR profile prove the line is clean and is what it says it is.</p>
+      {{ serr('doc_file') }}{{ serr('doc_type') }}
+      <div class="docs">
+        <div>
+          <div class="wz-sub">On file</div>
+          {% if inventory.documents %}
+          <ul class="doclist" id="docList">
+            {% for d in inventory.documents %}
+            <li data-id="{{ d.id }}">
+              <span class="badge {{ 'bg-success' if d.document_type == 'mycoplasma' else ('bg-info' if d.document_type == 'str_auth' else 'bg-secondary') }}">{{ dict(doc_types).get(d.document_type, 'Other') }}</span>
+              <span class="ttl">{{ d.title }}<small>{{ d.date }}</small></span>
+              {% if can.delete_document or d.user_id == current_user.id %}<button type="button" class="x" data-del>Remove</button>{% else %}<span></span>{% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="small text-muted mb-0">{{ 'Nothing uploaded yet.' if not is_new else 'Reports you upload appear here.' }}</p>
+          {% endif %}
+        </div>
+        <div>
+          <div class="wz-sub">Upload {{ 'a report' if is_new else 'another' }}</div>
+          {% if can.upload_document %}
+          <div class="seg mb-2">
+            {% for value, label in doc_types %}
+              <input type="radio" name="doc_type" id="dt_{{ value }}" value="{{ value }}" {{ 'checked' if setup.get('doc_type', 'mycoplasma') == value }}>
+              <label for="dt_{{ value }}" style="--c: {{ {'mycoplasma': 'var(--moss)', 'str_auth': 'var(--sky)', 'certificate': 'var(--amber)'}.get(value, 'var(--ink-3)') }}">{{ {'mycoplasma': 'Mycoplasma', 'str_auth': 'STR', 'certificate': 'Certificate'}.get(value, 'Other') }}</label>
+            {% endfor %}
+          </div>
+          <label class="drop" id="drop">
+            <input type="file" name="doc_file" id="doc_file" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx">
+            <i class="fas fa-file-arrow-up" style="font-size:1.3rem;color:var(--ink-3)"></i>
+            <div class="mt-1 small"><b>Choose a file</b> or drop it here · PDF, image or Word</div>
+            <div class="fname" id="fname"></div>
+          </label>
+          <div class="wz-grid mt-2">
+            <div class="c3"><input class="form-control" id="doc_title" name="doc_title" value="{{ setup.get('doc_title', '') }}" maxlength="100" placeholder="Title (defaults to the type)" aria-label="Report title"></div>
+            <div class="c3"><input class="form-control" id="doc_description" name="doc_description" value="{{ setup.get('doc_description', '') }}" placeholder="Notes, e.g. MycoAlert ratio 0.6" aria-label="Report notes"></div>
+          </div>
+          {% if setup_errors and setup.get('doc_title') %}<div class="form-text">Browsers forget files after a failed save. Please choose it again.</div>{% endif %}
+          {% else %}<p class="small text-muted">You don't have permission to upload reports for this line.</p>{% endif %}
+        </div>
+      </div>
+    </section>
+
+    <!-- ═══ 5 · Review ═══ -->
+    <section class="wz-panel" data-panel="4">
+      <h2>Review</h2>
+      <p class="lead-s">{{ 'Nothing is saved until you press the button below. Everything is stored together.' if is_new else 'Only the changes listed here are saved, all at once.' }}</p>
+      <div class="rv" id="review"></div>
+      <div class="rv-warn" id="reviewWarn"></div>
+    </section>
+
+    <div class="wz-foot">
+      <button type="button" class="btn btn-outline-secondary" id="back">Back</button>
+      <span class="grow" id="stepInfo"></span>
+      <button type="button" class="btn btn-outline-secondary" id="skip" hidden>Skip</button>
+      <button type="button" class="btn btn-dark" id="next">Continue</button>
+      <button type="submit" class="btn btn-dark" id="save" hidden>{{ 'Register cell line' if is_new else 'Save changes' }}</button>
+    </div>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/place_picker.js') }}"></script>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const form = $('wizard');
+  const panels = [...form.querySelectorAll('.wz-panel')];
+  const steps = [...document.querySelectorAll('#steps li')];
+  const last = panels.length - 1;
+  const isNew = {{ is_new|tojson }};
+  const can = {{ can|tojson }};
+  const optional = isNew ? [2, 3] : [];
+  const original = {{ inventory|tojson }};          // what is stored now (edit) or a blank row (new)
+  const stored = {{ stored|tojson }};              // database state, to show what will change
+  let current = 0, reached = isNew ? 0 : last;
+
+  /* ───────── batches ───────── */
+  const batches = (original.batches || []).map(b => ({ ...b, delete: !!b.delete }));
+  const storedBatch = Object.fromEntries((stored.batches || []).map(b => [b.id, b]));
+  const rowsEl = $('batchRows');
+  function batchRow(b, i) {
+    const isOld = b.id != null, editable = isOld ? can.edit_batch : can.create_batch;
+    const div = document.createElement('div');
+    div.className = 'brow' + (b.delete ? ' is-deleted' : '') + (isOld ? '' : ' is-new');
+    div.innerHTML = `
+      <span class="num-cell"><input class="form-control" data-f="batch_number" maxlength="50" placeholder="e.g. HEK-02" value="${esc(b.batch_number)}"></span>
+      <input type="date" class="form-control" data-f="cryopreservation_date" max="{{ today }}" value="${esc(b.cryopreservation_date)}">
+      <input type="number" class="form-control" data-f="vial_count" min="${isOld ? 0 : 1}" max="10000" placeholder="0" value="${esc(b.vial_count)}">
+      <input class="form-control notes-cell" data-f="expansion_details" placeholder="cells/vial, freezing mix" value="${esc(b.expansion_details)}">
+      <button type="button" class="x" title="${b.delete ? 'Undo remove' : 'Remove batch'}" ${(isOld ? can.delete_batch : true) ? '' : 'disabled'}>
+        <i class="fas ${b.delete ? 'fa-rotate-left' : 'fa-xmark'}"></i></button>`;
+    div.querySelectorAll('input').forEach(inp => {
+      inp.disabled = !editable || b.delete;
+      inp.addEventListener('input', () => { b[inp.dataset.f] = inp.value; syncBatches(); });
+    });
+    div.querySelector('.x').addEventListener('click', () => {
+      if (isOld) b.delete = !b.delete; else batches.splice(i, 1);
+      if (!batches.some(x => !x.delete) && isNew) batches.push({ id: null, batch_number: '', cryopreservation_date: '', vial_count: '', expansion_details: '' });
+      renderBatches();
+    });
+    return div;
+  }
+  function renderBatches() {
+    rowsEl.querySelectorAll('.brow:not(.head)').forEach(r => r.remove());
+    batches.forEach((b, i) => rowsEl.appendChild(batchRow(b, i)));
+    syncBatches();
+  }
+  const totalVials = () => batches.filter(b => !b.delete).reduce((s, b) => s + (parseInt(b.vial_count, 10) || 0), 0);
+  function syncBatches() {
+    $('batches_json').value = JSON.stringify(batches.map(b => ({ ...b, vial_count: b.vial_count === '' ? '' : b.vial_count })));
+    $('vialTotal').textContent = totalVials();
+    paint(); markChanged();
+  }
+  $('addBatch').addEventListener('click', () => {
+    batches.unshift({ id: null, batch_number: '', cryopreservation_date: '', vial_count: '', expansion_details: '' });
+    renderBatches(); rowsEl.querySelector('.brow:not(.head) input').focus();
+  });
+
+  /* ───────── freezer boxes ───────── */
+  const taken = {{ occupancy.taken|tojson }};
+  const sizes = {{ occupancy.sizes|tojson }};       // boxes the lab already has: their size is fixed here
+  const key = b => [b.room, b.freezer, b.rsb].map(s => (s || '').trim().toLowerCase()).join('|');
+  const boxes = (original.boxes || []).map(b => ({ ...b, rows: b.rows || 9, cols: b.cols || 9, positions: new Set(b.positions || []) }));
+  const dims = b => sizes[key(b)] || [b.rows || 9, b.cols || 9];
+  const rowName = i => String.fromCharCode(65 + i);
+  function buildGrid(rows, cols) {
+    grid.style.setProperty('--cols', cols);
+    let html = '<span></span>';
+    for (let c = 1; c <= cols; c++) html += `<span class="axis">${c}</span>`;
+    for (let r = 0; r < rows; r++) {
+      html += `<span class="axis">${rowName(r)}</span>`;
+      for (let c = 1; c <= cols; c++) html += `<button type="button" class="slot" data-pos="${rowName(r)}${c}"></button>`;
+    }
+    grid.innerHTML = html; grid.dataset.dims = rows + 'x' + cols;
+  }
+  function fitPositions(b) {             // drop picks that a smaller size no longer has
+    const [rows, cols] = dims(b);
+    [...b.positions].forEach(p => { const r = p.charCodeAt(0) - 65, c = +p.slice(1); if (r >= rows || c > cols) b.positions.delete(p); });
+  }
+  const storedSet = new Set();
+  (stored.boxes || []).forEach(b => (b.positions || []).forEach(p => storedSet.add(key(b) + '#' + p)));
+  let cur = boxes.length ? 0 : -1;
+  const sel = $('boxSelect'), grid = $('pickGrid');
+  const label = b => ((b.freezer || b.room) ? `${b.freezer || '?'} · ${b.rsb || 'new box'}` : 'New box') + ` · ${dims(b).join('×')}`;
+  function renderSelect() {
+    sel.innerHTML = boxes.length ? boxes.map((b, i) => `<option value="${i}">${esc(label(b))} (${b.positions.size})</option>`).join('')
+                                 : '<option value="-1">No boxes yet</option>';
+    sel.value = String(cur); sel.disabled = !boxes.length;
+  }
+  function showNewBoxFields() {
+    const b = boxes[cur], show = b && !b.existing;
+    $('newBox').hidden = !show;
+    if (show) {
+      const [rack, bx] = (b.rsb || '').match(/^Rack (.*), Box (.*)$/)?.slice(1) || ['', ''];
+      picker.set({ room: b.room, freezer: b.freezer, rack, box: bx });
+      syncSize();
+    }
+  }
+  function syncSize() {                  // size controls for a box being added
+    const b = boxes[cur]; if (!b || b.existing) return;
+    const fixed = sizes[key(b)];
+    $('nbSize').hidden = !!fixed; $('nbLocked').hidden = !fixed;
+    if (fixed) { $('nbLocked').textContent = `Existing box · ${fixed[0]} × ${fixed[1]}`; $('nbCustom').hidden = true; return; }
+    const v = `${b.rows}x${b.cols}`;
+    const preset = [...$('nbSize').options].some(o => o.value === v);
+    $('nbSize').value = preset && !b.custom ? v : 'custom';
+    $('nbCustom').hidden = $('nbSize').value !== 'custom';
+    $('nbRows').value = b.rows; $('nbCols').value = b.cols;
+  }
+  $('nbSize').addEventListener('change', () => {
+    const b = boxes[cur]; if (!b) return;
+    b.custom = $('nbSize').value === 'custom';
+    if (!b.custom) [b.rows, b.cols] = $('nbSize').value.split('x').map(Number);
+    syncSize(); fitPositions(b); renderSelect(); paint();
+    if (b.custom) $('nbRows').focus();
+  });
+  ['nbRows', 'nbCols'].forEach(id => $(id).addEventListener('input', () => {
+    const b = boxes[cur]; if (!b) return;
+    const clamp = (el) => Math.max(1, Math.min(+el.value || 1, +el.max));
+    b.rows = clamp($('nbRows')); b.cols = clamp($('nbCols'));
+    fitPositions(b); renderSelect(); paint();
+  }));
+  // Room → freezer → rack → box dropdowns from the lab's saved places (+ New … to type one)
+  const picker = PlacePicker($('nbWhere'), {{ places|tojson }}, { boxMode: 'pick', onChange(v) {
+    const b = boxes[cur]; if (!b) return;
+    const rsb = v.rack && v.box ? `Rack ${v.rack}, Box ${v.box}` : '';
+    const k = [v.room, v.freezer, rsb].map(x => (x || '').trim().toLowerCase()).join('|');
+    const other = rsb ? boxes.findIndex(x => x !== b && key(x) === k) : -1;
+    if (other >= 0) {                    // this line already has vials in that box: switch to it
+      const target = boxes[other];
+      if (!b.positions.size) boxes.splice(cur, 1);
+      cur = boxes.indexOf(target);
+      renderSelect(); showNewBoxFields(); paint(); return;
+    }
+    b.room = v.room; b.freezer = v.freezer; b.rsb = rsb;
+    if (v.existingBox) { b.rows = v.existingBox.rows; b.cols = v.existingBox.cols; }
+    fitPositions(b); syncSize(); renderSelect(); paint();
+  } });
+  sel.addEventListener('change', () => { cur = +sel.value; showNewBoxFields(); paint(); });
+  $('addBox').addEventListener('click', () => {
+    boxes.push({ room: '', freezer: '', rsb: '', rows: 9, cols: 9, positions: new Set(), existing: false });
+    cur = boxes.length - 1; renderSelect(); showNewBoxFields(); paint();
+    picker.focus();
+  });
+  const totalPositions = () => boxes.reduce((s, b) => s + b.positions.size, 0) + {{ inventory.loose|length }};
+  function paint() {
+    const b = boxes[cur];
+    const ready = b && b.room && b.freezer && b.rsb;
+    $('pickerBox').classList.toggle('off', !ready);
+    const occ = (ready && taken[key(b)]) || {};
+    const [rows, cols] = b ? dims(b) : [9, 9];
+    if (grid.dataset.dims !== rows + 'x' + cols) buildGrid(rows, cols);
+    grid.querySelectorAll('.slot').forEach(s => {
+      const p = s.dataset.pos, who = occ[p], mine = ready && b.positions.has(p);
+      const wasStored = ready && storedSet.has(key(b) + '#' + p);
+      s.classList.toggle('taken', !!who);
+      s.classList.toggle('sel', !!mine);
+      s.classList.toggle('added', !!mine && !wasStored && !isNew);
+      s.classList.toggle('removed', !mine && wasStored);
+      s.disabled = !!who || (mine ? !(wasStored ? (can.delete_storage || can.edit_storage) : true) : !(can.create_storage || can.edit_storage));
+      s.title = who ? `${p} · ${who}` : mine ? `${p} · this line${wasStored ? '' : ' (adding)'}` : wasStored ? `${p} · removing` : `${p} · free`;
+    });
+    const n = totalPositions(), v = totalVials();
+    $('pickCount').textContent = !b ? 'Add a box to place vials' : !ready ? 'Fill in room, freezer, rack and box' :
+      `${b.positions.size} here · ${Object.keys(occ).length} taken · ${rows * cols - b.positions.size - Object.keys(occ).length} free`;
+    $('posSummary').textContent = `${n} placed of ${v} vials`;
+    $('posSummary').style.color = n > v ? 'var(--tape)' : '';
+    if (!$('invError').hidden && !inventoryProblem()) $('invError').hidden = true;
+    $('positions_json').value = JSON.stringify(boxes.filter(x => x.positions.size).map(x => ({ room: x.room, freezer: x.freezer, rsb: x.rsb, rows: dims(x)[0], cols: dims(x)[1], positions: [...x.positions] })));
+    markChanged();
+  }
+  grid.addEventListener('click', e => {
+    const s = e.target.closest('.slot'); if (!s || s.disabled) return;
+    const b = boxes[cur], p = s.dataset.pos;
+    if (b.positions.has(p)) b.positions.delete(p);
+    else {
+      b.positions.add(p);
+      if (isNew && totalPositions() > totalVials()) {     // first registration: the batch grows with the picks
+        const row = batches.find(x => !x.delete); if (row) { row.vial_count = String((parseInt(row.vial_count, 10) || 0) + 1); renderBatches(); }
+      }
+    }
+    renderSelect(); paint();
+  });
+  $('autoFill').addEventListener('click', e => {
+    e.preventDefault();
+    const b = boxes[cur]; if (!b) return;
+    let room = totalVials() - totalPositions();
+    for (const s of grid.querySelectorAll('.slot:not(.taken):not(.sel)')) { if (room <= 0) break; if (!s.disabled) { b.positions.add(s.dataset.pos); room--; } }
+    renderSelect(); paint();
+  });
+
+  /* ───────── reports ───────── */
+  const docDelete = new Set();
+  document.querySelectorAll('#docList [data-del]').forEach(btn => btn.addEventListener('click', () => {
+    const li = btn.closest('li'), id = +li.dataset.id;
+    docDelete.has(id) ? docDelete.delete(id) : docDelete.add(id);
+    li.classList.toggle('is-deleted', docDelete.has(id));
+    btn.textContent = docDelete.has(id) ? 'Undo' : 'Remove';
+    $('doc_delete_json').value = JSON.stringify([...docDelete]); markChanged();
+  }));
+  const file = $('doc_file'), drop = $('drop');
+  if (file) {
+    const showName = () => { $('fname').textContent = file.files[0] ? file.files[0].name : ''; markChanged(); refreshSkip(); };
+    file.addEventListener('change', showName);
+    ['dragover', 'dragenter'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', e => { if (e.dataTransfer.files.length) { file.files = e.dataTransfer.files; showName(); } });
+  }
+
+  /* ───────── changes (edit) ───────── */
+  function diff() {
+    const added = batches.filter(b => b.id == null && !b.delete && (b.batch_number || b.vial_count));
+    const removed = batches.filter(b => b.id != null && b.delete);
+    const changed = batches.filter(b => b.id != null && !b.delete && ['batch_number', 'vial_count', 'cryopreservation_date', 'expansion_details']
+      .some(k => String(b[k] ?? '') !== String(storedBatch[b.id]?.[k] ?? '')));
+    const now = new Set(); boxes.forEach(b => b.positions.forEach(p => now.add(key(b) + '#' + p)));
+    const posAdd = [...now].filter(k => !storedSet.has(k)).length, posDel = [...storedSet].filter(k => !now.has(k)).length;
+    return { added, removed, changed, posAdd, posDel, docDel: docDelete.size, upload: !!(file && file.files.length) };
+  }
+  function markChanged() {
+    if (isNew) return;
+    const d = diff();
+    steps[2].classList.toggle('changed', !!(d.added.length || d.removed.length || d.changed.length || d.posAdd || d.posDel));
+    steps[3].classList.toggle('changed', !!(d.docDel || d.upload));
+  }
+
+  /* ───────── wizard navigation ───────── */
+  function validStep(i) {
+    for (const f of [...panels[i].querySelectorAll('input, select, textarea')].filter(f => f.willValidate && !f.disabled)) {
+      if (!f.checkValidity()) { f.reportValidity(); return false; }
+    }
+    if (i === 2) {
+      const msg = inventoryProblem();
+      $('invError').hidden = !msg; $('invError').textContent = msg || '';
+      if (msg) { if (current !== 2) go(2); return false; }
+    }
+    return true;
+  }
+  function inventoryProblem() {
+    const named = batches.filter(b => !b.delete && (b.vial_count !== '' || b.id != null));
+    if (named.some(b => !String(b.batch_number || '').trim())) return 'Every batch needs a number or label.';
+    const nums = named.map(b => String(b.batch_number).trim().toLowerCase());
+    if (new Set(nums).size !== nums.length) return 'Two batches have the same number.';
+    if (boxes.some(b => b.positions.size && !(b.room && b.freezer && b.rsb))) return 'Fill in room, freezer, rack and box for every box with vials.';
+    const n = totalPositions(), v = totalVials();
+    if (n > v && (isNew ? n : diff().posAdd || diff().removed.length || diff().changed.length))
+      return `${n} positions but only ${v} vials in the batches. Add vials to a batch, or remove some positions.`;
+    return '';
+  }
+  const filled = i => i === 2 ? (batches.some(b => b.batch_number || b.vial_count) || totalPositions() > 0)
+                    : i === 3 ? !!(file && file.files.length) || docDelete.size > 0 : true;
+  function refreshSkip() { $('skip').hidden = !(optional.includes(current) && !filled(current)); }
+  function go(i) {
+    current = Math.max(0, Math.min(i, last));
+    reached = Math.max(reached, current);
+    panels.forEach((p, k) => p.classList.toggle('active', k === current));
+    steps.forEach((s, k) => {
+      s.classList.toggle('current', k === current);
+      s.classList.toggle('done', k < reached && k !== current && !s.classList.contains('has-error'));
+      s.querySelector('button').disabled = k > reached;
+    });
+    $('back').style.visibility = current ? 'visible' : 'hidden';
+    $('next').hidden = current === last;
+    $('save').hidden = current !== last;
+    $('next').textContent = current === last - 1 ? 'Review' : 'Continue';
+    $('stepInfo').textContent = `Step ${current + 1} of ${panels.length}`;
+    refreshSkip();
+    if (current === last) buildReview();
+  }
+  $('next').addEventListener('click', () => { if (validStep(current)) go(current + 1); });
+  $('skip').addEventListener('click', () => go(current + 1));
+  $('back').addEventListener('click', () => go(current - 1));
+  steps.forEach((s, k) => s.querySelector('button').addEventListener('click', () => {
+    if (k <= current || [...Array(k).keys()].every(j => j < current || validStep(j))) go(k);
+  }));
+  panels.forEach(p => p.addEventListener('input', refreshSkip));
+  form.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT' && current !== last) { e.preventDefault(); $('next').click(); }
+  });
+  form.addEventListener('submit', e => {
+    for (let i = 0; i < last; i++) if (!validStep(i)) { e.preventDefault(); go(i); return; }
+    $('save').disabled = true; $('save').textContent = 'Saving…';
+  });
+  document.querySelectorAll('.chips').forEach(box => box.addEventListener('click', e => {
+    if (!e.target.classList.contains('chip')) return;
+    const t = $(box.dataset.target), v = e.target.textContent;
+    if (!t.value.includes(v)) t.value = t.value.trim() ? t.value.trim().replace(/[,;]?$/, ', ') + v : v;
+  }));
+
+  /* ───────── review ───────── */
+  const val = id => ($(id) && $(id).value.trim()) || '';
+  const optText = id => { const el = $(id); return el && el.selectedOptions ? el.selectedOptions[0].text : ''; };
+  const radio = n => { const r = form.querySelector(`input[name="${n}"]:checked`); return r ? r.nextElementSibling.textContent : ''; };
+  function block(title, step, rows, emptyText = 'Skipped') {
+    const body = rows.filter(r => r[1] !== '' && r[1] != null).map(([k, v, cls]) => `<dt>${k}</dt><dd class="${cls || ''}">${esc(v)}</dd>`).join('');
+    return `<section><h3>${title}<a data-go="${step}">edit</a></h3>${body ? `<dl>${body}</dl>` : `<span class="none">${emptyText}</span>`}</section>`;
+  }
+  function buildReview() {
+    let html = block('Identity', 0, [['Name', val('name')], ['Source', val('source')], ['Species', optText('species')],
+      ['Cell type', val('cell_type')], ['Passage', val('passage_number') !== '' ? 'P' + val('passage_number') : ''], ['Modification', val('genetic_modification') || 'Wild type']]);
+    html += block('Growing & quality', 1, [['Medium', val('growth_medium')], ['Conditions', val('culture_conditions')],
+      ['Doubling', val('doubling_time')], ['Mycoplasma', radio('contamination_status')]]);
+    const d = diff(), warn = [], v = totalVials(), n = totalPositions();
+    const plural = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+    if (isNew) {
+      const b = batches.filter(x => !x.delete && (x.batch_number || x.vial_count));
+      html += block('Vials, freezer & reports', 2, [
+        ['Batches', b.map(x => `${x.batch_number || '?'} (${x.vial_count || 0})`).join(', ')],
+        ['Placed', n ? `${n} of ${v} vials in ${boxes.filter(x => x.positions.size).length} box(es)` : ''],
+        ['Report', d.upload ? `${radio('doc_type')}: ${file.files[0].name}` : '']]);
+      if (!v) warn.push('No batch yet, so stock will show as 0 vials. You can add a batch later.');
+      else if (n < v) warn.push(`${v - n} of ${v} vials have no freezer position yet.`);
+      if (form.querySelector('#cs_negative:checked') && !d.upload) warn.push('Marked negative without a test report. The record will ask for one.');
+    } else {
+      html += block('Changes to vials, freezer & reports', 2, [
+        ['Batches added', d.added.map(x => x.batch_number).join(', '), 'chg'],
+        ['Batches changed', d.changed.map(x => x.batch_number).join(', '), 'chg'],
+        ['Batches removed', d.removed.map(x => x.batch_number).join(', '), 'del'],
+        ['Positions', [d.posAdd ? '+' + d.posAdd : '', d.posDel ? '−' + d.posDel : ''].filter(Boolean).join(' / '), d.posDel ? 'del' : 'chg'],
+        ['Reports', [d.upload ? '1 uploaded' : '', d.docDel ? plural(d.docDel, 'removed').replace(/^(\d+) removed/, '$1 removed') : ''].filter(Boolean).join(', '), d.docDel ? 'del' : 'chg'],
+        ['Stock after', `${v} vials, ${n} placed`]], 'No inventory changes');
+      if (d.removed.length) warn.push(`Removing ${plural(d.removed.length, 'batch')} deletes ${d.removed.reduce((s, x) => s + (+x.vial_count || 0), 0)} vials from the record.`);
+      if (d.docDel) warn.push(`Removed reports are deleted with their files.`);
+      if (n < v) warn.push(`${v - n} of ${v} vials have no freezer position.`);
+    }
+    if (form.querySelector('#cs_positive:checked')) warn.push('Marked mycoplasma positive. The line will be flagged as not ready to use.');
+    $('review').innerHTML = html;
+    $('reviewWarn').innerHTML = warn.map(w => `<div><i class="fas fa-triangle-exclamation"></i><span>${esc(w)}</span></div>`).join('');
+    $('review').querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', () => go(+a.dataset.go)));
+  }
+
+  /* ───────── start ───────── */
+  renderBatches(); renderSelect(); showNewBoxFields(); paint();
+  let firstErr = -1;
+  panels.forEach((p, k) => { if (p.querySelector('.is-invalid, .invalid-feedback.d-block:not([hidden])')) { steps[k].classList.add('has-error'); if (firstErr < 0) firstErr = k; } });
+  const detailsLocked = {{ details_locked|tojson }};
+  if (detailsLocked) [0, 1].forEach(k => panels[k].querySelectorAll('input, select, textarea, button.chip').forEach(f => { f.disabled = true; }));
+  // Deep links from the record page: ?step=3 opens Batches & freezer, &box=<room|freezer|box> picks that box
+  const startBox = {{ start_box|tojson }}.toLowerCase();
+  if (startBox) { const i = boxes.findIndex(b => key(b) === startBox); if (i >= 0) { cur = i; renderSelect(); showNewBoxFields(); paint(); } }
+  let startStep = {{ (start_step or 0)|tojson }} - 1;
+  if (isNew || startStep < 0 || startStep > last) startStep = detailsLocked ? 2 : 0;
+  if (firstErr >= 0) { reached = last; go(firstErr); } else go(startStep);
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Labels · {{ cell_line.name }}{% endblock %}
+
+{% block styles %}
+<style>
+  .sheet-page { background: #fff; border: 1px solid var(--rule); padding: 10mm; display: grid; grid-template-columns: repeat(auto-fill, 52mm); gap: 3mm; justify-content: start; }
+  .vlabel { width: 52mm; height: 24mm; border: 1px dashed #BDB6A6; border-radius: 2mm; padding: 1.6mm 2mm; display: grid; grid-template-columns: 19mm 1fr; gap: 2mm; align-items: center; overflow: hidden; break-inside: avoid; background: #fff; }
+  .vlabel svg { width: 19mm; height: 19mm; display: block; }
+  .vlabel .t { font-family: var(--mono); font-size: 6.6pt; line-height: 1.32; color: #000; min-width: 0; }
+  .vlabel .t b { display: block; font-family: var(--sans); font-size: 8.6pt; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vlabel .pos { display: inline-block; background: #000; color: #fff; padding: 0 1.2mm; border-radius: 1mm; font-weight: 500; }
+  @media print {
+    @page { size: A4; margin: 8mm; }
+    .sheet-page { border: 0; padding: 0; }
+    .vlabel { border-color: #ddd; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="no-print">
+  <nav aria-label="breadcrumb"><ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{{ url_for('inventory.cell_lines') }}">Cell lines</a></li>
+    <li class="breadcrumb-item"><a href="{{ url_for('cell_line_detail', cell_line_id=cell_line.id) }}">{{ cell_line.name }}</a></li>
+    <li class="breadcrumb-item active">Vial labels</li>
+  </ol></nav>
+  <div class="page-head">
+    <div>
+      <span class="label">Print · cryo labels</span>
+      <h1 class="page-title">Vial labels for <em>{{ cell_line.name }}</em></h1>
+      <p class="page-subtitle">One label per stored vial. The QR code opens this line in Cell Vault. Sized 52 × 24 mm for standard cryo-label sheets.</p>
+    </div>
+    <form class="d-flex gap-2 align-items-center" method="get">
+      <label class="mono text-muted small" for="blank">extra blanks</label>
+      <input type="number" min="0" max="96" name="blank" id="blank" value="{{ blanks }}" class="form-control" style="width:80px">
+      <button class="btn btn-outline-secondary btn-sm" type="submit">Update</button>
+      <button class="btn btn-primary" type="button" onclick="window.print()"><i class="fas fa-print"></i> Print</button>
+    </form>
+  </div>
+  {% if not locations and not blanks %}
+  <div class="alert alert-info"><i class="fas fa-circle-info"></i><span>This line has no storage positions yet, so there's nothing to label. <a href="{{ url_for('new_storage_location', cell_line_id=cell_line.id) }}">Add a position</a> or print blank labels.</span></div>
+  {% endif %}
+</div>
+
+<div class="sheet-page">
+  {% for loc in locations %}
+  <div class="vlabel">
+    {{ qr }}
+    <div class="t">
+      <b>{{ cell_line.name }}</b>
+      P{{ cell_line.passage_number }} · {{ cell_line.species }}<br>
+      {{ loc.freezer_name }}<br>
+      {{ loc.rack_shelf_box }} <span class="pos">{{ loc.vial_position }}</span><br>
+      {{ (batch.batch_number ~ ' · ') if batch }}{{ (batch.cryopreservation_date.strftime('%d.%m.%y') if batch and batch.cryopreservation_date else today.strftime('%d.%m.%y')) }}
+    </div>
+  </div>
+  {% endfor %}
+  {% for _ in range(blanks) %}
+  <div class="vlabel">
+    {{ qr }}
+    <div class="t"><b>{{ cell_line.name }}</b>P{{ cell_line.passage_number }}<br>________________<br>________________<br>__.__.__</div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

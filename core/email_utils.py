@@ -1,5 +1,5 @@
 import os
-import random
+import secrets
 import string
 from flask import url_for
 from flask_mail import Mail, Message
@@ -14,7 +14,7 @@ mail = Mail()
 # Function to generate OTP
 def generate_otp(length=6):
     """Generate a random OTP of specified length"""
-    return ''.join(random.choices(string.digits, k=length))
+    return ''.join(secrets.choice(string.digits) for _ in range(length))
 
 # Function to send OTP via email
 def send_otp_email(user_email, otp, purpose='verification'):
@@ -96,7 +96,7 @@ def verify_otp(email, otp, purpose='verification'):
         return False
 
     # Compare OTP value separately (case-insensitive strip for safety)
-    if otp_record.otp.strip() != otp:
+    if not otp or not secrets.compare_digest(otp_record.otp.strip(), otp):
         return False
 
     # Parse expires_at to datetime if SQLite returned it as a string

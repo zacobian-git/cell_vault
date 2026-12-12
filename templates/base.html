@@ -3,175 +3,121 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Cell Vault — {% block title %}{% endblock %}</title>
+  <title>{% block title %}{% endblock %} · Cell Vault</title>
+  <link rel="icon" href="{{ url_for('static', filename='images/logo.png') }}">
 
-  <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-
-  <!-- Icons & Bootstrap -->
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.1/dist/css/bootstrap.min.css" rel="stylesheet">
-
-  <!-- App styles -->
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
   {% block styles %}{% endblock %}
 </head>
-<body>
+<body class="{% if not current_user.is_authenticated %}auth-page{% endif %}">
 
-<!-- Mobile overlay -->
-<div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()"></div>
+{% macro nav_item(endpoint, icon, label, active=None) -%}
+  {%- set is_active = active if active is not none else request.endpoint == endpoint -%}
+  <li class="{% if is_active %}active{% endif %}">
+    <a href="{{ url_for(endpoint) }}"><span class="nav-icon"><i class="fas {{ icon }}"></i></span>{{ label }}</a>
+  </li>
+{%- endmacro %}
 
-<!-- Mobile hamburger -->
-<button class="hamburger" id="hamburgerBtn" onclick="toggleSidebar()" aria-label="Toggle menu">
-  <span></span><span></span><span></span>
-</button>
+{% if current_user.is_authenticated %}
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+<button class="hamburger" id="hamburgerBtn" aria-label="Toggle menu" aria-controls="sidebar"><span></span><span></span><span></span></button>
+{% endif %}
 
 <div class="app-container">
 
-  <!-- ── Sidebar ──────────────────────────────────────────── -->
   {% if current_user.is_authenticated %}
-  <nav class="sidebar" id="sidebar">
-
+  {% set ep = request.endpoint or '' %}
+  <nav class="sidebar" id="sidebar" aria-label="Main">
     <div class="sidebar-header">
       <a href="{{ url_for('dashboard') }}" class="sidebar-logo">
-        <div class="sidebar-logo-icon">
-          <i class="fas fa-dna"></i>
-        </div>
-        <div class="sidebar-logo-text">
-          Cell Vault
-          <span>Lab Management</span>
-        </div>
+        <svg class="sidebar-logo-icon" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="16" r="14.5" fill="none" stroke="#F3F0E8" stroke-width="1.2"/>
+          <g class="orbit"><circle cx="16" cy="16" r="9.5" fill="none" stroke="#7CC9BF" stroke-width="1.2" stroke-dasharray="3 3"/></g>
+          <circle cx="16" cy="16" r="4.4" fill="#E0532F"/>
+        </svg>
+        <div class="sidebar-logo-text">Cell Vault<span>Lab records</span></div>
       </a>
     </div>
 
+    <form action="{{ url_for('search') }}" method="get" class="sidebar-search {{ 'active' if ep == 'search' }}" role="search">
+      <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+      <input type="search" name="query" id="globalSearch" placeholder="Search everything…" autocomplete="off" aria-label="Search cell lines, positions and vials"
+             value="{{ request.args.get('query', '') if ep == 'search' else '' }}">
+      <kbd title="Press / to search">/</kbd>
+    </form>
+
     <div class="sidebar-nav">
-      <ul class="list-unstyled">
+      <ul>
+        <li class="sidebar-section-label"><b>01</b>Overview</li>
+        {{ nav_item('dashboard', 'fa-gauge-high', 'Dashboard') }}
 
-        <li class="sidebar-section-label">Overview</li>
+        <li class="sidebar-section-label"><b>02</b>Inventory</li>
+        {{ nav_item('inventory.cell_lines', 'fa-vials', 'Cell lines', ep in ['cell_lines', 'cell_line_detail', 'edit_cell_line', 'new_batch', 'edit_batch', 'new_storage_location', 'edit_storage_location', 'new_usage_log', 'edit_usage_log', 'new_document', 'inventory.vial_labels']) }}
+        {{ nav_item('new_cell_line', 'fa-plus', 'Register cell line') }}
+        {{ nav_item('inventory.import_cell_lines', 'fa-file-import', 'Import from CSV') }}
+        {{ nav_item('freezer_map', 'fa-table-cells', 'Freezer map') }}
+        {{ nav_item('inventory.documents', 'fa-folder-open', 'Documents') }}
 
-        <li class="{% if request.endpoint == 'dashboard' %}active{% endif %}">
-          <a href="{{ url_for('dashboard') }}">
-            <span class="nav-icon"><i class="fas fa-gauge-high"></i></span>
-            Dashboard
-          </a>
-        </li>
+        <li class="sidebar-section-label"><b>03</b>Lab work</li>
+        {{ nav_item('culture.cultures', 'fa-flask', 'Cultures', ep.startswith('culture.')) }}
+        {{ nav_item('analytics', 'fa-chart-line', 'Analytics') }}
 
-        <li class="sidebar-section-label">Cell Lines</li>
-
-        <li class="{% if request.endpoint == 'new_cell_line' %}active{% endif %}">
-          <a href="{{ url_for('new_cell_line') }}">
-            <span class="nav-icon"><i class="fas fa-plus-circle"></i></span>
-            Register Cell Line
-          </a>
-        </li>
-
-        <li class="{% if request.endpoint == 'freezer_map' %}active{% endif %}">
-          <a href="{{ url_for('freezer_map') }}">
-            <span class="nav-icon"><i class="fas fa-map-marked-alt"></i></span>
-            Freezer Map
-          </a>
-        </li>
-
-        <li class="{% if request.endpoint == 'analytics' %}active{% endif %}">
-          <a href="{{ url_for('analytics') }}">
-            <span class="nav-icon"><i class="fas fa-chart-bar"></i></span>
-            Analytics
-          </a>
-        </li>
-
-        <li class="sidebar-section-label">Lab Work</li>
-
-        <li class="{% if request.endpoint is defined and request.endpoint.startswith('culture.') %}active{% endif %}">
-          <a href="{{ url_for('culture.cultures') }}">
-            <span class="nav-icon"><i class="fas fa-flask"></i></span>
-            Culture Tracking
-          </a>
-        </li>
-
-        <li class="sidebar-section-label">Team</li>
-
-        <li class="{% if request.endpoint is defined and request.endpoint == 'team.workspaces' %}active{% endif %}">
-          <a href="{{ url_for('team.workspaces') }}">
-            <span class="nav-icon"><i class="fas fa-users"></i></span>
-            Team Management
-          </a>
-        </li>
-
-        <li class="{% if request.endpoint is defined and request.endpoint.startswith('shared.') %}active{% endif %}">
-          <a href="{{ url_for('shared.member_shared_data') }}">
-            <span class="nav-icon"><i class="fas fa-share-nodes"></i></span>
-            Shared Cell Lines
-          </a>
-        </li>
-
+        <li class="sidebar-section-label"><b>04</b>Team</li>
+        {{ nav_item('team.workspaces', 'fa-people-group', 'Workspaces', ep.startswith('team.') and 'notification' not in ep) }}
+        {{ nav_item('shared.member_shared_data', 'fa-share-nodes', 'Shared with me', ep.startswith('shared.')) }}
+        {{ nav_item('team.view_notifications', 'fa-bell', 'Notifications', 'notification' in ep) }}
       </ul>
     </div>
 
-    <!-- Sidebar footer: user quick info -->
     <div class="sidebar-footer">
-      <a href="{{ url_for('profile') }}" style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;text-decoration:none;transition:background .16s;" onmouseover="this.style.background='rgba(255,255,255,.07)'" onmouseout="this.style.background='transparent'">
-        <img src="{{ url_for('static', filename='uploads/' + current_user.profile_picture) if current_user.profile_picture else url_for('static', filename='images/default-profile.png') }}"
-             style="width:32px;height:32px;border-radius:8px;object-fit:cover;border:2px solid rgba(255,255,255,.15);">
-        <div style="min-width:0;">
-          <div style="font-size:.8rem;font-weight:600;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px;">
-            {{ current_user.full_name or current_user.username }}
-          </div>
-          <div style="font-size:.68rem;color:#64748b;text-transform:capitalize;">{{ current_user.role }}</div>
+      <a href="{{ url_for('profile') }}" class="sidebar-user">
+        {% if current_user.profile_picture %}
+          <img src="{{ url_for('static', filename='uploads/' + current_user.profile_picture) }}" alt="">
+        {% else %}
+          <span class="avatar-initial">{{ (current_user.full_name or current_user.username)[:1]|upper }}</span>
+        {% endif %}
+        <div class="who">
+          <b>{{ current_user.full_name or current_user.username }}</b>
+          <span>{{ current_user.designation or current_user.role }}</span>
         </div>
-        <i class="fas fa-chevron-right" style="font-size:.65rem;color:#475569;margin-left:auto;"></i>
       </a>
-
-      <a href="{{ url_for('logout') }}" style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;text-decoration:none;color:#ef4444;font-size:.8rem;font-weight:600;margin-top:4px;transition:background .16s;" onmouseover="this.style.background='rgba(239,68,68,.1)'" onmouseout="this.style.background='transparent'">
-        <span style="width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;background:rgba(239,68,68,.12);font-size:.85rem;">
-          <i class="fas fa-arrow-right-from-bracket"></i>
-        </span>
-        Sign Out
-      </a>
+      <a href="{{ url_for('logout') }}" class="sidebar-signout"><i class="fas fa-arrow-right-from-bracket"></i> Sign out</a>
     </div>
-
   </nav>
   {% endif %}
 
-  <!-- ── Main area ─────────────────────────────────────────── -->
   <div class="content-container">
-
-    <!-- Top header -->
+    {% if current_user.is_authenticated %}
     <header class="content-header">
-      {% if current_user.is_authenticated %}
-
-      <!-- Search -->
-      <div class="search-container">
-        <form action="{{ url_for('search') }}" method="get" class="cv-search-form">
-          <button type="submit" class="cv-search-icon" tabindex="-1" aria-label="Search">
-            <i class="fas fa-search"></i>
-          </button>
-          <input type="text" name="query" class="cv-search-input"
-                 placeholder="Search cell lines, locations…" autocomplete="off">
-        </form>
-      </div>
-
-      <!-- Right actions -->
+      <span class="header-crumb">{% block crumb %}<b>§</b> {{ self.title() }}{% endblock %}</span>
       <div class="user-info">
-        <ul class="navbar-nav">
-          {% include 'includes/notifications.html' %}
-        </ul>
+        <ul class="navbar-nav">{% include 'includes/notifications.html' %}</ul>
       </div>
-
-      {% endif %}
     </header>
+    {% else %}
+    <header class="auth-topbar">
+      <a href="{{ url_for('index') }}" class="brand">
+        <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14.5" fill="none" stroke="#15191E" stroke-width="1.2"/><circle cx="16" cy="16" r="9.5" fill="none" stroke="#0E6B66" stroke-width="1.2" stroke-dasharray="3 3"/><circle cx="16" cy="16" r="4.4" fill="#E0532F"/></svg>
+        Cell Vault
+      </a>
+      <a href="{{ url_for('index') }}" class="back">← Back to site</a>
+    </header>
+    {% endif %}
 
-    <!-- Flash messages -->
     <main class="content">
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
-          <div id="flash-container">
+          <div id="flash-container" aria-live="polite">
             {% for category, message in messages %}
-              <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
-                <i class="fas {% if category == 'success' %}fa-circle-check{% elif category == 'danger' %}fa-circle-xmark{% elif category == 'warning' %}fa-triangle-exclamation{% else %}fa-circle-info{% endif %}" style="flex-shrink:0;margin-top:1px;"></i>
+              <div class="alert alert-{{ category if category != 'message' else 'info' }} alert-dismissible fade show" role="alert">
+                <i class="fas {% if category == 'success' %}fa-circle-check{% elif category == 'danger' %}fa-circle-xmark{% elif category == 'warning' %}fa-triangle-exclamation{% else %}fa-circle-info{% endif %}"></i>
                 <span>{{ message }}</span>
-                <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Close"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
               </div>
             {% endfor %}
           </div>
@@ -180,38 +126,61 @@
 
       {% block content %}{% endblock %}
     </main>
+  </div>
+</div>
 
-  </div><!-- /.content-container -->
-</div><!-- /.app-container -->
-
-<!-- Scripts -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.1/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
-<script src="{{ url_for('static', filename='js/main.js') }}"></script>
-
 <script>
-  /* Sidebar toggle */
-  function toggleSidebar() {
-    document.getElementById('sidebar').classList.toggle('active');
-    document.getElementById('sidebarOverlay').classList.toggle('active');
+  /* Shared chart look: matches the paper/ink theme */
+  window.CV_COLORS = ['#0E6B66', '#E0532F', '#C98A1B', '#5B4F9B', '#5E7D33', '#2F78B4', '#9C5A3C', '#7A7F86'];
+  if (window.Chart) {
+    Chart.defaults.font.family = "'IBM Plex Sans', system-ui, sans-serif";
+    Chart.defaults.color = '#424852';
+    Chart.defaults.borderColor = '#E3DDCF';
+    Chart.defaults.plugins.legend.labels.usePointStyle = true;
+    Chart.defaults.plugins.tooltip.backgroundColor = '#15191E';
+    Chart.defaults.plugins.tooltip.titleFont = { family: "'IBM Plex Mono', monospace", size: 11 };
+    Chart.defaults.plugins.tooltip.padding = 10;
+    Chart.defaults.plugins.tooltip.cornerRadius = 4;
   }
-  function closeSidebar() {
-    document.getElementById('sidebar').classList.remove('active');
-    document.getElementById('sidebarOverlay').classList.remove('active');
-  }
-
-  /* Auto-dismiss flash messages after 4 s */
-  document.addEventListener('DOMContentLoaded', function () {
-    setTimeout(function () {
-      document.querySelectorAll('#flash-container .alert').forEach(function (el) {
-        const bsAlert = bootstrap.Alert.getOrCreateInstance(el);
-        bsAlert.close();
-      });
-    }, 4000);
-  });
 </script>
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+<script>
+(() => {
+  const sb = document.getElementById('sidebar'), ov = document.getElementById('sidebarOverlay'), hb = document.getElementById('hamburgerBtn');
+  const setSidebar = open => { if (!sb) return; sb.classList.toggle('active', open); ov.classList.toggle('active', open); hb.classList.toggle('open', open); };
+  hb && hb.addEventListener('click', () => setSidebar(!sb.classList.contains('active')));
+  ov && ov.addEventListener('click', () => setSidebar(false));
 
+  /* "/" focuses search, Esc closes sidebar */
+  document.addEventListener('keydown', e => {
+    const s = document.getElementById('globalSearch');
+    if (e.key === '/' && s && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); s.focus(); }
+    if (e.key === 'Escape') setSidebar(false);
+  });
+
+  /* Flashes fade out after 5 s */
+  setTimeout(() => document.querySelectorAll('#flash-container .alert').forEach(el => bootstrap.Alert.getOrCreateInstance(el).close()), 5000);
+
+  /* Modals must live directly under <body>: inside an animated or transformed
+     container they end up beneath Bootstrap's backdrop and the page locks up. */
+  document.addEventListener('show.bs.modal', e => {
+    if (e.target.parentElement !== document.body) document.body.appendChild(e.target);
+  });
+
+  /* Confirm destructive submits: <form data-confirm="..."> */
+  document.addEventListener('submit', e => {
+    const msg = e.target.dataset && e.target.dataset.confirm;
+    if (msg && !confirm(msg)) e.preventDefault();
+  });
+
+  /* Scroll reveal for .reveal elements */
+  const io = new IntersectionObserver(es => es.forEach(x => { if (x.isIntersecting) { x.target.classList.add('in'); io.unobserve(x.target); } }), { threshold: .12 });
+  document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+})();
+</script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

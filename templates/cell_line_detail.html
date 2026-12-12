@@ -2,564 +2,586 @@
 
 {% block title %}{{ cell_line.name }}{% endblock %}
 
+{% macro who(uid) -%}
+  {%- set u = users.get(uid) -%}
+  {%- if uid == current_user.id %}you{% elif u %}{{ u.full_name or u.username }}{% else %}—{% endif -%}
+{%- endmacro %}
+
+{% macro field(label, value, empty='Not recorded') %}
+  <dt>{{ label }}</dt>
+  <dd>{% if value %}{{ value }}{% else %}<span class="cl-empty">{{ empty }}</span>{% endif %}</dd>
+{% endmacro %}
+
+{% block styles %}
+<style>
+/* Layout is sized to fit one screen (≈1366×768 and up) without page scrolling. */
+.content { padding-top: 16px; padding-bottom: 8px; }
+
+/* ---- header ---- */
+.cl-header { background: var(--ink); color: var(--paper); border-radius: 4px; padding: 16px 22px; position: relative; overflow: hidden;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 24px; align-items: center; }
+.cl-header::after { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgba(243,240,232,.07) 1px, transparent 1px); background-size: 18px 18px; pointer-events: none; }
+.cl-header > * { position: relative; z-index: 1; }
+.cl-back { font-family: var(--mono); font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; color: #9AA0A6; text-decoration: none; }
+.cl-back:hover { color: var(--paper); }
+.cl-title { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-top: 2px; }
+.cl-title h1 { font-family: var(--serif); font-weight: 400; color: var(--paper); font-size: 1.9rem; letter-spacing: -.02em; margin: 0; }
+.cl-title .sub { color: #B7BCC2; font-size: .92rem; }
+.cl-tags { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-family: var(--mono); font-size: .72rem; color: #9AA0A6; }
+.cl-tags b { color: var(--paper); font-weight: 500; }
+.cl-actions { display: flex; gap: 8px; align-items: center; }
+.cl-actions .btn { font-size: .85rem; }
+.cl-actions .btn-light { background: var(--paper); border-color: var(--paper); color: var(--ink); }
+.cl-actions .btn-ghost { background: transparent; color: var(--paper); border: 1px solid rgba(243,240,232,.3); }
+.cl-actions .btn-ghost:hover, .cl-actions .btn-ghost[aria-expanded="true"] { background: rgba(243,240,232,.1); color: #fff; }
+
+/* ---- status strip: verdict + four checks, each links to where it is fixed ---- */
+.cl-strip { display: grid; grid-template-columns: 1.25fr repeat(4, minmax(0, 1fr)); gap: 10px; margin: 12px 0 14px; }
+.cl-cell { background: var(--card); border: 1px solid var(--rule); border-left: 3px solid var(--c, var(--ink-3)); border-radius: 4px; padding: 10px 14px; color: inherit; text-decoration: none; display: block; transition: border-color .15s, box-shadow .15s, transform .15s; }
+a.cl-cell:hover { box-shadow: var(--shadow-md); transform: translateY(-1px); color: inherit; }
+.cl-cell.ok { --c: var(--moss); } .cl-cell.warn { --c: var(--amber); } .cl-cell.bad { --c: var(--tape); } .cl-cell.idle { --c: var(--ink-3); }
+.cl-cell .k { font-family: var(--mono); font-size: .62rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); display: flex; justify-content: space-between; align-items: center; }
+.cl-cell .k i { color: var(--c); }
+.cl-cell .v { font-family: var(--serif); font-size: 1.15rem; line-height: 1.2; margin: 3px 0 2px; }
+.cl-cell p { font-size: .76rem; color: var(--ink-2); margin: 0; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cl-cell.verdict { background: var(--paper-2); }
+.cl-cell.verdict .v { font-size: 1.3rem; display: flex; align-items: center; gap: 8px; }
+.cl-cell.verdict .v::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 25%, transparent); flex-shrink: 0; }
+
+/* ---- tabs ---- */
+.cl-tabs .nav-link { display: flex; align-items: center; gap: 7px; padding-top: 8px; padding-bottom: 8px; }
+.cl-tabs .count { font-family: var(--mono); font-size: .66rem; background: var(--paper-2); color: var(--ink-2); border-radius: 99px; padding: 1px 7px; }
+.cl-tabs .count.is-low { background: var(--tape-soft); color: var(--tape-2); }
+.cl-tabs .nav-link.active .count { background: var(--ink); color: var(--paper); }
+.cl-pane { padding-top: 14px; }
+
+/* ---- panels ---- */
+.cl-cols { display: grid; gap: 14px; align-items: start; }
+.cl-cols.three { grid-template-columns: 1.15fr 1fr 1fr; }
+.cl-cols.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+.cl-stack { display: flex; flex-direction: column; gap: 14px; }
+.cl-panel { background: var(--card); border: 1px solid var(--rule); border-radius: 4px; }
+.cl-panel > header { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--rule); min-height: 46px; }
+.cl-panel > header h3 { font-family: var(--serif); font-weight: 500; font-size: 1rem; margin: 0; }
+.cl-panel > header .sub { font-size: .74rem; color: var(--ink-3); }
+.cl-panel .body { padding: 12px 14px; }
+.cl-panel .table { margin: 0; font-size: .86rem; }
+.cl-panel .table th { font-size: .62rem; }
+.cl-panel .table td, .cl-panel .table th { vertical-align: middle; padding-top: 8px; padding-bottom: 8px; }
+.cl-empty { color: var(--ink-3); font-style: italic; }
+dl.cl-dl { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 0; margin: 0; font-size: .86rem; }
+dl.cl-dl dt { font-family: var(--mono); font-weight: 400; font-size: .7rem; color: var(--ink-3); padding: 6px 0; border-bottom: 1px dotted var(--rule); }
+dl.cl-dl dd { margin: 0; padding: 5px 0; border-bottom: 1px dotted var(--rule); word-break: break-word; }
+dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
+.cl-note { font-size: .86rem; margin-bottom: 10px; }
+.cl-note:last-child { margin-bottom: 0; }
+.cl-note b { display: block; font-family: var(--mono); font-weight: 400; font-size: .66rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 2px; }
+.cl-clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
+.cl-row-actions { display: flex; gap: 2px; justify-content: flex-end; }
+.cl-row-actions form { margin: 0; }
+.cl-icon-btn { border: 1px solid transparent; background: none; color: var(--ink-3); width: 28px; height: 28px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; font-size: .8rem; }
+.cl-icon-btn:hover { border-color: var(--rule); color: var(--ink); background: var(--paper); }
+.cl-icon-btn.danger:hover { color: var(--tape); border-color: var(--tape-soft); background: var(--tape-soft); }
+
+.cl-where li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px dotted var(--rule); font-size: .84rem; }
+.cl-where li:last-child { border: 0; }
+.cl-where .pos { font-family: var(--mono); font-size: .74rem; color: var(--ink-2); text-align: right; }
+.cl-timeline { list-style: none; margin: 0; padding: 0; }
+.cl-timeline li { position: relative; padding: 0 0 9px 16px; font-size: .82rem; }
+.cl-timeline li::before { content: ""; position: absolute; left: 2px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--teal); }
+.cl-timeline time { display: block; font-family: var(--mono); font-size: .68rem; color: var(--ink-3); }
+.cl-qr { display: flex; gap: 12px; align-items: center; font-size: .78rem; color: var(--ink-3); }
+.cl-qr svg { width: 74px; height: 74px; flex-shrink: 0; }
+.cl-qr svg path { fill: var(--ink); }
+
+/* inventory */
+.cl-bar { display: flex; align-items: center; gap: 8px; }
+.cl-bar .track { width: 70px; height: 5px; background: var(--paper-2); border-radius: 99px; overflow: hidden; }
+.cl-bar .track i { display: block; height: 100%; background: var(--teal); border-radius: 99px; }
+.cl-bar.empty .track i { background: var(--tape); }
+.cl-boxes { display: flex; flex-wrap: wrap; gap: 10px; padding: 10px 12px; }
+.cl-box-size { font-family: var(--mono); font-size: .62rem; font-weight: 500; color: var(--teal); margin-left: 4px; }
+.cl-box { border: 1px solid var(--rule); border-radius: 4px; padding: 8px 10px; background: var(--paper); width: clamp(150px, calc(var(--cols, 9) * 20px + 16px), 340px); }
+.cl-box h4 { font-family: var(--serif); font-weight: 500; font-size: .92rem; margin: 0; }
+.cl-box .meta { font-family: var(--mono); font-size: .66rem; color: var(--ink-3); margin-bottom: 6px; }
+.cl-box .cryobox { gap: 3px; grid-template-columns: 12px repeat(var(--cols, 9), minmax(0, 1fr)); font-size: .55rem; }
+.cl-box .slot.other { background: var(--rule); border-color: transparent; }
+.cl-box .slot.mine { background: var(--teal); border-color: transparent; box-shadow: inset 0 -2px 0 rgba(0,0,0,.18); cursor: pointer; padding: 0; }
+.cl-box button.slot.mine:hover, .cl-box button.slot.mine:focus-visible { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--ink); outline: none; }
+.cl-slotmenu { min-width: 190px; z-index: 1080; }
+.cl-slotmenu .dropdown-header { font-size: .7rem; }
+
+/* Short screens (laptops ≈768px tall): same content, tighter rhythm, hints move into tooltips */
+@media (max-height: 820px) and (min-width: 861px) {
+  .content { padding-top: 10px; }
+  .cl-header { padding: 10px 18px; }
+  .cl-title h1 { font-size: 1.55rem; }
+  .cl-tags { margin-top: 3px; }
+  .cl-strip { margin: 8px 0 8px; gap: 8px; }
+  .cl-cell { padding: 7px 12px; }
+  .cl-cell .v { font-size: 1.02rem; margin: 1px 0 0; }
+  .cl-cell.verdict .v { font-size: 1.1rem; }
+  .cl-cell p { -webkit-line-clamp: 1; }
+  .cl-pane { padding-top: 10px; }
+  .cl-panel > header { min-height: 38px; padding: 6px 12px; }
+  .cl-panel .body { padding: 8px 12px; }
+  dl.cl-dl dt { padding: 4px 0; } dl.cl-dl dd { padding: 3px 0; }
+  .cl-note { margin-bottom: 6px; } .cl-clamp { -webkit-line-clamp: 2; }
+  .cl-timeline li { padding-bottom: 6px; }
+  .cl-qr svg { width: 58px; height: 58px; }
+  .cl-boxes { padding: 8px 10px; gap: 8px; }
+  .cl-box { width: clamp(140px, calc(var(--cols, 9) * 17px + 14px), 300px); padding: 6px 8px; }
+  .cl-box .cryobox { gap: 2px; }
+  .cl-panel .table td, .cl-panel .table th { padding-top: 5px; padding-bottom: 5px; }
+}
+.cl-poslist { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.cl-pos { display: inline-flex; align-items: center; font-family: var(--mono); font-size: .7rem; border: 1px solid var(--rule); background: var(--card); border-radius: 99px; padding: 1px 2px 1px 8px; }
+.cl-pos .cl-icon-btn { width: 20px; height: 20px; font-size: .62rem; }
+.cl-legend { display: flex; gap: 12px; font-family: var(--mono); font-size: .66rem; color: var(--ink-3); }
+.cl-legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; background: var(--c); border: 1px solid var(--b, transparent); }
+
+.cl-summary { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: .8rem; color: var(--ink-2); }
+.cl-summary b { font-family: var(--serif); font-size: 1.05rem; font-weight: 500; color: var(--ink); margin-right: 3px; }
+.cl-missing { font-size: .78rem; color: var(--amber); }
+.cl-more summary { list-style: none; cursor: pointer; padding: 8px 14px; font-size: .8rem; color: var(--teal); font-weight: 600; border-top: 1px solid var(--rule); }
+.cl-more summary::-webkit-details-marker { display: none; }
+.cl-more[open] summary { display: none; }
+.empty-state { padding: 26px 16px; }
+.empty-state .glyph { width: 48px; height: 48px; font-size: 1rem; margin-bottom: 8px; }
+.empty-state h4 { font-size: 1.1rem; }
+.empty-state p { font-size: .84rem; margin: 0; }
+
+@media (max-width: 1200px) { .cl-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cl-cell.verdict { grid-column: span 3; } .cl-cols.three { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 860px) { .cl-header { grid-template-columns: 1fr; } .cl-strip { grid-template-columns: 1fr 1fr; } .cl-cell.verdict { grid-column: span 2; } .cl-cols.three, .cl-cols.two { grid-template-columns: 1fr; } }
+@media print { .cl-actions, .cl-row-actions, .cl-tabs, .cl-panel header .btn, .cl-more summary { display: none !important; } .tab-pane { display: block !important; opacity: 1 !important; } .cl-more > * { display: block !important; } }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="detail-header mb-4">
-    <h1 class="fw-bold display-5">{{ cell_line.name }}</h1>
-    <p class="lead text-secondary">{{ cell_line.species }} | {{ cell_line.cell_type }}</p>
-    <div class="detail-actions d-flex flex-wrap gap-2 mt-3">
-        {% if cell_line.user_id == current_user.id or (current_user.has_permission('edit_cell_line') and current_user.role_info.name in ['admin', 'member']) %}
-        <a href="{{ url_for('edit_cell_line', cell_line_id=cell_line.id) }}" class="btn btn-outline-secondary">
-            <i class="fas fa-edit me-2"></i> Edit Cell Line
-        </a>
-        {% endif %}
-        {% if cell_line.user_id == current_user.id or (current_user.has_permission('create_storage') and current_user.role_info.name in ['admin', 'member']) %}
-        <a href="{{ url_for('new_storage_location', cell_line_id=cell_line.id) }}" class="btn btn-outline-info">
-            <i class="fas fa-map-marker-alt me-2"></i> Add Storage Location
-        </a>
-        {% endif %}
-        {% if cell_line.user_id == current_user.id or (current_user.has_permission('create_batch') and current_user.role_info.name in ['admin', 'member']) %}
-        <a href="{{ url_for('new_batch', cell_line_id=cell_line.id) }}" class="btn btn-outline-success">
-            <i class="fas fa-boxes me-2"></i> Add Batch
-        </a>
-        {% endif %}
-        {% if cell_line.user_id == current_user.id or (current_user.has_permission('create_usage_log') and current_user.role_info.name in ['admin', 'member']) %}
-        <a href="{{ url_for('new_usage_log', cell_line_id=cell_line.id) }}" class="btn btn-outline-warning">
-            <i class="fas fa-clipboard-list me-2"></i> Log Usage
-        </a>
-        {% endif %}
-        {% if cell_line.user_id == current_user.id or (current_user.has_permission('upload_document') and current_user.role_info.name in ['admin', 'member']) %}
-        <a href="{{ url_for('new_document', cell_line_id=cell_line.id) }}" class="btn btn-outline-primary">
-            <i class="fas fa-file-upload me-2"></i> Upload Document
-        </a>
-        {% endif %}
-        {% if cell_line.user_id == current_user.id or (current_user.has_permission('delete_cell_line') and current_user.role_info.name == 'admin') %}
-        <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteModal">
-            <i class="fas fa-trash-alt me-2"></i> Delete Cell Line
-        </button>
-        {% endif %}
+{% set n_positions = storage_locations|length %}
+{% set has_myco_doc = documents|selectattr('document_type', 'equalto', 'mycoplasma')|list|length > 0 %}
+{% set has_str_doc = documents|selectattr('document_type', 'equalto', 'str_auth')|list|length > 0 %}
+{% set active_cultures = cultures|selectattr('is_active')|list %}
+{% set show_rows = 8 %}
+
+<!-- ── Header: identity + the actions that belong to the whole record ── -->
+<section class="cl-header">
+  <div>
+    <a href="{{ url_for('inventory.cell_lines') }}" class="cl-back">← Cell lines · #CV-{{ '%04d' % cell_line.id }}</a>
+    <div class="cl-title">
+      <h1>{{ cell_line.name }}</h1>
+      <span class="sub">{{ cell_line.cell_type }} · {{ cell_line.species|capitalize }}</span>
     </div>
-    
-    <!-- Delete Confirmation Modal -->
-    <div class="modal fade" id="deleteModal" tabindex="-1" aria-labelledby="deleteModalLabel" aria-hidden="true">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="deleteModalLabel">Delete Cell Line</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    Are you sure you want to delete this cell line and all its related data (storage locations, batches, usage logs, documents)?
-                    <div class="alert alert-danger mt-3">
-                        <i class="fas fa-exclamation-triangle me-2"></i> This action cannot be undone!
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <form action="{{ url_for('delete_cell_line', cell_line_id=cell_line.id) }}" method="POST">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button type="submit" class="btn btn-danger">Delete Permanently</button>
-                    </form>
-                </div>
-            </div>
+    <div class="cl-tags">
+      <span>source <b>{{ cell_line.source }}</b></span>
+      <span>registered <b>{{ cell_line.date_created.strftime('%d %b %Y') }}</b></span>
+      <span>owner <b>{{ who(cell_line.user_id) }}</b></span>
+      {% if health.last_used %}<span>last used <b>{{ health.last_used.strftime('%d %b %Y') }}</b></span>{% endif %}
+    </div>
+  </div>
+  <div class="cl-actions">
+    {% if can.create_usage_log %}
+      {% if stock > 0 %}
+      <a href="{{ url_for('new_usage_log', cell_line_id=cell_line.id) }}" class="btn btn-light"><i class="fas fa-vial me-1"></i> Take vials</a>
+      {% else %}
+      <span class="btn btn-light disabled" title="No vials in stock" aria-disabled="true"><i class="fas fa-vial me-1"></i> Take vials</span>
+      {% endif %}
+    {% endif %}
+    {% if can.edit_cell_line %}
+      <a href="{{ url_for('edit_cell_line', cell_line_id=cell_line.id) }}" class="btn btn-ghost"><i class="fas fa-pen me-1"></i> Edit</a>
+    {% endif %}
+    <div class="dropdown">
+      <button class="btn btn-ghost" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More actions"><i class="fas fa-ellipsis"></i></button>
+      <ul class="dropdown-menu dropdown-menu-end">
+        <li><a class="dropdown-item" href="{{ url_for('inventory.vial_labels', cell_line_id=cell_line.id) }}"><i class="fas fa-qrcode me-2"></i>Print vial labels</a></li>
+        <li><a class="dropdown-item" href="#" onclick="window.print();return false;"><i class="fas fa-print me-2"></i>Print this record</a></li>
+        {% if can.delete_cell_line %}
+        <li><hr class="dropdown-divider"></li>
+        <li><button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#deleteModal"><i class="fas fa-trash-can me-2"></i>Delete cell line…</button></li>
+        {% endif %}
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ── Status strip: the answer first, then the four reasons. Each opens where it is fixed. ── -->
+{% set icons = {'stock': 'fa-vials', 'myco': 'fa-shield-virus', 'str': 'fa-fingerprint', 'passage': 'fa-arrows-rotate'} %}
+{% set targets = {'stock': 'inventory', 'myco': 'documents', 'str': 'documents', 'passage': 'overview'} %}
+{% set v = health.verdict %}
+<section class="cl-strip" aria-label="Status">
+  <div class="cl-cell verdict {{ v[0] }}" role="status">
+    <div class="k">Can I use it?</div>
+    <div class="v">{{ v[1] }}</div>
+    <p>{{ v[2] }}</p>
+  </div>
+  {% for c in health.checks %}
+  <a class="cl-cell {{ c.status }}" href="#{{ targets[c.key] }}" data-tab-link="{{ targets[c.key] }}" title="{{ c.hint }}">
+    <div class="k">{{ c.label }} <i class="fas {{ icons[c.key] }}"></i></div>
+    <div class="v">{{ c.value }}</div>
+    <p>{{ c.hint }}</p>
+  </a>
+  {% endfor %}
+</section>
+
+<!-- ── Tabs ── -->
+<ul class="nav nav-tabs cl-tabs" role="tablist">
+  <li class="nav-item" role="presentation"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#overview" type="button" role="tab">Overview</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#inventory" type="button" role="tab">Vials &amp; storage <span class="count {{ 'is-low' if stock <= 0 }}">{{ stock }}</span></button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#usage" type="button" role="tab">Usage log <span class="count">{{ usage_logs|length }}</span></button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#documents" type="button" role="tab">Reports <span class="count {{ 'is-low' if not (has_myco_doc and has_str_doc) }}">{{ documents|length }}</span></button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#cultures" type="button" role="tab">Cultures <span class="count">{{ active_cultures|length }}/{{ cultures|length }}</span></button></li>
+</ul>
+
+<div class="tab-content">
+
+  <!-- ═══ Overview: read-only facts. Editing is the header's Edit button. ═══ -->
+  <div class="tab-pane fade show active cl-pane" id="overview" role="tabpanel">
+    <div class="cl-cols three">
+      <div class="cl-panel">
+        <header><h3>Identity &amp; growing</h3></header>
+        <div class="body">
+          <dl class="cl-dl">
+            {{ field('Species', cell_line.species|capitalize) }}
+            {{ field('Cell type', cell_line.cell_type) }}
+            {{ field('Source', cell_line.source) }}
+            {{ field('Modification', cell_line.genetic_modification, 'None (wild type)') }}
+            {{ field('Medium', cell_line.growth_medium) }}
+            {{ field('Conditions', cell_line.culture_conditions) }}
+            {{ field('Doubling time', cell_line.doubling_time) }}
+            {{ field('Passage', 'P' ~ cell_line.passage_number) }}
+          </dl>
         </div>
+      </div>
+
+      <div class="cl-stack">
+        <div class="cl-panel">
+          <header><h3>Notes</h3></header>
+          <div class="body">
+            {% for label, value in [('Description', cell_line.description), ('Special properties', cell_line.special_properties), ('Applications', cell_line.applications)] %}
+            <div class="cl-note"><b>{{ label }}</b>{% if value %}<div class="cl-clamp" title="{{ value }}">{{ value }}</div>{% else %}<span class="cl-empty">Not recorded</span>{% endif %}</div>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="cl-panel">
+          <header><h3>Recent activity</h3>{% if usage_logs|length > 3 %}<a href="#usage" data-tab-link="usage" class="small">all {{ usage_logs|length }}</a>{% endif %}</header>
+          <div class="body">
+            {% if usage_logs %}
+            <ul class="cl-timeline">
+              {% for log in usage_logs[:3] %}
+              <li><time>{{ log.date.strftime('%d %b %Y') }} · {{ who(log.user_id) }}</time>Took <b>{{ log.vials_used }}</b> vial{{ '' if log.vials_used == 1 else 's' }} · {{ log.purpose|truncate(48) }}</li>
+              {% endfor %}
+            </ul>
+            {% else %}<span class="cl-empty small">No vials taken yet.</span>{% endif %}
+          </div>
+        </div>
+      </div>
+
+      <div class="cl-stack">
+        <div class="cl-panel">
+          <header><h3>Where to find it</h3><span class="sub">{{ n_positions }} position{{ '' if n_positions == 1 else 's' }}</span></header>
+          <div class="body">
+            {% if boxes %}
+            <ul class="list-unstyled m-0 cl-where">
+              {% for b in boxes[:3] %}
+              <li><span>{{ b.freezer }}<br><small class="text-muted">{{ b.room }} · {{ b.box }}</small></span><span class="pos">{{ (b.mine|sort|list + b.loose)|join(', ') }}</span></li>
+              {% endfor %}
+            </ul>
+            {% if boxes|length > 3 %}<a href="#inventory" data-tab-link="inventory" class="small">+ {{ boxes|length - 3 }} more boxes</a>{% endif %}
+            {% else %}<span class="cl-empty small">Not placed in a freezer yet. See Vials &amp; storage.</span>{% endif %}
+          </div>
+        </div>
+        <div class="cl-panel">
+          <div class="body cl-qr">{{ qr }}<span>Scan to open this record on a phone. Labels for vials are in the <i class="fas fa-ellipsis"></i> menu.</span></div>
+        </div>
+      </div>
     </div>
+  </div>
+
+  <!-- ═══ Vials & storage ═══ -->
+  <div class="tab-pane fade cl-pane" id="inventory" role="tabpanel">
+    <div class="cl-cols two">
+      <div class="cl-panel">
+        <header>
+          <div><h3>Batches</h3><span class="sub">{{ stock }} vial{{ '' if stock == 1 else 's' }} across {{ batches|length }} freeze-down{{ '' if batches|length == 1 else 's' }}</span></div>
+          {% if can.create_batch %}<a href="{{ url_for('edit_cell_line', cell_line_id=cell_line.id, step=3) }}" class="btn btn-sm btn-dark" title="Opens Batches &amp; freezer, the same step as registration"><i class="fas fa-plus me-1"></i> New batch</a>{% endif %}
+        </header>
+        {% if batches %}
+        {% set max_vials = batches|map(attribute='vial_count')|max or 1 %}
+        <div class="table-responsive">
+          <table class="table">
+            <thead><tr><th>Batch</th><th>Frozen</th><th>Vials left</th><th></th></tr></thead>
+            <tbody>
+              {% for batch in batches %}
+              <tr title="{{ batch.expansion_details or '' }}">
+                <td class="mono fw-semibold">{{ batch.batch_number }}</td>
+                <td class="small">{{ batch.cryopreservation_date.strftime('%d %b %Y') if batch.cryopreservation_date else '—' }}{% if batch.thawing_date %}<div class="text-muted" style="font-size:.72rem">thawed {{ batch.thawing_date.strftime('%d %b %Y') }}</div>{% endif %}</td>
+                <td>
+                  <div class="cl-bar {{ 'empty' if batch.vial_count <= 0 }}">
+                    <span class="mono" style="min-width:20px">{{ batch.vial_count }}</span>
+                    <span class="track"><i style="width: {{ [100 * batch.vial_count / max_vials, 4]|max if batch.vial_count > 0 else 100 }}%"></i></span>
+                  </div>
+                </td>
+                <td>
+                  <div class="cl-row-actions">
+                    {% if can.edit_batch %}<a href="{{ url_for('edit_batch', batch_id=batch.id) }}" class="cl-icon-btn" title="Edit batch"><i class="fas fa-pen"></i></a>{% endif %}
+                    {% if can.delete_batch %}
+                    <form action="{{ url_for('delete_batch', batch_id=batch.id) }}" method="POST" data-confirm="Delete batch {{ batch.batch_number }} and its {{ batch.vial_count }} vials from the record?">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button type="submit" class="cl-icon-btn danger" title="Delete batch"><i class="fas fa-trash-can"></i></button>
+                    </form>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="empty-state"><div class="glyph"><i class="fas fa-snowflake"></i></div><h4>No batches yet</h4><p>Stock is counted from batches. Record the first freeze-down.</p></div>
+        {% endif %}
+      </div>
+
+      <div class="cl-panel">
+        <header>
+          <div><h3>Freezer positions</h3>
+            <div class="cl-legend mt-1"><span style="--c:var(--teal)">this line</span><span style="--c:var(--rule)">other line</span><span style="--c:var(--paper-2);--b:var(--rule)">empty</span></div></div>
+          {% if can.create_storage or can.edit_storage %}<a href="{{ url_for('edit_cell_line', cell_line_id=cell_line.id, step=3) }}" class="btn btn-sm btn-dark" title="Pick slots in the box, the same way as during registration"><i class="fas fa-plus me-1"></i> Place vials</a>{% endif %}
+        </header>
+        {% if boxes %}
+        <div class="cl-boxes">
+          {% for b in boxes %}
+          <div class="cl-box" style="--cols: {{ b.cols }}">
+            <h4>{{ b.box }} <small class="cl-box-size" title="{{ b.rows * b.cols }} positions">{{ b.rows }}×{{ b.cols }}</small></h4>
+            <div class="meta">{{ b.room }} · {{ b.freezer }}</div>
+            <div class="cryobox" aria-label="{{ b.box }} layout">
+              <span></span>{% for c in range(1, b.cols + 1) %}<span class="axis">{{ c }}</span>{% endfor %}
+              {% for r in b.row_labels %}
+                <span class="axis">{{ r }}</span>
+                {% for c in range(1, b.cols + 1) %}{% set pos = r ~ c %}
+                  {% if pos in b.mine %}{% set loc_id = b.ids.get(pos) %}<button type="button" class="slot mine" title="{{ pos }} · {{ cell_line.name }}{{ ' (click to move or remove)' if can.edit_storage or can.delete_storage }}"
+                    data-pos="{{ pos }}" data-box="{{ b.box }}"
+                    {% if can.edit_storage or (can.create_storage and can.delete_storage) %}data-move="{{ url_for('edit_cell_line', cell_line_id=cell_line.id, step=3, box=(b.room|trim ~ '|' ~ b.freezer|trim ~ '|' ~ b.box|trim)|lower) }}"{% endif %}
+                    {% if can.delete_storage %}data-remove="{{ url_for('delete_storage_location', storage_id=loc_id) }}"{% endif %}></button>
+                  {% elif pos in b.others %}<span class="slot other" title="{{ pos }} · another line"></span>
+                  {% else %}<span class="slot" title="{{ pos }} · empty"></span>{% endif %}
+                {% endfor %}
+              {% endfor %}
+            </div>
+            {% if b.loose %}<div class="small text-muted mt-1">Not on the grid:
+              {% for pos in b.loose %}{% if can.edit_storage %}<a href="{{ url_for('edit_storage_location', storage_id=b.loose_ids[loop.index0]) }}" title="Fix this position">{{ pos }}</a>{% else %}{{ pos }}{% endif %}{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state"><div class="glyph"><i class="fas fa-location-dot"></i></div><h4>Not in a freezer yet</h4><p>Add a position so anyone can find the vials.</p></div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ Usage log (taking vials is the header's main button) ═══ -->
+  <div class="tab-pane fade cl-pane" id="usage" role="tabpanel">
+    <div class="cl-panel">
+      <header>
+        <div class="cl-summary">
+          <span><b>{{ usage_logs|sum(attribute='vials_used') }}</b>vials taken in total</span>
+          <span><b>{{ health.used_90d }}</b>in the last 90 days</span>
+          {% if health.runway_days %}<span><b>~{{ health.runway_days }}</b>days of stock left at this pace</span>{% endif %}
+        </div>
+      </header>
+      {% if usage_logs %}
+      {% macro usage_row(log) %}
+        <tr>
+          <td class="mono small text-nowrap">{{ log.date.strftime('%d %b %Y') }}</td>
+          <td class="mono fw-semibold">−{{ log.vials_used }}</td>
+          <td>{{ log.purpose }}{% if log.notes %}<div class="small text-muted">{{ log.notes }}</div>{% endif %}</td>
+          <td class="small">{{ who(log.user_id) }}</td>
+          <td>
+            <div class="cl-row-actions">
+              {% if can.edit_usage_log or log.user_id == current_user.id %}<a href="{{ url_for('edit_usage_log', usage_id=log.id) }}" class="cl-icon-btn" title="Edit entry"><i class="fas fa-pen"></i></a>{% endif %}
+              {% if can.delete_usage_log or log.user_id == current_user.id %}
+              <form action="{{ url_for('delete_usage_log', usage_id=log.id) }}" method="POST" data-confirm="Delete this entry? The {{ log.vials_used }} vial(s) go back into stock.">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="cl-icon-btn danger" title="Delete entry"><i class="fas fa-trash-can"></i></button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% endmacro %}
+      <div class="table-responsive">
+        <table class="table">
+          <thead><tr><th style="width:110px">Date</th><th style="width:70px">Vials</th><th>Purpose</th><th style="width:130px">By</th><th style="width:80px"></th></tr></thead>
+          <tbody>{% for log in usage_logs[:show_rows] %}{{ usage_row(log) }}{% endfor %}</tbody>
+        </table>
+      </div>
+      {% if usage_logs|length > show_rows %}
+      <details class="cl-more">
+        <summary>Show {{ usage_logs|length - show_rows }} older entr{{ 'ies' if usage_logs|length - show_rows != 1 else 'y' }}</summary>
+        <div class="table-responsive"><table class="table"><tbody>{% for log in usage_logs[show_rows:] %}{{ usage_row(log) }}{% endfor %}</tbody></table></div>
+      </details>
+      {% endif %}
+      {% else %}
+      <div class="empty-state"><div class="glyph"><i class="fas fa-clipboard-list"></i></div><h4>No vials taken yet</h4><p>Use <b>Take vials</b> at the top. Stock goes down automatically.</p></div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- ═══ Reports ═══ -->
+  <div class="tab-pane fade cl-pane" id="documents" role="tabpanel">
+    <div class="cl-panel">
+      <header>
+        <div><h3>Reports &amp; certificates</h3>
+          {% if not has_myco_doc or not has_str_doc %}
+          <span class="cl-missing"><i class="fas fa-circle-exclamation"></i> Missing:
+            {{ [('mycoplasma test' if not has_myco_doc else ''), ('STR authentication' if not has_str_doc else '')]|select|join(' and ') }}</span>
+          {% else %}<span class="sub">Newest first</span>{% endif %}
+        </div>
+        {% if can.upload_document %}<a href="{{ url_for('new_document', cell_line_id=cell_line.id) }}" class="btn btn-sm btn-dark"><i class="fas fa-plus me-1"></i> Upload report</a>{% endif %}
+      </header>
+      {% if documents %}
+      <div class="table-responsive">
+        <table class="table">
+          <thead><tr><th style="width:170px">Type</th><th>Title</th><th style="width:150px">Uploaded</th><th style="width:80px"></th></tr></thead>
+          <tbody>
+            {% for document in documents %}
+            <tr>
+              <td><span class="badge {{ 'bg-success' if document.document_type == 'mycoplasma' else ('bg-info' if document.document_type == 'str_auth' else 'bg-secondary') }}">{{ doc_types.get(document.document_type, 'Other') }}</span></td>
+              <td><div class="fw-semibold">{{ document.title }}</div>{% if document.description %}<div class="small text-muted">{{ document.description|truncate(90) }}</div>{% endif %}</td>
+              <td class="small text-nowrap">{{ document.upload_date.strftime('%d %b %Y') }}<div class="text-muted">by {{ who(document.user_id) }}</div></td>
+              <td>
+                <div class="cl-row-actions">
+                  {% if document.file_path %}<a href="{{ url_for('uploaded_file', filename=document.file_path) }}" class="cl-icon-btn" target="_blank" rel="noopener" title="Open file"><i class="fas fa-arrow-up-right-from-square"></i></a>{% endif %}
+                  {% if can.delete_document or document.user_id == current_user.id %}
+                  <form method="post" action="{{ url_for('inventory.delete_document', document_id=document.id) }}" data-confirm="Delete “{{ document.title }}”? The file is removed permanently.">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="next" value="{{ url_for('cell_line_detail', cell_line_id=cell_line.id) }}#documents">
+                    <button class="cl-icon-btn danger" type="submit" title="Delete"><i class="fas fa-trash-can"></i></button>
+                  </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state"><div class="glyph"><i class="fas fa-file-shield"></i></div><h4>No reports uploaded</h4><p>A mycoplasma test and an STR profile prove the line is clean and is what it says it is.</p></div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- ═══ Cultures ═══ -->
+  <div class="tab-pane fade cl-pane" id="cultures" role="tabpanel">
+    <div class="cl-panel">
+      <header>
+        <div><h3>Cultures from this line</h3><span class="sub">{{ active_cultures|length }} growing now</span></div>
+        {% if cell_line.user_id == current_user.id %}<a href="{{ url_for('culture.new_culture', cell_line_id=cell_line.id) }}" class="btn btn-sm btn-dark"><i class="fas fa-plus me-1"></i> Start culture</a>{% endif %}
+      </header>
+      {% if cultures %}
+      <div class="table-responsive">
+        <table class="table">
+          <thead><tr><th>Started</th><th>Vessel</th><th>Medium</th><th>Conditions</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            {% for c in cultures %}
+            <tr>
+              <td class="mono small">{{ c.start_date.strftime('%d %b %Y') }}</td>
+              <td>{{ c.flask_type }} · {{ c.flask_size }}</td>
+              <td class="small">{{ c.media_composition|truncate(40) }}</td>
+              <td class="mono small">{{ c.temperature }} · {{ c.co2_conditions }}</td>
+              <td>{% if c.is_active %}<span class="status ok">growing</span>{% else %}<span class="status idle">ended</span>{% endif %}</td>
+              <td class="text-end"><a href="{{ url_for('culture.culture_detail', culture_id=c.id) }}" class="cl-icon-btn" title="Open culture"><i class="fas fa-arrow-right"></i></a></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state"><div class="glyph"><i class="fas fa-flask"></i></div><h4>No cultures yet</h4><p>Track observations, passaging and freeze-downs for each flask.</p></div>
+      {% endif %}
+    </div>
+  </div>
 </div>
 
-<div class="detail-tabs">
-    <ul class="nav nav-tabs nav-justified mb-3" id="cellLineTabs" role="tablist">
-        <li class="nav-item" role="presentation">
-            <button class="nav-link active" id="info-tab" data-bs-toggle="tab" data-bs-target="#info" type="button" role="tab" aria-controls="info" aria-selected="true">
-                <i class="fas fa-info-circle me-2"></i> Serial Information
-            </button>
-        </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link" id="batches-tab" data-bs-toggle="tab" data-bs-target="#batches" type="button" role="tab" aria-controls="batches" aria-selected="false">
-                <i class="fas fa-boxes me-2"></i> Batches
-            </button>
-        </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link" id="storage-tab" data-bs-toggle="tab" data-bs-target="#storage" type="button" role="tab" aria-controls="storage" aria-selected="false">
-                <i class="fas fa-map-marker-alt me-2"></i> Storage
-            </button>
-        </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link" id="usage-tab" data-bs-toggle="tab" data-bs-target="#usage" type="button" role="tab" aria-controls="usage" aria-selected="false">
-                <i class="fas fa-clipboard-list me-2"></i> Usage History
-            </button>
-        </li>
-        <li class="nav-item" role="presentation">
-            <button class="nav-link" id="documents-tab" data-bs-toggle="tab" data-bs-target="#documents" type="button" role="tab" aria-controls="documents" aria-selected="false">
-                <i class="fas fa-file-alt me-2"></i> Documents
-            </button>
-        </li>
-    </ul>
-    <div class="tab-content" id="cellLineTabsContent">
-        <!-- Information Tab -->
-        <div class="tab-pane fade show active" id="info" role="tabpanel" aria-labelledby="info-tab">
-            <div class="row g-4">
-                <div class="col-md-6">
-                    <div class="card shadow-sm border-0">
-                        <div class="card-body">
-                            <h4 class="mb-3 fw-semibold"><i class="fas fa-dna me-2"></i>Cell Line Details & Additional Information</h4>
-                            <table class="table table-borderless mb-0">
-                                <tbody>
-                                    <tr>
-                                        <th width="30%">Name</th>
-                                        <td>{{ cell_line.name }}</td>
-                                    </tr>
-                                    <tr>
-                                        <th>Source</th>
-                                        <td>{{ cell_line.source }}</td>
-                                    </tr>
-                                    <tr>
-                                        <th>Species</th>
-                                        <td>{{ cell_line.species }}</td>
-                                    </tr>
-                                    <tr>
-                                        <th>Cell Type</th>
-                                        <td>{{ cell_line.cell_type }}</td>
-                                    </tr>
-                                    <tr>
-                                        <th>Passage Number</th>
-                                        <td>{{ cell_line.passage_number }}</td>
-                                    </tr>
-                                    <tr>
-                                        <th>Growth Medium</th>
-                                        <td>{{ cell_line.growth_medium or 'Not specified' }}</td>
-                                    </tr>
-                                    <tr>
-                                        <th>Culture Conditions</th>
-                                        <td>{{ cell_line.culture_conditions or 'Not specified' }}</td>
-                                    </tr>
-                                    <tr>
-                                        <th>Doubling Time</th>
-                                        <td>{{ cell_line.doubling_time or 'Not specified' }}</td>
-                                    </tr>
-                                    <tr>
-                                        <th>Genetic Modifications</th>
-                                        <td>{{ cell_line.genetic_modification or 'None' }}</td>
-                                    </tr>
-                                    <tr>
-                                        <th>Contamination Status</th>
-                                        <td>
-                                            {% if cell_line.contamination_status == 'negative' %}
-                                            <span class="badge bg-success">Negative (Clean)</span>
-                                            {% elif cell_line.contamination_status == 'positive' %}
-                                            <span class="badge bg-danger">Positive (Contaminated)</span>
-                                            {% else %}
-                                            <span class="badge bg-warning">Not Tested</span>
-                                            {% endif %}
-                                        </td>
-                                    </tr>
-                                    <tr>
-                                        <th>Registration Date</th>
-                                        <td>{{ cell_line.date_created.strftime('%Y-%m-%d') }}</td>
-                                    </tr>
-                                    <tr>
-                                        <th>Description</th>
-                                        <td>{{ cell_line.description or 'No description provided.' }}</td>
-                                    </tr>
-                                    <tr>
-                                        <th>Special Properties</th>
-                                        <td>{{ cell_line.special_properties or 'None specified.' }}</td>
-                                    </tr>
-                                    <tr>
-                                        <th>Applications</th>
-                                        <td>{{ cell_line.applications or 'None specified.' }}</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-md-6">
-                    <div class="card shadow-sm border-0 mb-4">
-                        <div class="card-body">
-                            <h4 class="mb-3 fw-semibold"><i class="fas fa-warehouse me-2"></i>Inventory Summary & QR Code</h4>
-                            <div class="row text-center mb-4">
-                                <div class="col-md-4">
-                                    <h2 class="mb-0 text-primary">{{ batches|length }}</h2>
-                                    <p class="text-muted">Batches</p>
-                                </div>
-                                <div class="col-md-4">
-                                    <h2 class="mb-0 text-success">
-                                            {{ batches|sum(attribute='vial_count') }}
-                                    </h2>
-                                    <p class="text-muted">Vials Available</p>
-                                </div>
-                                <div class="col-md-4">
-                                    <h2 class="mb-0 text-info">{{ storage_locations|length }}</h2>
-                                    <p class="text-muted">Storage Locations</p>
-                                </div>
-                            </div>
-                            <div class="border-top pt-4 mt-3">
-                                <h4 class="mb-3 fw-semibold"><i class="fas fa-qrcode me-2"></i>QR Code</h4>
-                                <div class="qr-container p-3 rounded-3 border border-2 border-info bg-white d-flex justify-content-center align-items-center" style="min-height: 220px;">
-                                    <div class="qr-code" id="cellLineQR" style="width: 200px; height: 200px;"></div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    {% set cellLineData = {
-    'id': cell_line.id,
-    'name': cell_line.name,
-    'species': cell_line.species,
-    'cell_type': cell_line.cell_type,
-    'source': cell_line.source,
-    'passage_number': cell_line.passage_number,
-    'growth_medium': cell_line.growth_medium or 'Not specified',
-    'culture_conditions': cell_line.culture_conditions or 'Not specified',
-    'doubling_time': cell_line.doubling_time or 'Not specified',
-    'contamination_status': cell_line.contamination_status,
-    'genetic_modification': cell_line.genetic_modification or 'None',
-    'registration_date': cell_line.date_created.strftime('%Y-%m-%d')
-} %}
-                    <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js"></script>
-                    <script>
-                        document.addEventListener('DOMContentLoaded', function() {
-                            if (typeof QRCode === 'undefined') {
-                                document.getElementById('cellLineQR').innerHTML = '<p class="text-danger">QR Code library failed to load</p>';
-                                return;
-                            }
-                            const cellLineData = {{ cellLineData|tojson }};
-                            try {
-                                const qrElement = document.getElementById('cellLineQR');
-                                qrElement.innerHTML = '';
-                                const canvas = document.createElement('canvas');
-                                qrElement.appendChild(canvas);
-                                QRCode.toCanvas(
-                                    canvas,
-                                    JSON.stringify(cellLineData),
-                                    { 
-                                        width: 200,
-                                        margin: 1,
-                                        color: {
-                                            dark: '#0d6efd',
-                                            light: '#ffffff'
-                                        }
-                                    },
-                                    function (error) {
-                                        if (error) {
-                                            qrElement.innerHTML = '<p class="text-danger">Failed to generate QR code</p>';
-                                        }
-                                    }
-                                );
-                            } catch (error) {
-                                document.getElementById('cellLineQR').innerHTML = '<p class="text-danger">QR code generation failed</p>';
-                            }
-                        });
-                    </script>
-                </div>
-            </div>
-        </div>
-        
-        <!-- Storage Locations Tab -->
-        <div class="tab-pane fade" id="storage" role="tabpanel" aria-labelledby="storage-tab">
-            <div class="card shadow-sm border-0">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h4 class="fw-semibold"><i class="fas fa-map-marker-alt me-2"></i>Storage Locations</h4>
-                        <a href="{{ url_for('new_storage_location', cell_line_id=cell_line.id) }}" class="btn btn-info">
-                            <i class="fas fa-plus me-2"></i> Add Location
-                        </a>
-                    </div>
-                    {% if storage_locations %}
-                    <div class="table-responsive">
-                        <table class="table align-middle">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Room</th>
-                                    <th>Freezer</th>
-                                    <th>Rack/Shelf/Box</th>
-                                    <th>Position</th>
-                                    <th>Date Added</th>
-                                    <th>Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {% for location in storage_locations %}
-                                <tr>
-                                    <td>{{ location.room_number }}</td>
-                                    <td>{{ location.freezer_name }}</td>
-                                    <td>{{ location.rack_shelf_box }}</td>
-                                    <td>{{ location.vial_position }}</td>
-                                    <td>{{ location.date_added.strftime('%Y-%m-%d') }}</td>
-                                    <td>
-                                        <div class="btn-group">
-                                            <a href="{{ url_for('edit_storage_location', storage_id=location.id) }}" class="btn btn-sm btn-outline-secondary">
-                                                <i class="fas fa-edit"></i> Edit
-                                            </a>
-                                            <form action="{{ url_for('delete_storage_location', storage_id=location.id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete this storage location?');">
-                                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                                <button type="submit" class="btn btn-sm btn-outline-danger">
-                                                    <i class="fas fa-trash-alt"></i> Delete
-                                                </button>
-                                            </form>
-                                        </div>
-                                    </td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                    {% else %}
-                    <div class="text-center py-4">
-                        <div class="mb-3">
-                            <i class="fas fa-map-marker-alt fa-3x text-muted"></i>
-                        </div>
-                        <h5>No Storage Locations</h5>
-                        <p class="text-muted">Add storage locations to track where your cell line vials are stored.</p>
-                        <a href="{{ url_for('new_storage_location', cell_line_id=cell_line.id) }}" class="btn btn-info">
-                            <i class="fas fa-plus me-2"></i> Add Storage Location
-                        </a>
-                    </div>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-        
-        <!-- Batches Tab -->
-        <div class="tab-pane fade" id="batches" role="tabpanel" aria-labelledby="batches-tab">
-            <div class="card shadow-sm border-0">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h4 class="fw-semibold"><i class="fas fa-boxes me-2"></i>Batches</h4>
-                        <a href="{{ url_for('new_batch', cell_line_id=cell_line.id) }}" class="btn btn-success">
-                            <i class="fas fa-plus me-2"></i> Add Batch
-                        </a>
-                    </div>
-                    {% if batches %}
-                    <div class="table-responsive">
-                        <table class="table align-middle">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Batch Number</th>
-                                    <th>Thawing Date</th>
-                                    <th>Cryopreservation Date</th>
-                                    <th>Vials Available</th>
-                                    <th>Date Added</th>
-                                    <th>Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {% for batch in batches %}
-                                <tr>
-                                    <td>{{ batch.batch_number }}</td>
-                                    <td>{{ batch.thawing_date.strftime('%Y-%m-%d') if batch.thawing_date else 'N/A' }}</td>
-                                    <td>{{ batch.cryopreservation_date.strftime('%Y-%m-%d') if batch.cryopreservation_date else 'N/A' }}</td>
-                                    <td>
-                                        <span id="vial-count-{{ batch.id }}">{{ batch.vial_count }}</span>
-                                    </td>
-                                    <td>{{ batch.date_added.strftime('%Y-%m-%d') }}</td>
-                                    <td>
-                                        <div class="btn-group">
-                                            <a href="{{ url_for('edit_batch', batch_id=batch.id) }}" class="btn btn-sm btn-outline-secondary">
-                                                <i class="fas fa-edit"></i> Edit
-                                            </a>
-                                            <form action="{{ url_for('delete_batch', batch_id=batch.id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete this batch?');">
-                                                <button type="submit" class="btn btn-sm btn-outline-danger">
-                                                    <i class="fas fa-trash-alt"></i> Delete
-                                                </button>
-                                            </form>
-                                        </div>
-                                    </td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                    {% else %}
-                    <div class="text-center py-4">
-                        <div class="mb-3">
-                            <i class="fas fa-boxes fa-3x text-muted"></i>
-                        </div>
-                        <h5>No Batches</h5>
-                        <p class="text-muted">Add batch information to track vial inventory and cryopreservation details.</p>
-                        <a href="{{ url_for('new_batch', cell_line_id=cell_line.id) }}" class="btn btn-success">
-                            <i class="fas fa-plus me-2"></i> Add Batch
-                        </a>
-                    </div>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-        
-        <!-- Usage History Tab -->
-        <div class="tab-pane fade" id="usage" role="tabpanel" aria-labelledby="usage-tab">
-            <div class="card shadow-sm border-0">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h4 class="fw-semibold"><i class="fas fa-clipboard-list me-2"></i>Usage History</h4>
-                        <a href="{{ url_for('new_usage_log', cell_line_id=cell_line.id) }}" class="btn btn-warning">
-                            <i class="fas fa-plus me-2"></i> Log Usage
-                        </a>
-                    </div>
-                    {% if usage_logs %}
-                    <div class="table-responsive">
-                        <table class="table align-middle">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Date</th>
-                                    <th>Purpose</th>
-                                    <th>Vials Used</th>
-                                    <th>Notes</th>
-                                    <th>Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {% for log in usage_logs %}
-                                <tr>
-                                    <td>{{ log.date.strftime('%Y-%m-%d') }}</td>
-                                    <td>{{ log.purpose }}</td>
-                                    <td>{{ log.vials_used }}</td>
-                                    <td>{{ log.notes or 'N/A' }}</td>
-                                    <td>
-                                        <div class="btn-group">
-                                            <a href="{{ url_for('edit_usage_log', usage_id=log.id) }}" class="btn btn-sm btn-outline-secondary">
-                                                <i class="fas fa-edit"></i> Edit
-                                            </a>
-                                            <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteUsageModal{{ log.id }}">
-                                                <i class="fas fa-trash"></i> Delete
-                                            </button>
-                                        </div>
-                                        
-                                        <!-- Delete Usage Log Modal -->
-                                        <div class="modal fade" id="deleteUsageModal{{ log.id }}" tabindex="-1" aria-labelledby="deleteUsageModalLabel{{ log.id }}" aria-hidden="true">
-                                            <div class="modal-dialog">
-                                                <div class="modal-content">
-                                                    <div class="modal-header">
-                                                        <h5 class="modal-title" id="deleteUsageModalLabel{{ log.id }}">Confirm Deletion</h5>
-                                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                                                    </div>
-                                                    <div class="modal-body">
-                                                        Are you sure you want to delete this usage log? This action cannot be undone.
-                                                    </div>
-                                                    <div class="modal-footer">
-                                                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                                                        <form action="{{ url_for('delete_usage_log', usage_id=log.id) }}" method="POST">
-                                                            <button type="submit" class="btn btn-danger">Delete</button>
-                                                        </form>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                    {% else %}
-                    <div class="text-center py-4">
-                        <div class="mb-3">
-                            <i class="fas fa-clipboard-list fa-3x text-muted"></i>
-                        </div>
-                        <h5>No Usage History</h5>
-                        <p class="text-muted">Log usage to track when and why cell line vials are used.</p>
-                        <a href="{{ url_for('new_usage_log', cell_line_id=cell_line.id) }}" class="btn btn-warning">
-                            <i class="fas fa-plus me-2"></i> Log Usage
-                        </a>
-                    </div>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-        
-        <!-- Documents Tab -->
-        <div class="tab-pane fade" id="documents" role="tabpanel" aria-labelledby="documents-tab">
-            <div class="card shadow-sm border-0">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h4 class="fw-semibold"><i class="fas fa-file-alt me-2"></i>Documents</h4>
-                        <a href="{{ url_for('new_document', cell_line_id=cell_line.id) }}" class="btn btn-primary">
-                            <i class="fas fa-plus me-2"></i> Upload Document
-                        </a>
-                    </div>
-                    {% if documents %}
-                    <div class="row g-3">
-                        {% for document in documents %}
-                        <div class="col-md-4">
-                            <div class="card h-100 border-0 shadow-sm">
-                                <div class="card-header bg-light border-0">
-                                    <h5 class="mb-0">{{ document.title }}</h5>
-                                </div>
-                                <div class="card-body">
-                                    <p><strong>Type:</strong> {{ document.document_type }}</p>
-                                    <p><strong>Uploaded:</strong> {{ document.upload_date.strftime('%Y-%m-%d') }}</p>
-                                    <p>{{ document.description or 'No description provided.' }}</p>
-                                </div>
-                                <div class="card-footer bg-white border-0">
-                                    {% if document.file_path %}
-                                    <a href="{{ url_for('uploaded_file', filename=document.file_path) }}" class="btn btn-outline-primary w-100" target="_blank">
-                                        <i class="fas fa-download me-2"></i> Download
-                                    </a>
-                                    {% else %}
-                                    <button class="btn btn-outline-secondary w-100" disabled>
-                                        <i class="fas fa-file-alt me-2"></i> No File
-                                    </button>
-                                    {% endif %}
-                                </div>
-                            </div>
-                        </div>
-                        {% endfor %}
-                    </div>
-                    {% else %}
-                    <div class="text-center py-4">
-                        <div class="mb-3">
-                            <i class="fas fa-file-alt fa-3x text-muted"></i>
-                        </div>
-                        <h5>No Documents</h5>
-                        <p class="text-muted">Upload documents such as STR authentication, mycoplasma test reports, or certificates.</p>
-                        <a href="{{ url_for('new_document', cell_line_id=cell_line.id) }}" class="btn btn-primary">
-                            <i class="fas fa-plus me-2"></i> Upload Document
-                        </a>
-                    </div>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-    </div>
+<div class="dropdown-menu cl-slotmenu" id="slotMenu" role="menu">
+  <h6 class="dropdown-header mono" id="slotMenuTitle"></h6>
+  <a class="dropdown-item" id="slotMove" href="#"><i class="fas fa-arrows-up-down-left-right me-2"></i>Move vial</a>
+  <form method="POST" id="slotRemove" class="m-0">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="dropdown-item text-danger"><i class="fas fa-xmark me-2"></i>Remove position</button>
+  </form>
 </div>
+
+{% if can.delete_cell_line %}
+<div class="modal fade" id="deleteModal" tabindex="-1" aria-labelledby="deleteModalLabel" aria-hidden="true">
+  <div class="modal-dialog"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title" id="deleteModalLabel">Delete {{ cell_line.name }}?</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+    <div class="modal-body">
+      <p>This permanently removes the record and everything attached to it:</p>
+      <ul class="small mb-3">
+        <li>{{ batches|length }} batch{{ 'es' if batches|length != 1 }} ({{ stock }} vials)</li>
+        <li>{{ n_positions }} freezer position{{ 's' if n_positions != 1 }}</li>
+        <li>{{ usage_logs|length }} usage entr{{ 'ies' if usage_logs|length != 1 else 'y' }}</li>
+        <li>{{ documents|length }} report{{ 's' if documents|length != 1 }} and their files</li>
+        <li>{{ cultures|length }} culture{{ 's' if cultures|length != 1 }}</li>
+      </ul>
+      <label class="form-label small" for="confirmName">Type <b>{{ cell_line.name }}</b> to confirm</label>
+      <input id="confirmName" class="form-control" autocomplete="off">
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+      <form action="{{ url_for('delete_cell_line', cell_line_id=cell_line.id) }}" method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-danger" id="confirmDelete" disabled>Delete permanently</button>
+      </form>
+    </div>
+  </div></div>
+</div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
 <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        // Animate tab transitions
-        const tabLinks = document.querySelectorAll('.nav-link[data-bs-toggle="tab"]');
-        tabLinks.forEach(tab => {
-            tab.addEventListener('shown.bs.tab', function(event) {
-                const targetId = event.target.getAttribute('data-bs-target');
-                const targetContent = document.querySelector(targetId);
-                anime({
-                    targets: targetContent,
-                    opacity: [0, 1],
-                    translateY: [10, 0],
-                    duration: 500,
-                    easing: 'easeOutQuad'
-                });
-            });
-        });
-        
-        // Animate tables
-        anime({
-            targets: 'tbody tr',
-            translateX: [-20, 0],
-            opacity: [0, 1],
-            delay: anime.stagger(50),
-            duration: 800,
-            easing: 'easeOutQuad'
-        });
-        
-        // Animate document cards
-        anime({
-            targets: '.card',
-            scale: [0.95, 1],
-            opacity: [0, 1],
-            delay: anime.stagger(100),
-            duration: 800,
-            easing: 'easeOutExpo'
-        });
-    });
+document.addEventListener('DOMContentLoaded', function () {
+  // Open the tab named in the URL (#inventory, #usage…) so redirects land in the right place
+  function show(id) {
+    const btn = document.querySelector('.cl-tabs [data-bs-target="#' + id + '"]');
+    if (btn) bootstrap.Tab.getOrCreateInstance(btn).show();
+  }
+  if (location.hash) show(location.hash.slice(1));
+  document.querySelectorAll('.cl-tabs [data-bs-toggle="tab"]').forEach(btn => {
+    btn.addEventListener('shown.bs.tab', e => history.replaceState(null, '', e.target.dataset.bsTarget));
+  });
+  document.querySelectorAll('[data-tab-link]').forEach(a => a.addEventListener('click', e => {
+    e.preventDefault(); show(a.dataset.tabLink);
+  }));
+
+  // Click one of this line's vials in a box: Move / Remove
+  const menu = document.getElementById('slotMenu');
+  const hideMenu = () => menu.classList.remove('show');
+  document.querySelectorAll('.cl-box .slot.mine').forEach(slot => slot.addEventListener('click', e => {
+    e.stopPropagation();
+    const d = slot.dataset;
+    if (!d.move && !d.remove) return;
+    document.getElementById('slotMenuTitle').textContent = d.pos + ' · ' + d.box;
+    const mv = document.getElementById('slotMove'), rm = document.getElementById('slotRemove');
+    mv.hidden = !d.move; if (d.move) mv.href = d.move;
+    rm.hidden = !d.remove; if (d.remove) { rm.action = d.remove; rm.dataset.confirm = 'Remove position ' + d.pos + ' from ' + d.box + '?'; }
+    const r = slot.getBoundingClientRect();
+    menu.style.position = 'fixed'; menu.style.left = Math.min(r.left, innerWidth - 200) + 'px'; menu.style.top = (r.bottom + 6) + 'px';
+    menu.classList.add('show');
+  }));
+  document.addEventListener('click', e => { if (!menu.contains(e.target)) hideMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') hideMenu(); });
+  window.addEventListener('scroll', hideMenu, true);
+
+  // Delete only after typing the exact name
+  const input = document.getElementById('confirmName'), btn = document.getElementById('confirmDelete');
+  if (input) input.addEventListener('input', () => { btn.disabled = input.value.trim() !== {{ cell_line.name|tojson }}; });
+  const modal = document.getElementById('deleteModal');
+  if (modal) modal.addEventListener('shown.bs.modal', () => input.focus());
+});
 </script>
 {% endblock %}

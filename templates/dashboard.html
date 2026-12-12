@@ -1,631 +1,402 @@
 {% extends "base.html" %}
 {% block title %}Dashboard{% endblock %}
 
+{% block styles %}
+<style>
+.content { padding-top: 22px; }
+.db-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid var(--ink); }
+.db-head h1 { font-family: var(--serif); font-weight: 400; font-size: 1.85rem; letter-spacing: -.02em; margin: 2px 0 2px; }
+.db-head h1 em { color: var(--teal); }
+.db-head p { margin: 0; color: var(--ink-2); font-size: .9rem; }
+.db-team { font-family: var(--mono); font-size: .68rem; color: var(--ink-3); margin-left: 8px; }
+
+/* KPI cards: number, what it is, one line of context. The whole card is the link. */
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+.kpi { display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 4px 10px; padding: 12px 14px 11px; background: var(--card);
+  border: 1px solid var(--rule); border-radius: 4px; color: inherit; text-decoration: none; position: relative; overflow: hidden;
+  transition: transform .15s var(--ease), box-shadow .15s, border-color .15s; }
+.kpi::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--c, var(--teal)); }
+.kpi:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); color: inherit; border-color: #CFC7B5; }
+.kpi .n { font-family: var(--serif); font-size: 1.9rem; line-height: 1; letter-spacing: -.03em; }
+.kpi .n small { font-family: var(--sans); font-size: .78rem; color: var(--ink-3); margin-left: 3px; letter-spacing: 0; }
+.kpi .ic { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: .78rem; color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); }
+.kpi .t { grid-column: span 2; font-family: var(--mono); font-size: .66rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+.kpi .s { grid-column: span 2; font-size: .78rem; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi .s b { color: var(--tape-2); font-weight: 600; }
+.kpi.c-teal { --c: var(--teal); } .kpi.c-moss { --c: var(--moss); } .kpi.c-tape { --c: var(--tape); } .kpi.c-violet { --c: var(--violet); } .kpi.c-idle { --c: var(--ink-3); }
+
+/* panels */
+.db-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.db-side { display: flex; flex-direction: column; gap: 16px; }
+.db-panel { background: var(--card); border: 1px solid var(--rule); border-radius: 4px; }
+.db-panel > header { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-bottom: 1px solid var(--rule); }
+.db-panel > header h2 { font-family: var(--serif); font-weight: 500; font-size: 1.05rem; margin: 0; }
+.db-panel > header .meta { margin-left: auto; font-family: var(--mono); font-size: .68rem; color: var(--ink-3); }
+.db-panel > header .meta a { color: var(--teal); }
+.db-list { list-style: none; margin: 0; padding: 0; }
+.db-list li { border-bottom: 1px dotted var(--rule); }
+.db-list li:last-child { border-bottom: 0; }
+.db-list a.row-link { display: grid; grid-template-columns: 14px minmax(90px, 150px) minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 16px; color: inherit; text-decoration: none; transition: background .12s; }
+.db-list a.row-link:hover { background: var(--paper); }
+.db-list .name { font-weight: 600; font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-list .what { font-size: .82rem; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-list .when { font-family: var(--mono); font-size: .7rem; color: var(--ink-3); white-space: nowrap; }
+.db-list .go { color: var(--ink-3); font-size: .7rem; }
+.db-side .db-list a.row-link { grid-template-columns: 10px minmax(60px, 96px) minmax(0, 1fr) auto; gap: 8px; padding: 8px 14px; }
+.db-list a.row-link:hover .go { color: var(--ink); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--ink-3)); }
+.dot.bad { --c: var(--tape); } .dot.warn { --c: var(--amber); } .dot.ok { --c: var(--moss); } .dot.idle { --c: var(--ink-3); }
+.db-more summary { list-style: none; cursor: pointer; padding: 8px 16px; font-size: .8rem; font-weight: 600; color: var(--teal); border-top: 1px solid var(--rule); }
+.db-more summary::-webkit-details-marker { display: none; }
+.db-more[open] summary { display: none; }
+.db-all-clear { display: flex; align-items: center; gap: 14px; padding: 22px 18px; }
+.db-all-clear .glyph { width: 44px; height: 44px; border-radius: 50%; background: var(--moss-soft); color: var(--moss); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.db-all-clear h3 { font-family: var(--serif); font-weight: 400; font-size: 1.15rem; margin: 0 0 2px; }
+.db-all-clear p { margin: 0; font-size: .84rem; color: var(--ink-3); }
+.db-empty { padding: 16px; font-size: .84rem; color: var(--ink-3); }
+.db-welcome { text-align: center; padding: 44px 20px; }
+.db-welcome h3 { font-family: var(--serif); font-weight: 400; font-size: 1.5rem; }
+.db-welcome p { color: var(--ink-2); max-width: 440px; margin: 6px auto 16px; }
+
+/* shortcuts */
+.db-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.db-actions .btn-ghost-sm { border: 1px solid var(--rule); background: var(--card); color: var(--ink-2); font-size: .8rem; padding: 6px 12px; border-radius: 99px; text-decoration: none; display: inline-flex; gap: 6px; align-items: center; }
+.db-actions .btn-ghost-sm:hover { border-color: var(--teal); color: var(--teal); }
+.db-actions .btn-ghost-sm i { font-size: .74rem; color: var(--ink-3); }
+
+.db-row { display: grid; gap: 16px; margin-bottom: 16px; align-items: stretch; }
+.db-row.r-wide { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
+.db-row.r-half { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-top: 16px; margin-bottom: 0; }
+.db-panel .pad { padding: 12px 16px 14px; }
+.db-stat { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.db-stat .v { font-size: 1.6rem; font-weight: 600; letter-spacing: -.02em; line-height: 1; }
+.db-stat .u { font-size: .82rem; color: var(--ink-2); }
+.db-stat .d { font-size: .78rem; color: var(--ink-2); }
+.db-stat .d i { font-size: .62rem; margin-right: 2px; }
+
+/* usage columns */
+.uchart { position: relative; }
+.uchart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.uchart .grid line { stroke: var(--rule-2); stroke-width: 1; }
+.uchart .axis text, .uchart .tick text { font-family: var(--mono); font-size: 10px; fill: var(--ink-3); }
+.uchart .col { fill: var(--teal); }
+.uchart .col.now { fill: var(--teal-2); }
+.uchart .hit { fill: transparent; cursor: default; outline: none; }
+.uchart .hit:hover + .hl, .uchart .hit:focus + .hl { opacity: 1; }
+.uchart .hl { fill: var(--ink); opacity: 0; pointer-events: none; }
+.uchart .lbl { font-family: var(--sans, inherit); font-size: 11px; font-weight: 600; fill: var(--ink); }
+.utip { position: absolute; pointer-events: none; background: var(--ink); color: var(--paper); font-size: .76rem; padding: 6px 9px; border-radius: 6px;
+  white-space: nowrap; transform: translate(-50%, calc(-100% - 8px)); opacity: 0; transition: opacity .12s; z-index: 2; }
+.utip b { font-weight: 600; }
+.utip.on { opacity: 1; }
+
+/* mycoplasma split */
+.segbar { display: flex; gap: 2px; height: 34px; margin: 10px 0 8px; }
+.segbar span { border-radius: 4px; display: flex; align-items: center; justify-content: center; color: #fff; font-size: .8rem; font-weight: 600; min-width: 4px; overflow: hidden; }
+.segbar .neg { background: #5E7D33; } .segbar .unk { background: #9AA0A6; color: var(--ink); } .segbar .pos { background: #E0532F; }
+.seglegend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: .8rem; color: var(--ink-2); }
+.seglegend span { display: inline-flex; align-items: center; gap: 6px; }
+.seglegend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.seglegend b { color: var(--ink); font-weight: 600; }
+.db-note { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; padding-top: 10px; border-top: 1px dotted var(--rule); font-size: .82rem; color: var(--ink-2); }
+.db-note i { margin-top: 3px; color: var(--amber); }
+.db-note.ok i { color: var(--moss); }
+.db-note a { font-weight: 600; }
+
+/* meter lists */
+.meters { list-style: none; margin: 0; padding: 4px 0; }
+.meters li a { display: grid; grid-template-columns: minmax(80px, 140px) minmax(0, 1fr) 92px; gap: 12px; align-items: center; padding: 7px 16px; color: inherit; text-decoration: none; }
+.meters li a:hover { background: var(--paper); }
+.meters .nm { font-size: .86rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meters .nm small { display: block; font-weight: 400; font-size: .7rem; color: var(--ink-3); font-family: var(--mono); }
+.meters .track { height: 8px; border-radius: 4px; background: var(--paper-2); overflow: hidden; }
+.meters .track i { display: block; height: 100%; border-radius: 4px; background: var(--teal); width: var(--w); min-width: 2px; }
+.meters .track.zero i { display: none; }
+.meters .fig { font-size: .8rem; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.meters .fig b { font-weight: 600; }
+.meters .flag { display: inline-flex; gap: 4px; align-items: center; font-size: .7rem; font-weight: 600; margin-left: 6px; }
+.meters .flag.out { color: var(--tape-2); } .meters .flag.low, .meters .flag.full { color: #8A5C0D; }
+.meters .flag i { font-size: .62rem; }
+.db-sub { font-family: var(--mono); font-size: .64rem; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); margin: 14px 0 6px; }
+.db-meter { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; font-size: .82rem; color: var(--ink-2); }
+.db-meter .track { height: 8px; border-radius: 4px; background: var(--paper-2); overflow: hidden; }
+.db-meter .track i { display: block; height: 100%; border-radius: 4px; background: var(--teal); width: var(--w); min-width: 2px; }
+.db-meter .track.zero i { display: none; }
+.db-meter b { color: var(--ink); font-weight: 600; }
+.db-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--rule); margin-top: auto; }
+.db-totals div { padding: 10px 16px; border-right: 1px dotted var(--rule); }
+.db-totals div:last-child { border-right: 0; }
+.db-totals b { display: block; font-size: 1.15rem; font-weight: 600; letter-spacing: -.01em; }
+.db-totals span { font-size: .74rem; color: var(--ink-3); }
+.db-row.r-half .db-panel { display: flex; flex-direction: column; }
+.db-foot { padding: 8px 16px; border-top: 1px solid var(--rule); font-size: .8rem; }
+.db-foot a { font-weight: 600; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (max-width: 1100px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .db-grid, .db-row.r-wide, .db-row.r-half { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .kpis { grid-template-columns: 1fr; } .db-head { flex-direction: column; align-items: flex-start; } }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="dashboard-container">
-
-  <!-- Page heading -->
-  <div class="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-2">
-    <div>
-      <h1 class="page-title">
-        Good {{ 'morning' if now.hour < 12 else ('afternoon' if now.hour < 17 else 'evening') }},
-        {{ current_user.full_name.split()[0] if current_user.full_name else current_user.username }} 👋
-      </h1>
-      <p class="page-subtitle">Here's what's happening in your lab today — {{ now.strftime('%A, %B %d, %Y').replace(' 0', ' ') }}</p>
-    </div>
-    <a href="{{ url_for('new_cell_line') }}" class="btn btn-primary">
-      <i class="fas fa-plus"></i> Register Cell Line
-    </a>
+{% set first = current_user.full_name.split()[0] if current_user.full_name else current_user.username %}
+<div class="db-head">
+  <div>
+    <span class="label">{{ now.strftime('%A · %d %B %Y') }}{% if team_view %}<span class="db-team">· workspace view, {{ team_size }} members</span>{% endif %}</span>
+    <h1>Good {{ 'morning' if now.hour < 12 else ('afternoon' if now.hour < 17 else 'evening') }}, <em>{{ first }}</em>.</h1>
+    <p>{% if not kpi.lines %}Let's set up your first cell line.
+       {% elif attention or kpi.due %}{{ attention|length + kpi.due }} thing{{ '' if attention|length + kpi.due == 1 else 's' }} need{{ 's' if attention|length + kpi.due == 1 else '' }} a look today.
+       {% else %}Nothing needs your attention. Every line is stocked and tested.{% endif %}</p>
   </div>
-
-  <!-- ── Stats row ─────────────────────────────────────────── -->
-  <div class="row g-3 mb-4" id="stats-row">
-
-    <div class="col-6 col-sm-4 col-lg-2-4">
-      <div class="stats-card cv-primary" data-count="{{ cell_lines|length }}">
-        <div class="stats-icon"><i class="fas fa-flask"></i></div>
-        <div class="stats-bottom">
-          <div class="stats-number" data-target="{{ cell_lines|length }}">{{ cell_lines|length }}</div>
-          <div class="stats-title">Cell Lines</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="col-6 col-sm-4 col-lg-2-4">
-      <div class="stats-card cv-teal" data-count="{{ total_vials }}">
-        <div class="stats-icon"><i class="fas fa-vial"></i></div>
-        <div class="stats-bottom">
-          <div class="stats-number" data-target="{{ total_vials }}">{{ total_vials }}</div>
-          <div class="stats-title">Total Vials</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="col-6 col-sm-4 col-lg-2-4">
-      <div class="stats-card cv-amber">
-        <div class="stats-icon"><i class="fas fa-location-dot"></i></div>
-        <div class="stats-bottom">
-          <div class="stats-number" data-target="{{ total_locations }}">{{ total_locations }}</div>
-          <div class="stats-title">Locations</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="col-6 col-sm-4 col-lg-2-4">
-      <div class="stats-card cv-purple">
-        <div class="stats-icon"><i class="fas fa-flask-vial"></i></div>
-        <div class="stats-bottom">
-          <div class="stats-number" data-target="{{ total_active_cultures }}">{{ total_active_cultures }}</div>
-          <div class="stats-title">Active Cultures</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="col-6 col-sm-4 col-lg-2-4">
-      <div class="stats-card cv-red">
-        <div class="stats-icon"><i class="fas fa-triangle-exclamation"></i></div>
-        <div class="stats-bottom">
-          <div class="stats-number" data-target="{{ low_stock_alerts|length }}">{{ low_stock_alerts|length }}</div>
-          <div class="stats-title">Low Stock</div>
-        </div>
-      </div>
-    </div>
-
+  <div class="db-actions">
+    {% if kpi.lines %}
+    <a class="btn-ghost-sm" href="{{ url_for('inventory.import_cell_lines') }}"><i class="fas fa-file-import"></i>Import CSV</a>
+    <a class="btn-ghost-sm" href="{{ url_for('freezer_map') }}#new-box"><i class="fas fa-box"></i>New box</a>
+    <a class="btn-ghost-sm" href="{{ url_for('culture.new_culture') }}"><i class="fas fa-flask"></i>Start culture</a>
+    {% endif %}
+    <a href="{{ url_for('new_cell_line') }}" class="btn btn-primary">Register cell line <span class="arrow">→</span></a>
   </div>
+</div>
 
-
-  <!-- ── Workspace banner ──────────────────────────────────── -->
-  {% if is_showing_workspace_data %}
-  <div class="alert alert-info mb-4" role="alert" style="border-left:3px solid var(--cv-blue);">
-    <i class="fas fa-users-gear" style="flex-shrink:0;font-size:1.1rem;"></i>
-    <div>
-      <strong>Team Workspace View</strong> — You're seeing cell lines from all members in your workspace.
-    </div>
-    <a href="{{ url_for('team.workspaces') }}" class="btn btn-sm btn-outline-primary ms-auto" style="flex-shrink:0;">Manage</a>
+{% if not kpi.lines %}
+<div class="db-panel db-welcome">
+  <h3>Your vault is empty</h3>
+  <p>Register a line step by step, or bring your existing spreadsheet across in one go.</p>
+  <div class="d-flex gap-2 justify-content-center">
+    <a href="{{ url_for('new_cell_line') }}" class="btn btn-primary btn-sm">Register a cell line</a>
+    <a href="{{ url_for('inventory.import_cell_lines') }}" class="btn btn-outline-primary btn-sm">Import from CSV</a>
   </div>
-  {% endif %}
+</div>
+{% else %}
 
-  <!-- ── Low stock alerts ──────────────────────────────────── -->
-  {% if low_stock_alerts %}
-  <div class="card mb-4" style="border-left:3px solid var(--cv-red);">
-    <div class="card-header" style="color:var(--cv-red);">
-      <i class="fas fa-triangle-exclamation"></i> Low Stock Alerts
+<!-- ── Four numbers that matter, each opens the list behind it ── -->
+<section class="kpis" id="kpis">
+  <a class="kpi c-teal" href="{{ url_for('inventory.cell_lines') }}">
+    <span class="n" data-target="{{ kpi.lines }}">{{ kpi.lines }}</span><span class="ic"><i class="fas fa-vials"></i></span>
+    <span class="t">Cell lines</span>
+    <span class="s">{% if kpi.positive %}<b>{{ kpi.positive }} mycoplasma positive</b>{% else %}none mycoplasma positive{% endif %}</span>
+  </a>
+  <a class="kpi c-moss" href="{{ url_for('freezer_map') }}">
+    <span class="n" data-target="{{ kpi.vials }}">{{ kpi.vials }}</span><span class="ic"><i class="fas fa-snowflake"></i></span>
+    <span class="t">Vials in stock</span>
+    <span class="s">across {{ kpi.boxes }} freezer box{{ 'es' if kpi.boxes != 1 }}</span>
+  </a>
+  <a class="kpi {{ 'c-tape' if kpi.low or kpi.out else 'c-idle' }}" href="{{ url_for('inventory.cell_lines', stock='out' if kpi.out and not kpi.low else 'low') }}">
+    <span class="n" data-target="{{ kpi.low + kpi.out }}">{{ kpi.low + kpi.out }}</span><span class="ic"><i class="fas fa-triangle-exclamation"></i></span>
+    <span class="t">Need restocking</span>
+    <span class="s">{% if kpi.out %}<b>{{ kpi.out }} out of stock</b> · {% endif %}{{ kpi.low }} below 3 vials</span>
+  </a>
+  <a class="kpi c-violet" href="{{ url_for('culture.cultures') }}">
+    <span class="n" data-target="{{ kpi.cultures }}">{{ kpi.cultures }}</span><span class="ic"><i class="fas fa-flask"></i></span>
+    <span class="t">Cultures growing</span>
+    <span class="s">{% if kpi.due %}<b>{{ kpi.due }} check{{ 's' if kpi.due != 1 }} due</b>{% else %}no checks due today{% endif %}</span>
+  </a>
+</section>
+
+<!-- ── Use over time · mycoplasma split ── -->
+<div class="db-row r-wide">
+  <section class="db-panel">
+    <header><h2>Vials taken</h2><span class="meta">per week · last 12 weeks · <a href="{{ url_for('analytics') }}">analytics</a></span></header>
+    <div class="pad">
+      {% set delta = usage.total - usage.prev %}
+      <div class="db-stat">
+        <span class="v">{{ usage.total }}</span><span class="u">vial{{ 's' if usage.total != 1 }} in 12 weeks</span>
+        <span class="d">{% if usage.prev or usage.total %}{% if delta > 0 %}<i class="fas fa-arrow-up"></i>{{ delta }} more{% elif delta < 0 %}<i class="fas fa-arrow-down"></i>{{ -delta }} fewer{% else %}same{% endif %} than the 12 weeks before{% endif %}</span>
+      </div>
+      <div class="uchart" id="uchart" data-weeks='{{ usage.weeks|map(attribute="vials")|list|tojson }}'
+           data-entries='{{ usage.weeks|map(attribute="entries")|list|tojson }}'
+           data-labels='{{ usage.weeks|map(attribute="label")|list|tojson }}'>
+        <div class="utip" id="utip" role="status"></div>
+      </div>
+      <table class="sr-only"><caption>Vials taken per week</caption><tr><th>Week of</th><th>Vials</th><th>Entries</th></tr>
+        {% for w in usage.weeks %}<tr><td>{{ w.start.strftime('%d %b') }}</td><td>{{ w.vials }}</td><td>{{ w.entries }}</td></tr>{% endfor %}</table>
     </div>
-    <div class="card-body" style="padding:14px 20px;">
-      <div class="d-flex flex-wrap gap-2">
-        {% for alert in low_stock_alerts %}
-        <a href="{{ url_for('cell_line_detail', cell_line_id=alert.cell_line_id) }}"
-           style="display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:99px;background:#fee2e2;color:#b91c1c;font-size:.78rem;font-weight:600;text-decoration:none;border:1px solid #fca5a5;transition:all .16s;"
-           onmouseover="this.style.background='#fecaca'" onmouseout="this.style.background='#fee2e2'">
-          <i class="fas fa-flask" style="font-size:.7rem;"></i>
-          {{ alert.cell_line }} &mdash; {{ alert.vials }} vial{{ 's' if alert.vials != 1 else '' }}
-        </a>
+  </section>
+
+  <section class="db-panel">
+    <header><h2>Mycoplasma status</h2><span class="meta">{{ kpi.lines }} line{{ 's' if kpi.lines != 1 }}</span></header>
+    <div class="pad">
+      {% set parts = [('neg', 'Negative', myco.negative), ('unk', 'Not tested', myco.not_tested), ('pos', 'Positive', myco.positive)] %}
+      <div class="segbar" role="img" aria-label="{% for c, n, v in parts %}{{ n }} {{ v }}{{ ', ' if not loop.last }}{% endfor %}">
+        {% for c, n, v in parts if v %}<span class="{{ c }}" style="flex: {{ v }}" title="{{ n }}: {{ v }}">{{ v if v / kpi.lines >= 0.1 else '' }}</span>{% endfor %}
+      </div>
+      <div class="seglegend">
+        {% for c, n, v in parts %}<span><i class="segbar-sw" style="background: {{ {'neg': '#5E7D33', 'unk': '#9AA0A6', 'pos': '#E0532F'}[c] }}"></i>{{ n }} <b>{{ v }}</b></span>{% endfor %}
+      </div>
+      {% if myco_due %}
+      <div class="db-note"><i class="fas fa-calendar-xmark"></i><span><b>{{ myco_due }}</b> line{{ ' has' if myco_due == 1 else 's have' }} no mycoplasma report in the last 90 days.
+        <a href="{{ url_for('inventory.cell_lines') }}">Review lines</a></span></div>
+      {% else %}
+      <div class="db-note ok"><i class="fas fa-circle-check"></i><span>Every line has a mycoplasma report from the last 90 days.</span></div>
+      {% endif %}
+      <div class="db-sub">Authentication</div>
+      <div class="db-meter">
+        <span class="track {{ 'zero' if not str_done }}"><i style="--w: {{ (str_done / kpi.lines * 100)|round(1) }}%"></i></span>
+        <span class="fig"><b>{{ str_done }}</b> of {{ kpi.lines }} line{{ 's' if kpi.lines != 1 }} have an STR report</span>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="db-grid">
+  <!-- ── Needs attention ── -->
+  <section class="db-panel">
+    <header>
+      {% if attention %}<span class="pulse-dot"></span>{% endif %}
+      <h2>Needs attention</h2>
+      <span class="meta">stock &lt; 3 · myco every 90 d · passage &gt; 30</span>
+    </header>
+    {% if attention %}
+    {% macro att_row(item) %}
+      <li><a class="row-link" href="{{ url_for('cell_line_detail', cell_line_id=item.cell_line.id) }}">
+        <span class="dot {{ item.level }}"></span>
+        <span class="name">{{ item.cell_line.name }}</span>
+        <span class="what" title="{{ item.text }}">{{ item.text }}</span>
+        <i class="fas fa-chevron-right go"></i>
+      </a></li>
+    {% endmacro %}
+    <ul class="db-list">{% for item in attention[:7] %}{{ att_row(item) }}{% endfor %}</ul>
+    {% if attention|length > 7 %}
+    <details class="db-more"><summary>Show {{ attention|length - 7 }} more</summary>
+      <ul class="db-list">{% for item in attention[7:] %}{{ att_row(item) }}{% endfor %}</ul>
+    </details>
+    {% endif %}
+    {% else %}
+    <div class="db-all-clear">
+      <div class="glyph"><i class="fas fa-check"></i></div>
+      <div><h3>All clear</h3><p>Every line is stocked, tested within 90 days and below passage 30.</p></div>
+    </div>
+    {% endif %}
+  </section>
+
+  <div class="db-side">
+    <!-- ── Coming up: culture checks ── -->
+    <section class="db-panel">
+      <header><h2>Coming up</h2><span class="meta"><a href="{{ url_for('culture.cultures') }}">all cultures</a></span></header>
+      {% if tasks %}
+      <ul class="db-list">
+        {% for t in tasks %}
+        <li><a class="row-link" href="{{ url_for('culture.culture_detail', culture_id=t.culture.id) }}">
+          <span class="dot {{ t.state }}"></span>
+          <span class="name">{{ t.culture.cell_line.name }}</span>
+          <span class="what">{% if not t.due %}never checked{% elif t.state == 'bad' %}check overdue{% else %}next check{% endif %} · {{ t.culture.flask_type }}</span>
+          <span class="when">{% if t.due %}{{ 'today ' ~ t.due.strftime('%H:%M') if t.due.date() == now.date() else t.due.strftime('%d %b') }}{% else %}—{% endif %}</span>
+        </a></li>
         {% endfor %}
-      </div>
-    </div>
+      </ul>
+      {% else %}
+      <div class="db-empty">{{ 'No culture checks scheduled.' if kpi.cultures else 'No cultures growing.' }}</div>
+      {% endif %}
+    </section>
+
+    <!-- ── Recent activity ── -->
+    <section class="db-panel">
+      <header><h2>Recent activity</h2><span class="meta">last 14 days</span></header>
+      {% if recent_logs %}
+      <ul class="db-list">
+        {% for log in recent_logs %}
+        <li><a class="row-link" href="{{ url_for('cell_line_detail', cell_line_id=log.cell_line_id) }}#usage">
+          <span class="dot idle"></span>
+          <span class="name">{{ log.cell_line.name }}</span>
+          <span class="what" title="{{ log.purpose }}">−{{ log.vials_used }} · {{ log.purpose }}</span>
+          <span class="when">{{ 'you' if log.user_id == current_user.id else log.user.username }} · {{ log.date.strftime('%d %b') }}</span>
+        </a></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="db-empty">No vials taken in the last two weeks.</div>
+      {% endif %}
+    </section>
   </div>
-  {% endif %}
+</div>
 
-  <!-- ── Cell Lines + Recent Activity ─────────────────────── -->
-  <div class="row mb-4 g-3">
+<!-- ── Stock per line · freezer space ── -->
+<div class="db-row r-half">
+  <section class="db-panel">
+    <header><h2>Stock by line</h2><span class="meta">lowest first · <a href="{{ url_for('inventory.cell_lines', sort='stock') }}">all lines</a></span></header>
+    <ul class="meters">
+      {% for r in stock_rows %}
+      <li><a href="{{ url_for('cell_line_detail', cell_line_id=r.cl.id) }}#inventory">
+        <span class="nm" title="{{ r.cl.name }}">{{ r.cl.name }}<small>P{{ r.cl.passage_number }} · {{ r.cl.species }}</small></span>
+        <span class="track {{ 'zero' if not r.vials }}"><i style="--w: {{ (r.vials / stock_top * 100)|round(1) }}%"></i></span>
+        <span class="fig"><b>{{ r.vials }}</b> vial{{ 's' if r.vials != 1 }}
+          {% if r.state == 'out' %}<span class="flag out"><i class="fas fa-circle-xmark"></i>out</span>{% elif r.state == 'low' %}<span class="flag low"><i class="fas fa-triangle-exclamation"></i>low</span>{% endif %}</span>
+      </a></li>
+      {% endfor %}
+    </ul>
+    {% if stock_more %}<div class="db-foot"><a href="{{ url_for('inventory.cell_lines', sort='stock') }}">{{ stock_more }} more line{{ 's' if stock_more != 1 }}</a></div>{% endif %}
+  </section>
 
-    <!-- Cell lines table -->
-    <div class="col-lg-8">
-      <div class="card h-100">
-        <div class="card-header justify-content-between">
-          <span><i class="fas fa-flask"></i>
-            {% if is_showing_workspace_data %}Workspace{% else %}Your{% endif %} Cell Lines
-          </span>
-          <a href="{{ url_for('new_cell_line') }}" class="btn btn-sm btn-primary ms-auto">
-            <i class="fas fa-plus"></i> Add
-          </a>
-        </div>
-
-        {% if cell_lines %}
-        <div class="card-body p-0">
-          <div class="table-responsive">
-            <table class="table mb-0" id="cell-lines-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Species</th>
-                  <th>Cell Type</th>
-                  <th>Vials</th>
-                  <th>Status</th>
-                  {% if is_showing_workspace_data %}<th>Owner</th>{% endif %}
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for cell_line in cell_lines %}
-                <tr>
-                  <td>
-                    <a href="{{ url_for('cell_line_detail', cell_line_id=cell_line.id) }}"
-                       style="font-weight:600;color:var(--cv-dark-2);text-decoration:none;">
-                      {{ cell_line.name }}
-                    </a>
-                  </td>
-                  <td style="color:var(--cv-mid);font-size:.8rem;text-transform:capitalize;">{{ cell_line.species }}</td>
-                  <td style="color:var(--cv-mid);font-size:.8rem;">{{ cell_line.cell_type }}</td>
-                  <td>
-                    <div class="d-flex align-items-center gap-2">
-                      <span class="badge bg-info">{{ vials_by_cell_line.get(cell_line.id, 0) }}</span>
-                      <button class="btn btn-sm" style="padding:2px 7px;font-size:.7rem;color:var(--cv-mid);background:var(--cv-surface);border:1px solid var(--cv-border);border-radius:6px;"
-                              data-bs-toggle="collapse" data-bs-target="#batch-{{ cell_line.id }}">
-                        <i class="fas fa-layer-group"></i>
-                      </button>
-                    </div>
-                  </td>
-                  <td>
-                    {% if cell_line.contamination_status == 'negative' %}
-                      <span class="badge bg-success"><i class="fas fa-circle-check"></i> Clean</span>
-                    {% elif cell_line.contamination_status == 'positive' %}
-                      <span class="badge bg-danger"><i class="fas fa-circle-xmark"></i> Contaminated</span>
-                    {% else %}
-                      <span class="badge bg-warning"><i class="fas fa-circle-question"></i> Not Tested</span>
-                    {% endif %}
-                  </td>
-                  {% if is_showing_workspace_data %}
-                  <td><span class="badge bg-secondary">{{ cell_line_owners.get(cell_line.id, '?') }}</span></td>
-                  {% endif %}
-                  <td>
-                    <a href="{{ url_for('cell_line_detail', cell_line_id=cell_line.id) }}" class="btn btn-sm btn-outline-primary">
-                      <i class="fas fa-arrow-right"></i>
-                    </a>
-                  </td>
-                </tr>
-                <!-- Batch expand row -->
-                <tr class="collapse" id="batch-{{ cell_line.id }}">
-                  <td colspan="{% if is_showing_workspace_data %}7{% else %}6{% endif %}" style="padding:0;background:var(--cv-surface);border-bottom:1px solid var(--cv-border);">
-                    <div style="padding:14px 20px;">
-                      {% if batch_details_by_cell_line.get(cell_line.id) %}
-                      <table class="table table-sm mb-0" style="font-size:.78rem;">
-                        <thead>
-                          <tr>
-                            <th>Batch #</th>
-                            <th>Vials</th>
-                            <th>Cryo Date</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {% for b in batch_details_by_cell_line.get(cell_line.id) %}
-                          <tr>
-                            <td>{{ b.batch_number }}</td>
-                            <td><span class="badge bg-info">{{ b.vial_count }}</span></td>
-                            <td>{{ b.cryopreservation_date.strftime('%b %d, %Y').replace(' 0', ' ') if b.cryopreservation_date else '—' }}</td>
-                          </tr>
-                          {% endfor %}
-                        </tbody>
-                      </table>
-                      {% else %}
-                      <span style="font-size:.8rem;color:var(--cv-mid);">No batch records yet.</span>
-                      {% endif %}
-                    </div>
-                  </td>
-                </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-        </div>
-        {% else %}
-        <div class="card-body d-flex flex-column align-items-center justify-content-center py-5 text-center">
-          <div style="width:64px;height:64px;border-radius:16px;background:var(--cv-blue-light);display:flex;align-items:center;justify-content:center;font-size:1.6rem;color:var(--cv-blue);margin-bottom:16px;">
-            <i class="fas fa-flask"></i>
-          </div>
-          <h5 style="font-weight:700;margin-bottom:6px;">No Cell Lines Yet</h5>
-          <p style="color:var(--cv-mid);font-size:.875rem;margin-bottom:18px;">Register your first cell line to get started.</p>
-          <a href="{{ url_for('new_cell_line') }}" class="btn btn-primary">
-            <i class="fas fa-plus"></i> Register Cell Line
-          </a>
-        </div>
-        {% endif %}
-      </div>
+  <section class="db-panel">
+    <header><h2>Freezer space</h2><span class="meta">positions filled · <a href="{{ url_for('freezer_map') }}">freezer map</a></span></header>
+    {% if freezers %}
+    <ul class="meters">
+      {% for f in freezers %}
+      <li><a href="{{ url_for('freezer_map', freezer=f.freezer) }}">
+        <span class="nm" title="{{ f.freezer }}">{{ f.freezer }}<small>{{ f.room }} · {{ f.boxes }} box{{ 'es' if f.boxes != 1 }}</small></span>
+        <span class="track {{ 'zero' if not f.used }}"><i style="--w: {{ f.pct }}%"></i></span>
+        <span class="fig"><b>{{ f.used }}</b>/{{ f.capacity }}{% if f.pct >= 90 %}<span class="flag full"><i class="fas fa-triangle-exclamation"></i>{{ f.pct }}%</span>{% else %} · {{ f.pct }}%{% endif %}</span>
+      </a></li>
+      {% endfor %}
+    </ul>
+    {% if freezer_more %}<div class="db-foot"><a href="{{ url_for('freezer_map') }}">{{ freezer_more }} more freezer{{ 's' if freezer_more != 1 }}</a></div>{% endif %}
+    <div class="db-totals">
+      <div><b>{{ space.capacity - space.used }}</b><span>free positions</span></div>
+      <div><b>{{ kpi.boxes }}</b><span>box{{ 'es' if kpi.boxes != 1 }}</span></div>
+      <div><b>{{ space.empty_boxes }}</b><span>empty box{{ 'es' if space.empty_boxes != 1 }}</span></div>
+      <div><b>{{ freezers|length + freezer_more }}</b><span>freezer{{ 's' if freezers|length + freezer_more != 1 }}</span></div>
     </div>
-
-    <!-- Recent activity -->
-    <div class="col-lg-4">
-      <div class="card h-100">
-        <div class="card-header">
-          <i class="fas fa-clock-rotate-left"></i> Recent Activity
-        </div>
-        {% if recent_logs %}
-        <div class="card-body p-0">
-          <ul class="list-group" id="activity-list">
-            {% for log in recent_logs[:8] %}
-            <li class="list-group-item" style="animation-delay:{{ loop.index0 * 60 }}ms;">
-              <div class="d-flex justify-content-between align-items-start gap-2">
-                <div style="min-width:0;">
-                  <div style="font-weight:600;font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                    {{ log.cell_line.name }}
-                  </div>
-                  <div style="color:var(--cv-mid);font-size:.75rem;margin-top:2px;">
-                    <span class="badge bg-info" style="font-size:.68rem;">{{ log.vials_used }} vial{{ 's' if log.vials_used != 1 else '' }}</span>
-                    {{ log.purpose[:40] }}{% if log.purpose|length > 40 %}…{% endif %}
-                  </div>
-                  <div style="color:var(--cv-muted);font-size:.7rem;margin-top:3px;">
-                    <i class="fas fa-user" style="font-size:.6rem;"></i> {{ log.user.username }}
-                  </div>
-                </div>
-                <span style="font-size:.68rem;color:var(--cv-muted);white-space:nowrap;flex-shrink:0;margin-top:2px;">
-                  {{ log.date.strftime('%b %d').replace(' 0', ' ') }}
-                </span>
-              </div>
-            </li>
-            {% endfor %}
-          </ul>
-        </div>
-        {% else %}
-        <div class="card-body d-flex align-items-center justify-content-center py-4 text-center">
-          <div>
-            <i class="fas fa-inbox" style="font-size:1.8rem;color:var(--cv-border);margin-bottom:10px;display:block;"></i>
-            <span style="font-size:.8rem;color:var(--cv-mid);">No recent activity</span>
-          </div>
-        </div>
-        {% endif %}
-      </div>
-    </div>
-
-  </div>
-
-  <!-- ── Active Cultures + Upcoming Tasks ─────────────────── -->
-  <div class="row mb-4 g-3">
-
-    <!-- Active cultures -->
-    <div class="col-lg-8">
-      <div class="card h-100">
-        <div class="card-header justify-content-between">
-          <span><i class="fas fa-flask-vial"></i> Active Cultures</span>
-          <a href="{{ url_for('culture.new_culture') }}" class="btn btn-sm btn-primary ms-auto">
-            <i class="fas fa-plus"></i> New
-          </a>
-        </div>
-        {% if active_cultures %}
-        <div class="card-body p-0">
-          <div class="table-responsive">
-            <table class="table mb-0">
-              <thead>
-                <tr>
-                  <th>Cell Line</th>
-                  <th>Started</th>
-                  <th>Flask</th>
-                  <th>CO₂</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for culture in active_cultures %}
-                <tr>
-                  <td style="font-weight:600;">{{ culture.cell_line.name }}</td>
-                  <td style="color:var(--cv-mid);font-size:.8rem;">{{ culture.start_date.strftime('%b %d, %Y').replace(' 0', ' ') }}</td>
-                  <td style="font-size:.8rem;">{{ culture.flask_type }} / {{ culture.flask_size }}</td>
-                  <td style="font-size:.8rem;">{{ culture.co2_conditions }}</td>
-                  <td>
-                    <a href="{{ url_for('culture.culture_detail', culture_id=culture.id) }}" class="btn btn-sm btn-outline-primary">
-                      <i class="fas fa-arrow-right"></i>
-                    </a>
-                  </td>
-                </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-        </div>
-        {% else %}
-        <div class="card-body d-flex flex-column align-items-center justify-content-center py-5 text-center">
-          <div style="width:56px;height:56px;border-radius:14px;background:#ede9fe;display:flex;align-items:center;justify-content:center;font-size:1.4rem;color:var(--cv-purple);margin-bottom:14px;">
-            <i class="fas fa-flask-vial"></i>
-          </div>
-          <p style="color:var(--cv-mid);font-size:.875rem;margin-bottom:14px;">No active cultures yet.</p>
-          <a href="{{ url_for('culture.new_culture') }}" class="btn btn-sm btn-outline-primary">
-            <i class="fas fa-plus"></i> Start Culture
-          </a>
-        </div>
-        {% endif %}
-        <div class="card-footer">
-          <a href="{{ url_for('culture.cultures') }}" style="font-size:.78rem;color:var(--cv-blue);text-decoration:none;font-weight:600;">
-            View all cultures <i class="fas fa-arrow-right" style="font-size:.65rem;"></i>
-          </a>
-        </div>
-      </div>
-    </div>
-
-    <!-- Upcoming tasks -->
-    <div class="col-lg-4">
-      <div class="card h-100">
-        <div class="card-header">
-          <i class="fas fa-calendar-check"></i> Upcoming Tasks
-        </div>
-        <div class="card-body p-0">
-          {% set upcoming_tasks = [] %}
-          {% for culture in active_cultures %}
-            {% set next_obs = (culture.observations | selectattr('next_observation') | sort(attribute='next_observation') | list | first) %}
-            {% if next_obs and next_obs.next_observation and next_obs.next_observation > now %}
-              {% set _ = upcoming_tasks.append({'culture': culture, 'next_obs': next_obs}) %}
-            {% endif %}
-          {% endfor %}
-
-          {% if upcoming_tasks %}
-          <ul class="list-group">
-            {% for task in upcoming_tasks | sort(attribute='next_obs.next_observation') %}
-            <li class="list-group-item">
-              <div class="d-flex align-items-center gap-3">
-                <div style="width:36px;height:36px;border-radius:10px;background:#e8f0fe;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--cv-blue);font-size:.85rem;">
-                  <i class="fas fa-microscope"></i>
-                </div>
-                <div style="min-width:0;flex:1;">
-                  <div style="font-weight:600;font-size:.8rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                    {{ task.culture.cell_line.name }}
-                  </div>
-                  <div style="font-size:.72rem;color:var(--cv-mid);margin-top:1px;">
-                    {{ task.next_obs.next_observation.strftime('%b %d · %H:%M').replace(' 0', ' ') }}
-                  </div>
-                </div>
-                <a href="{{ url_for('culture.culture_detail', culture_id=task.culture.id) }}"
-                   class="btn btn-sm btn-outline-primary" style="flex-shrink:0;">Go</a>
-              </div>
-            </li>
-            {% endfor %}
-          </ul>
-          {% else %}
-          <div class="d-flex align-items-center justify-content-center py-4 text-center" style="height:100%;">
-            <div>
-              <i class="fas fa-calendar-check" style="font-size:1.6rem;color:var(--cv-border);margin-bottom:8px;display:block;"></i>
-              <span style="font-size:.8rem;color:var(--cv-mid);">No upcoming tasks</span>
-            </div>
-          </div>
-          {% endif %}
-        </div>
-      </div>
-    </div>
-
-  </div>
-
-  <!-- ── Recent Observations ───────────────────────────────── -->
-  {% if recent_observations %}
-  <div class="row mb-4 g-3">
-    <div class="col-12">
-      <div class="card">
-        <div class="card-header">
-          <i class="fas fa-microscope"></i> Recent Observations
-        </div>
-        <div class="card-body p-0">
-          <div class="table-responsive">
-            <table class="table mb-0">
-              <thead>
-                <tr>
-                  <th>Cell Line</th>
-                  <th>Date</th>
-                  <th>Confluency</th>
-                  <th>Viability</th>
-                  <th>Media Change</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {% for obs in recent_observations %}
-                <tr>
-                  <td style="font-weight:600;">{{ obs.culture.cell_line.name }}</td>
-                  <td style="font-size:.8rem;color:var(--cv-mid);">{{ obs.observation_date.strftime('%b %d, %Y').replace(' 0', ' ') }}</td>
-                  <td style="font-size:.8rem;">{{ obs.confluency or '—' }}</td>
-                  <td style="font-size:.8rem;">{{ obs.viability or '—' }}</td>
-                  <td>
-                    {% if obs.media_change %}
-                      <span class="badge bg-success"><i class="fas fa-check"></i> Yes</span>
-                    {% else %}
-                      <span class="badge bg-secondary">No</span>
-                    {% endif %}
-                  </td>
-                  <td>
-                    <a href="{{ url_for('culture.culture_detail', culture_id=obs.culture_id) }}" class="btn btn-sm btn-outline-primary">
-                      <i class="fas fa-arrow-right"></i>
-                    </a>
-                  </td>
-                </tr>
-                {% endfor %}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-  {% endif %}
-
-
-  <!-- ── Chart + Quick Access ──────────────────────────────── -->
-  <div class="row g-3 mb-2">
-
-    <!-- Vial distribution chart -->
-    <div class="col-lg-4">
-      <div class="card h-100">
-        <div class="card-header">
-          <i class="fas fa-chart-pie"></i> Vials by Species
-        </div>
-        <div class="card-body d-flex align-items-center justify-content-center" style="min-height:220px;">
-          {% if vials_by_species %}
-          <canvas id="vialDistributionChart" style="max-height:200px;"></canvas>
-          {% else %}
-          <div class="text-center">
-            <i class="fas fa-chart-pie" style="font-size:2rem;color:var(--cv-border);margin-bottom:10px;display:block;"></i>
-            <span style="font-size:.8rem;color:var(--cv-mid);">No data yet</span>
-          </div>
-          {% endif %}
-        </div>
-      </div>
-    </div>
-
-    <!-- Quick access grid -->
-    <div class="col-lg-8">
-      <div class="card h-100">
-        <div class="card-header">
-          <i class="fas fa-bolt"></i> Quick Access
-        </div>
-        <div class="card-body">
-          <div class="row g-3" id="quick-access-grid">
-
-            <div class="col-6 col-sm-4">
-              <a href="{{ url_for('new_cell_line') }}" class="quick-access-btn qa-blue">
-                <div class="qa-icon"><i class="fas fa-flask"></i></div>
-                Register Cell Line
-              </a>
-            </div>
-
-            <div class="col-6 col-sm-4">
-              <a href="{{ url_for('freezer_map') }}" class="quick-access-btn qa-teal">
-                <div class="qa-icon"><i class="fas fa-map-marked-alt"></i></div>
-                Freezer Map
-              </a>
-            </div>
-
-            <div class="col-6 col-sm-4">
-              <a href="{{ url_for('analytics') }}" class="quick-access-btn qa-purple">
-                <div class="qa-icon"><i class="fas fa-chart-bar"></i></div>
-                Analytics
-              </a>
-            </div>
-
-            <div class="col-6 col-sm-4">
-              <a href="{{ url_for('search') }}?query=" class="quick-access-btn qa-amber">
-                <div class="qa-icon"><i class="fas fa-magnifying-glass"></i></div>
-                Search
-              </a>
-            </div>
-
-            <div class="col-6 col-sm-4">
-              <a href="{{ url_for('team.workspaces') }}" class="quick-access-btn qa-cyan">
-                <div class="qa-icon"><i class="fas fa-users"></i></div>
-                Team
-              </a>
-            </div>
-
-            <div class="col-6 col-sm-4">
-              <a href="{{ url_for('culture.new_culture') }}" class="quick-access-btn qa-red">
-                <div class="qa-icon"><i class="fas fa-flask-vial"></i></div>
-                New Culture
-              </a>
-            </div>
-
-          </div>
-        </div>
-      </div>
-    </div>
-
-  </div>
-
-</div><!-- /.dashboard-container -->
+    {% else %}
+    <div class="db-empty">No boxes yet. <a href="{{ url_for('freezer_map') }}#new-box">Set up your first box</a> to see how full each freezer is.</div>
+    {% endif %}
+  </section>
+</div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
 <script>
-/* ── Chart ──────────────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', function () {
-  const chartEl = document.getElementById('vialDistributionChart');
-  if (chartEl) {
-    const labels = [], data = [];
-    {% for species, count in vials_by_species.items() %}
-      labels.push('{{ species | capitalize }}');
-      data.push({{ count }});
-    {% endfor %}
-
-    new Chart(chartEl, {
-      type: 'doughnut',
-      data: {
-        labels,
-        datasets: [{
-          data,
-          backgroundColor: [
-            '#4f8ef7','#10b981','#f59e0b','#8b5cf6','#ef4444','#06b6d4'
-          ],
-          borderColor: '#fff',
-          borderWidth: 3,
-          hoverOffset: 8
-        }]
-      },
-      options: {
-        responsive: true,
-        cutout: '65%',
-        plugins: {
-          legend: {
-            position: 'bottom',
-            labels: {
-              padding: 14,
-              font: { family: 'Inter', size: 11, weight: '600' },
-              usePointStyle: true,
-              pointStyleWidth: 8
-            }
-          },
-          tooltip: {
-            callbacks: {
-              label: function (ctx) {
-                const total = ctx.dataset.data.reduce((a, b) => a + b, 0);
-                const pct = Math.round((ctx.raw / total) * 100);
-                return ` ${ctx.label}: ${ctx.raw} vials (${pct}%)`;
-              }
-            }
-          }
-        },
-        animation: { animateRotate: true, animateScale: true, duration: 900, easing: 'easeOutQuart' }
-      }
+  // Weekly columns: one hue, rounded data ends on the baseline, peak + latest labelled, tooltip on hover/focus
+  const box = document.getElementById('uchart');
+  if (box) {
+    const v = JSON.parse(box.dataset.weeks), e = JSON.parse(box.dataset.entries), lab = JSON.parse(box.dataset.labels);
+    const W = 600, H = 168, L = 26, R = 6, T = 18, B = 22, pw = W - L - R, ph = H - T - B, n = v.length;
+    const nice = x => { if (x <= 4) return 4; const p = 10 ** Math.floor(Math.log10(x)), f = x / p; return (f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; };
+    const top = nice(Math.max(...v, 1)), y = val => T + ph - (val / top) * ph, slot = pw / n, bw = Math.min(30, slot - 8);
+    const peak = v.indexOf(Math.max(...v));
+    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Vials taken per week">`;
+    svg += '<g class="grid">' + [0, top / 2, top].map(t => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/>`).join('') + '</g>';
+    svg += '<g class="tick">' + [0, top / 2, top].map(t => `<text x="${L - 6}" y="${y(t) + 3}" text-anchor="end">${t}</text>`).join('') + '</g>';
+    v.forEach((val, i) => {
+      const x = L + i * slot + (slot - bw) / 2, h = (val / top) * ph, r = Math.min(4, h);
+      if (val > 0) svg += `<path class="col ${i === n - 1 ? 'now' : ''}" d="M${x},${T + ph} V${T + ph - h + r} Q${x},${T + ph - h} ${x + r},${T + ph - h} H${x + bw - r} Q${x + bw},${T + ph - h} ${x + bw},${T + ph - h + r} V${T + ph} Z"/>`;
+      if (val > 0 && (i === peak || i === n - 1)) svg += `<text class="lbl" x="${x + bw / 2}" y="${T + ph - h - 5}" text-anchor="middle">${val}</text>`;
+      if (i % 3 === 2 || i === n - 1) svg += `<g class="axis"><text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle">${i === n - 1 ? 'this wk' : lab[i]}</text></g>`;
+      svg += `<rect class="hit" x="${L + i * slot}" y="${T}" width="${slot}" height="${ph}" tabindex="0" data-i="${i}"
+                aria-label="Week of ${lab[i]}: ${val} vials, ${e[i]} entries"/><rect class="hl" x="${x}" y="${T + ph + 2}" width="${bw}" height="2" rx="1"/>`;
+    });
+    box.insertAdjacentHTML('beforeend', svg + '</svg>');
+    const tip = document.getElementById('utip'), svgEl = box.querySelector('svg');
+    const show = el => {
+      const i = +el.dataset.i, sc = svgEl.getBoundingClientRect().width / W;
+      tip.innerHTML = `Week of ${lab[i]} · <b>${v[i]}</b> vial${v[i] === 1 ? '' : 's'} · ${e[i]} entr${e[i] === 1 ? 'y' : 'ies'}`;
+      tip.style.left = ((L + i * slot + slot / 2) * sc) + 'px'; tip.style.top = (Math.min(y(v[i]), T + ph - 4) * sc) + 'px';
+      tip.classList.add('on');
+    };
+    box.querySelectorAll('.hit').forEach(h => {
+      ['mouseenter', 'focus'].forEach(ev => h.addEventListener(ev, () => show(h)));
+      ['mouseleave', 'blur'].forEach(ev => h.addEventListener(ev, () => tip.classList.remove('on')));
     });
   }
-
-  /* ── Counter animation ─────────────────────────────────── */
-  document.querySelectorAll('.stats-number[data-target]').forEach(function (el) {
-    const target = parseInt(el.getAttribute('data-target'), 10);
-    if (isNaN(target) || target === 0) return;
-    el.textContent = '0';
-    anime({
-      targets: { val: 0 },
-      val: target,
-      duration: 1200,
-      easing: 'easeOutExpo',
-      update: function (anim) {
-        el.textContent = Math.round(anim.animations[0].currentValue);
-      }
-    });
+  if (!window.anime) return;
+  document.querySelectorAll('.kpi .n[data-target]').forEach(el => {
+    const target = parseInt(el.dataset.target, 10);
+    if (!target) return;
+    const o = { v: 0 };
+    anime({ targets: o, v: target, duration: 900, easing: 'easeOutExpo', update: () => { el.textContent = Math.round(o.v); } });
   });
-
-  /* ── Stats card entrance ───────────────────────────────── */
-  anime({
-    targets: '#stats-row .stats-card',
-    translateY: [30, 0],
-    opacity: [0, 1],
-    scale: [0.92, 1],
-    delay: anime.stagger(90),
-    duration: 700,
-    easing: 'easeOutExpo'
-  });
-
-  /* ── Table rows ────────────────────────────────────────── */
-  anime({
-    targets: '#cell-lines-table tbody tr:not(.collapse)',
-    translateX: [-16, 0],
-    opacity: [0, 1],
-    delay: anime.stagger(50, { start: 300 }),
-    duration: 500,
-    easing: 'easeOutQuad'
-  });
-
-  /* ── Activity list ─────────────────────────────────────── */
-  anime({
-    targets: '#activity-list .list-group-item',
-    translateY: [14, 0],
-    opacity: [0, 1],
-    delay: anime.stagger(60, { start: 350 }),
-    duration: 480,
-    easing: 'easeOutQuad'
-  });
-
-  /* ── Quick access buttons ──────────────────────────────── */
-  anime({
-    targets: '#quick-access-grid .quick-access-btn',
-    scale: [0.88, 1],
-    opacity: [0, 1],
-    delay: anime.stagger(80, { start: 500 }),
-    duration: 600,
-    easing: 'easeOutBack'
-  });
+  anime({ targets: '.kpi', translateY: [14, 0], opacity: [0, 1], delay: anime.stagger(60), duration: 550, easing: 'easeOutExpo' });
 });
 </script>
 {% endblock %}
