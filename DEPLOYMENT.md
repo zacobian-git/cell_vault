@@ -3,6 +3,32 @@
 Cell Vault is a Flask app backed by PostgreSQL. Tables are created automatically on first start.
 The repository is set up for both **Render** (recommended) and **Vercel**.
 
+## What you need (checklist)
+
+**Accounts**
+- [ ] GitHub, with this repository pushed
+- [ ] Render, and/or Vercel
+- [ ] Vercel only: a PostgreSQL database from Neon or Supabase (Render creates its own)
+- [ ] An email account for sending mail. Gmail needs 2-Step Verification turned on.
+
+**Secrets to create (never commit them)**
+- [ ] `SECRET_KEY`: generate one with `python -c "import secrets; print(secrets.token_hex(32))"`
+- [ ] `SECURITY_PASSWORD_SALT`: run the same command again for a second value
+- [ ] `MAIL_PASSWORD`: a Gmail **App Password**. Create it under Google Account → Security → 2-Step Verification → App passwords.
+- [ ] `DATABASE_URL`: Render fills this in. On Vercel, copy it from Neon/Supabase.
+
+Render's blueprint generates `SECRET_KEY` and the salt for you.
+
+**If old credentials were ever pushed to GitHub, replace them**
+- [ ] Database password: change it in PostgreSQL, then update `DATABASE_URL` in your local `.env`
+- [ ] Gmail App Password: revoke the old one, create a new one, and put it in `.env` and on the host
+- [ ] `SECRET_KEY` / `SECURITY_PASSWORD_SALT`: use new values. Everyone is signed out once.
+
+**After the first deploy**
+- [ ] Open `https://<your-app>/health`. It should say `"status": "healthy"`.
+- [ ] Register your account and check that the verification email arrives (look in spam too).
+- [ ] Optional: run `flask --app app send-test-email you@example.com` from the Render **Shell** tab.
+
 ## Environment variables
 
 | Variable | Required | Notes |
