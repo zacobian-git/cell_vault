@@ -1,6 +1,10 @@
+import json
 import os
 import secrets
 import socket
+import urllib.error
+import urllib.request
+from email.utils import formataddr
 import string
 from flask import url_for, current_app
 from markupsafe import escape
@@ -21,11 +25,50 @@ def generate_otp(length=6):
 # ---------------------------------------------------------------------------
 # Outgoing mail
 # ---------------------------------------------------------------------------
+RESEND_API_URL = 'https://api.resend.com/emails'
+
+
 def mail_configured(app=None):
-    """True when SMTP credentials are present (or sending is deliberately suppressed)."""
+    """True when Resend or SMTP is set up (or sending is deliberately suppressed)."""
     app = app or current_app
     cfg = app.config
-    return bool(cfg.get('MAIL_SUPPRESS_SEND') or (cfg.get('MAIL_SERVER') and cfg.get('MAIL_DEFAULT_SENDER')))
+    if cfg.get('MAIL_SUPPRESS_SEND'):
+        return True
+    if cfg.get('RESEND_API_KEY'):
+        return bool(cfg.get('MAIL_DEFAULT_SENDER'))
+    return bool(cfg.get('MAIL_SERVER') and cfg.get('MAIL_DEFAULT_SENDER'))
+
+
+def _format_sender(sender):
+    """Flask-Mail keeps the sender as (name, address); Resend wants 'Name <address>'."""
+    if isinstance(sender, (tuple, list)):
+        return formataddr(tuple(sender))
+    return sender
+
+
+def _send_via_resend(app, subject, recipients, text, html, reply_to):
+    """Send one email through Resend's HTTPS API. Raises on failure."""
+    payload = {
+        'from': _format_sender(app.config.get('MAIL_DEFAULT_SENDER')),
+        'to': recipients,
+        'subject': subject,
+        'text': text,
+    }
+    if html:
+        payload['html'] = html
+    if reply_to:
+        payload['reply_to'] = reply_to
+    request = urllib.request.Request(
+        RESEND_API_URL, data=json.dumps(payload).encode('utf-8'), method='POST',
+        headers={'Authorization': f"Bearer {app.config['RESEND_API_KEY']}",
+                 'Content-Type': 'application/json',
+                 'User-Agent': 'cell-vault/1.0'})
+    try:
+        with urllib.request.urlopen(request, timeout=app.config.get('MAIL_TIMEOUT') or 15) as response:
+            return json.loads(response.read() or b'{}')
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode('utf-8', 'replace')
+        raise RuntimeError(f'Resend API returned {e.code}: {detail}') from None
 
 
 def _render_html(heading, paragraphs, code=None, button=None, footer=None):
@@ -75,11 +118,21 @@ def send_email(subject, recipients, text, html=None, reply_to=None):
                          'could not send "%s"', subject)
         return False
 
-    msg = Message(subject=subject, recipients=recipients, body=text, html=html,
-                  sender=app.config.get('MAIL_DEFAULT_SENDER'),
-                  reply_to=reply_to or app.config.get('MAIL_REPLY_TO'))
+    reply_to = reply_to or app.config.get('MAIL_REPLY_TO')
     if app.config.get('MAIL_SUPPRESS_SEND'):
         app.logger.info('MAIL_SUPPRESS_SEND is on - "%s" to %s logged, not sent', subject, ', '.join(recipients))
+        return True
+
+    if app.config.get('RESEND_API_KEY'):
+        try:
+            _send_via_resend(app, subject, recipients, text, html, reply_to)
+            return True
+        except Exception as e:  # bad key, unverified sender domain, network errors ...
+            app.logger.error('Failed to send email "%s" to %s via Resend: %s', subject, ', '.join(recipients), e)
+            return False
+
+    msg = Message(subject=subject, recipients=recipients, body=text, html=html,
+                  sender=app.config.get('MAIL_DEFAULT_SENDER'), reply_to=reply_to)
     # Flask-Mail 0.9.1 opens the SMTP connection without a timeout, so a blocked or
     # unreachable server would hang the request until gunicorn kills the worker.
     previous_timeout = socket.getdefaulttimeout()
