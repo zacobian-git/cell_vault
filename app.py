@@ -1674,16 +1674,20 @@ def api_storage_locations():
 @app.cli.command('send-test-email')
 @click.argument('to')
 def send_test_email_command(to):
-    """Check the SMTP settings in .env:  flask --app app send-test-email you@example.com"""
+    """Check the email settings in .env:  flask --app app send-test-email you@example.com"""
     from core.email_utils import send_templated_email, mail_configured
     cfg = app.config
-    print(f"Server {cfg['MAIL_SERVER']}:{cfg['MAIL_PORT']}  TLS={cfg['MAIL_USE_TLS']}  SSL={cfg['MAIL_USE_SSL']}  "
-          f"user set={'yes' if cfg.get('MAIL_USERNAME') else 'NO'}  password set={'yes' if cfg.get('MAIL_PASSWORD') else 'NO'}")
+    if cfg.get('RESEND_API_KEY'):
+        print(f"Using Resend API  sender={cfg.get('MAIL_DEFAULT_SENDER') or 'NOT SET (set MAIL_DEFAULT_SENDER)'}")
+    else:
+        print(f"Server {cfg['MAIL_SERVER']}:{cfg['MAIL_PORT']}  TLS={cfg['MAIL_USE_TLS']}  SSL={cfg['MAIL_USE_SSL']}  "
+              f"user set={'yes' if cfg.get('MAIL_USERNAME') else 'NO'}  password set={'yes' if cfg.get('MAIL_PASSWORD') else 'NO'}")
     if not mail_configured(app):
-        print('SMTP is not configured: set MAIL_USERNAME and MAIL_PASSWORD (and MAIL_SERVER) in .env')
+        print('Email is not configured: set RESEND_API_KEY and MAIL_DEFAULT_SENDER '
+              '(or MAIL_USERNAME / MAIL_PASSWORD / MAIL_SERVER for SMTP) in .env')
         return
     with app.test_request_context(base_url=cfg.get('APP_BASE_URL') or 'http://localhost:5000'):
-        ok = send_templated_email('Cell Vault test email', to, 'SMTP is working',
+        ok = send_templated_email('Cell Vault test email', to, 'Email is working',
                                   ['This is a test message from your Cell Vault installation. '
                                    'Verification codes, password resets and team invitations will be sent the same way.'])
     print('Sent - check the inbox (and spam folder).' if ok else 'FAILED - see the error above.')
