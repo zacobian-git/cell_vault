@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% from "team/_permission_grid.html" import permission_grid %}
+{% block title %}Add member{% endblock %}
+
+{% block styles %}
+<style>
+.content { padding-top: 22px; }
+.am-grid { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 18px; align-items: start; }
+.am-field { margin-bottom: 14px; }
+.am-field .help { font-size: .74rem; color: var(--ink-3); margin-top: 4px; }
+.am-status { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 6px; font-size: .82rem; margin: -4px 0 14px; }
+.am-status i { margin-top: 2px; }
+.am-status.found { background: var(--teal-soft); color: var(--teal-2); }
+.am-status.new { background: var(--amber-soft); color: #6d4a0c; }
+.am-status.member { background: var(--tape-soft); color: var(--tape-2); }
+.am-new { border-top: 1px dashed var(--rule); padding-top: 14px; margin-top: 4px; }
+.am-new h3 { font-size: .78rem; font-family: var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 10px; }
+.pw-choice { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; font-size: .85rem; }
+.pw-choice label { display: flex; gap: 8px; align-items: center; margin: 0; cursor: pointer; }
+.pw-choice input { accent-color: var(--teal); }
+.am-notify { display: flex; gap: 8px; align-items: flex-start; font-size: .85rem; margin: 6px 0 0; cursor: pointer; }
+.am-notify input { margin-top: 3px; accent-color: var(--teal); }
+.am-alt { font-size: .8rem; color: var(--ink-3); margin-top: 14px; }
+@media (max-width: 991px) { .am-grid { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="team-head">
+  <div>
+    <span class="label"><a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}">{{ workspace.name }}</a> · team</span>
+    <h1>Add a <em>member</em></h1>
+    <p>Add a colleague now and decide exactly what they can do. No invitation round-trip needed.</p>
+  </div>
+</div>
+
+<form method="POST" action="{{ url_for('team.add_member', workspace_id=workspace.id) }}" id="addMemberForm" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="am-grid">
+    <section class="team-card">
+      <header><h2>Who</h2><span class="label">Step 1</span></header>
+      <div class="body">
+        <div class="am-field">
+          <label class="field-label" for="amEmail">Email address</label>
+          <input id="amEmail" type="email" name="email" class="form-control {% if errors.email %}is-invalid{% endif %}" value="{{ values.email }}" required autocomplete="off" placeholder="name@institute.edu">
+          {% if errors.email %}<div class="field-error">{{ errors.email }}</div>{% endif %}
+        </div>
+        <div class="am-status" id="amStatus" hidden role="status" aria-live="polite"></div>
+
+        <div class="am-new" id="amNew">
+          <h3>New account</h3>
+          <div class="am-field">
+            <label class="field-label" for="amUser">Username</label>
+            <input id="amUser" type="text" name="username" class="form-control {% if errors.username %}is-invalid{% endif %}" value="{{ values.username }}" maxlength="20" autocomplete="off">
+            {% if errors.username %}<div class="field-error">{{ errors.username }}</div>{% endif %}
+          </div>
+          <div class="am-field">
+            <label class="field-label" for="amName">Full name <span class="text-muted fw-normal">(optional)</span></label>
+            <input id="amName" type="text" name="full_name" class="form-control" value="{{ values.full_name }}" maxlength="100" autocomplete="off">
+          </div>
+          <div class="am-field">
+            <span class="field-label d-block">First password</span>
+            <div class="pw-choice">
+              <label><input type="radio" name="password_mode" value="generate" {% if values.password_mode != 'set' %}checked{% endif %}> Generate a temporary password</label>
+              <label><input type="radio" name="password_mode" value="set" {% if values.password_mode == 'set' %}checked{% endif %}> I'll set one now</label>
+            </div>
+            <div id="amPwBox" {% if values.password_mode != 'set' %}hidden{% endif %}>
+              <input id="amPw" type="password" name="password" class="form-control {% if errors.password %}is-invalid{% endif %}" autocomplete="new-password">
+            </div>
+            {% if errors.password %}<div class="field-error">{{ errors.password }}</div>{% endif %}
+            <div class="help">They can change it from their profile after signing in.</div>
+          </div>
+        </div>
+
+        <label class="am-notify"><input type="checkbox" name="notify" value="1" {% if values.notify %}checked{% endif %}>
+          <span>Email them that they've been added (a new account also gets its sign-in details)</span></label>
+        <p class="am-alt">Prefer they set up their own account? <a href="{{ url_for('team.invite_user', workspace_id=workspace.id) }}">Send an invitation link</a> instead.</p>
+      </div>
+    </section>
+
+    <section class="team-card">
+      <header><h2>What they can do</h2><span class="label">Step 2</span></header>
+      <div class="body">
+        {{ permission_grid(groups, selected, role_defaults, roles, values.role_id, 'role_id', errors.role_id) }}
+        <div class="team-actions">
+          <a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}" class="btn btn-outline-secondary">Cancel</a>
+          <button type="submit" class="btn btn-primary" id="amSubmit"><i class="fa-solid fa-user-plus me-2"></i>Add member</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/permission_grid.js') }}"></script>
+<script>
+(function () {
+  var email = document.getElementById('amEmail');
+  var status = document.getElementById('amStatus');
+  var newBox = document.getElementById('amNew');
+  var user = document.getElementById('amUser');
+  var submit = document.getElementById('amSubmit');
+  var lookupUrl = {{ url_for('team.lookup_member', workspace_id=workspace.id)|tojson }};
+  var userTouched = !!user.value, timer = null, last = null;
+
+  function show(kind, html) { status.hidden = !html; status.className = 'am-status ' + (kind || ''); status.innerHTML = html || ''; }
+  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+  function lookup() {
+    var v = email.value.trim().toLowerCase();
+    if (v === last) return;
+    last = v;
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) { show(); newBox.hidden = false; submit.disabled = false; return; }
+    fetch(lookupUrl + '?email=' + encodeURIComponent(v), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : { found: false }; })
+      .then(function (d) {
+        if (email.value.trim().toLowerCase() !== v) return;
+        if (d.found && d.member) {
+          show('member', '<i class="fa-solid fa-circle-exclamation"></i><span><b>' + esc(d.name) + '</b> is already in this workspace. Change their access from the member list.</span>');
+          newBox.hidden = true; submit.disabled = true;
+        } else if (d.found) {
+          show('found', '<i class="fa-solid fa-circle-check"></i><span>Existing account: <b>' + esc(d.name) + '</b> (@' + esc(d.username) + '). They’ll be added straight away.</span>');
+          newBox.hidden = true; submit.disabled = false;
+        } else {
+          show('new', '<i class="fa-solid fa-user-plus"></i><span>No account uses this address yet. One will be created for them.</span>');
+          newBox.hidden = false; submit.disabled = false;
+          if (!userTouched) user.value = v.split('@')[0].replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 20);
+        }
+      }).catch(function () {});
+  }
+  email.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(lookup, 350); });
+  email.addEventListener('blur', lookup);
+  user.addEventListener('input', function () { userTouched = true; });
+  if (email.value) lookup();
+
+  document.querySelectorAll('input[name="password_mode"]').forEach(function (r) {
+    r.addEventListener('change', function () {
+      var set = document.querySelector('input[name="password_mode"]:checked').value === 'set';
+      document.getElementById('amPwBox').hidden = !set;
+      if (set) document.getElementById('amPw').focus();
+    });
+  });
+})();
+</script>
+{% endblock %}

@@ -177,9 +177,17 @@ class Invitation(db.Model):
 
     @property
     def permission_ids(self):
-        if not self.custom_permissions:
+        """Legacy format: comma-separated Permission ids granted on top of the role."""
+        if not self.custom_permissions or self.custom_permissions.startswith('names:'):
             return []
-        return [int(p) for p in self.custom_permissions.split(',') if p]
+        return [int(p) for p in self.custom_permissions.split(',') if p.strip().isdigit()]
+
+    @property
+    def permission_names(self):
+        """Current format ('names:a,b,c'): the exact permission set chosen by the admin, or None."""
+        if self.custom_permissions and self.custom_permissions.startswith('names:'):
+            return [n for n in self.custom_permissions[6:].split(',') if n]
+        return None
 
     def __repr__(self):
         return f"<Invitation {self.email} workspace={self.workspace_id}>"

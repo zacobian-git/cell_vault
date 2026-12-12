@@ -248,6 +248,10 @@ h2 em{font-style:italic;font-weight:300;color:var(--teal)}
 .plan.feat .btn-ink{background:var(--paper);color:var(--ink)}
 .plan.feat .btn-ink:hover{background:#7CC9BF}
 .price-note{margin-top:20px;color:var(--ink-3)}
+.price-controls{display:flex;flex-wrap:wrap;gap:10px;margin-top:28px}
+.price-controls .billing{margin-top:0}
+.price-alt{font-family:var(--mono);font-size:12px;color:var(--ink-3);margin-top:6px;min-height:18px}
+.plan.feat .price-alt{color:#9AA0A6}
 
 /* faq */
 .faq{border-top:1px solid var(--ink)}
@@ -520,10 +524,17 @@ footer{border-top:1px solid var(--ink);padding:56px 0 40px;font-size:14.5px;colo
       <div>
         <h2 class="reveal">Priced per bench, <em>not</em> per vial.</h2>
         <p class="sec-lede reveal d1">Start on your own and add people when the lab needs them. You can move your data out at any time.</p>
-        <div class="billing reveal d2" id="billing" role="group" aria-label="Billing period">
-          <span class="pill"></span>
-          <button type="button" class="on" data-period="month">Monthly</button>
-          <button type="button" data-period="year">Yearly <span class="save">−20%</span></button>
+        <div class="price-controls reveal d2">
+          <div class="billing" id="billing" role="group" aria-label="Billing period">
+            <span class="pill"></span>
+            <button type="button" class="on" data-period="month" aria-pressed="true">Monthly</button>
+            <button type="button" data-period="year" aria-pressed="false">Yearly <span class="save">−20%</span></button>
+          </div>
+          <div class="billing currency" id="currency" role="group" aria-label="Currency">
+            <span class="pill"></span>
+            <button type="button" class="on" data-cur="usd" aria-pressed="true">$ USD</button>
+            <button type="button" data-cur="inr" aria-pressed="false">₹ INR</button>
+          </div>
         </div>
       </div>
     </div>
@@ -532,7 +543,8 @@ footer{border-top:1px solid var(--ink);padding:56px 0 40px;font-size:14.5px;colo
       <div class="plan reveal">
         <h3>Bench</h3>
         <p class="plan-desc">One researcher keeping their own lines in order.</p>
-        <div class="price"><span class="amt" data-month="0" data-year="0">$0</span><span class="per">forever</span></div>
+        <div class="price"><span class="amt" data-usd-month="0" data-usd-year="0" data-inr-month="0" data-inr-year="0">$0</span><span class="per">forever</span></div>
+        <div class="price-alt">Free in every currency</div>
         <ul>
           <li>1 user</li><li>Up to 25 cell lines</li><li>Freezer map &amp; storage tracking</li><li>Usage logs &amp; low-stock alerts</li><li>CSV export</li>
         </ul>
@@ -542,7 +554,8 @@ footer{border-top:1px solid var(--ink);padding:56px 0 40px;font-size:14.5px;colo
         <span class="tag">most labs</span>
         <h3>Lab</h3>
         <p class="plan-desc">A shared workspace for the whole group, with roles.</p>
-        <div class="price"><span class="amt" data-month="24" data-year="19">$24</span><span class="per">per user / month</span></div>
+        <div class="price"><span class="amt" data-usd-month="24" data-usd-year="19" data-inr-month="1999" data-inr-year="1599">$24</span><span class="per">per user / month</span></div>
+        <div class="price-alt" data-alt aria-live="polite">≈ ₹1,999 / user / month</div>
         <ul>
           <li>Unlimited cell lines &amp; boxes</li><li>Workspaces with admin, member &amp; viewer roles</li><li>Culture, passaging &amp; cryo/thaw logs</li><li>Document vault for STR &amp; mycoplasma</li><li>Activity log &amp; notifications</li>
         </ul>
@@ -551,14 +564,15 @@ footer{border-top:1px solid var(--ink);padding:56px 0 40px;font-size:14.5px;colo
       <div class="plan reveal d2">
         <h3>Core facility</h3>
         <p class="plan-desc">Shared biobanks and cores that serve several groups.</p>
-        <div class="price"><span class="amt" data-month="Talk" data-year="Talk">Talk</span><span class="per">to us</span></div>
+        <div class="price"><span class="amt" data-usd-month="Talk" data-usd-year="Talk" data-inr-month="Talk" data-inr-year="Talk">Talk</span><span class="per">to us</span></div>
+        <div class="price-alt">Quoted in USD or INR</div>
         <ul>
-          <li>Everything in Lab</li><li>Multiple workspaces under one account</li><li>Help importing existing spreadsheets</li><li>Google sign-in for your team</li><li>Priority support</li>
+          <li>Everything in Lab</li><li>Multiple workspaces under one account</li><li>Help importing existing spreadsheets</li><li>Per-member permission control</li><li>Priority support</li>
         </ul>
         <a href="{{ url_for('register') }}" class="btn btn-line">Get in touch</a>
       </div>
     </div>
-    <p class="price-note mono">Prices in USD, excluding tax. Academic labs: ask about the teaching discount.</p>
+    <p class="price-note mono">Prices in US dollars or Indian rupees, excluding tax (18% GST applies to INR invoices). Academic labs: ask about the teaching discount.</p>
   </div>
 </section>
 
@@ -877,21 +891,45 @@ footer{border-top:1px solid var(--ink);padding:56px 0 40px;font-size:14.5px;colo
   $$('.log-line', log).forEach(l => l.classList.remove('new'));
   if (!reduce) setInterval(() => { if (document.visibilityState === 'visible') push(); }, 2600);
 
-  /* ── Pricing toggle ── */
-  const billing = $('#billing'), pill = $('.pill', billing), btns = $$('button', billing);
-  const movePill = b => { pill.style.width = b.offsetWidth + 'px'; pill.style.transform = `translateX(${b.offsetLeft - 4}px)`; };
-  const setPeriod = b => {
-    btns.forEach(x => x.classList.toggle('on', x === b)); movePill(b);
-    const per = b.dataset.period;
-    $$('.amt').forEach(a => {
-      const v = a.dataset[per]; const txt = isNaN(v) ? v : '$' + v;
+  /* ── Pricing toggles: billing period + currency ── */
+  const SYMBOL = { usd: '$', inr: '₹' };
+  const LOCALE = { usd: 'en-US', inr: 'en-IN' };
+  const fmt = (cur, v) => SYMBOL[cur] + Number(v).toLocaleString(LOCALE[cur]);
+  const state = { period: 'month', cur: 'usd' };
+  try {
+    const saved = localStorage.getItem('cv-currency');
+    if (saved === 'usd' || saved === 'inr') state.cur = saved;
+    else if ((Intl.DateTimeFormat().resolvedOptions().timeZone || '') === 'Asia/Kolkata' || /-IN$/i.test(navigator.language || '')) state.cur = 'inr';
+  } catch (e) {}
+
+  const groups = $$('.price-controls .billing').map(g => ({ el: g, pill: $('.pill', g), btns: $$('button', g) }));
+  const movePill = (g, b) => { g.pill.style.width = b.offsetWidth + 'px'; g.pill.style.transform = `translateX(${b.offsetLeft - 4}px)`; };
+  const key = cur => cur + (state.period === 'month' ? 'Month' : 'Year');
+  const render = () => {
+    groups.forEach(g => g.btns.forEach(b => {
+      const on = b.dataset.period ? b.dataset.period === state.period : b.dataset.cur === state.cur;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+      if (on) movePill(g, b);
+    }));
+    const other = state.cur === 'usd' ? 'inr' : 'usd';
+    $$('.plan').forEach(plan => {
+      const a = $('.amt', plan); if (!a) return;
+      const v = a.dataset[key(state.cur)];
+      const txt = isNaN(v) ? v : fmt(state.cur, v);
       if (a.textContent !== txt) { a.textContent = txt; a.classList.remove('flip'); void a.offsetWidth; a.classList.add('flip'); }
+      const per = $('.per', plan);
+
+      const alt = $('[data-alt]', plan);
+      if (alt) alt.textContent = (state.period === 'year' ? 'billed yearly · ' : '') + '≈ ' + fmt(other, a.dataset[key(other)]) + ' / user / month';
     });
-    $$('.plan .per').forEach(p => { if (p.textContent.includes('/')) p.textContent = per === 'year' ? 'per user / month, billed yearly' : 'per user / month'; });
   };
-  btns.forEach(b => b.addEventListener('click', () => setPeriod(b)));
-  requestAnimationFrame(() => movePill(btns[0]));
-  addEventListener('resize', () => movePill(btns.find(b => b.classList.contains('on'))));
+  groups.forEach(g => g.btns.forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.period) state.period = b.dataset.period;
+    else { state.cur = b.dataset.cur; try { localStorage.setItem('cv-currency', state.cur); } catch (e) {} }
+    render();
+  })));
+  requestAnimationFrame(render);
+  addEventListener('resize', () => groups.forEach(g => movePill(g, g.btns.find(b => b.classList.contains('on')))));
 })();
 </script>
 </body>

@@ -1,7 +1,8 @@
 import os
 import secrets
 import string
-from flask import url_for
+from flask import url_for, current_app
+from markupsafe import escape
 from flask_mail import Mail, Message
 from itsdangerous import URLSafeTimedSerializer
 from datetime import datetime, timedelta
@@ -16,46 +17,98 @@ def generate_otp(length=6):
     """Generate a random OTP of specified length"""
     return ''.join(secrets.choice(string.digits) for _ in range(length))
 
-# Function to send OTP via email
-def send_otp_email(user_email, otp, purpose='verification'):
-    """Send OTP to user's email for verification or password reset"""
-    try:
-        subject = 'Cell Vault - Email Verification' if purpose == 'verification' else 'Cell Vault - Password Reset'
-        
-        msg = Message(
-            subject=subject,
-            sender=os.environ.get('MAIL_USERNAME', 'cellvault@gmail.com'),
-            recipients=[user_email]
-        )
-        
-        if purpose == 'verification':
-            msg.body = f"""Hello,
+# ---------------------------------------------------------------------------
+# Outgoing mail
+# ---------------------------------------------------------------------------
+def mail_configured(app=None):
+    """True when SMTP credentials are present (or sending is deliberately suppressed)."""
+    app = app or current_app
+    cfg = app.config
+    return bool(cfg.get('MAIL_SUPPRESS_SEND') or (cfg.get('MAIL_SERVER') and cfg.get('MAIL_DEFAULT_SENDER')))
 
-Thank you for registering with Cell Vault. Your verification code is: {otp}
 
-This code will expire in 10 minutes.
+def _render_html(heading, paragraphs, code=None, button=None, footer=None):
+    """A small, inline-styled layout that renders well in Gmail/Outlook."""
+    parts = ''.join(
+        f'<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:#15191E">{escape(p)}</p>' for p in paragraphs)
+    if code:
+        parts += ('<div style="margin:6px 0 18px;padding:14px 0;text-align:center;background:#DCEBE7;border-radius:8px;'
+                  'font:600 28px/1 \'IBM Plex Mono\',Consolas,monospace;letter-spacing:8px;color:#0A4F4B">'
+                  f'{escape(code)}</div>')
+    if button:
+        label, url = button
+        parts += (f'<p style="margin:8px 0 18px"><a href="{escape(url)}" style="display:inline-block;padding:11px 20px;'
+                  'background:#0E6B66;color:#fff;text-decoration:none;border-radius:6px;font-weight:600;font-size:14px">'
+                  f'{escape(label)}</a></p>'
+                  f'<p style="margin:0 0 14px;font-size:12px;color:#7A7F86;word-break:break-all">{escape(url)}</p>')
+    foot = escape(footer or 'You received this email because of activity on your Cell Vault account.')
+    return f"""<!DOCTYPE html><html><body style="margin:0;padding:24px 12px;background:#F3F0E8;font-family:'IBM Plex Sans',Segoe UI,Arial,sans-serif">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background:#FBFAF6;border:1px solid #D6CFBF;border-radius:10px">
+<tr><td style="padding:18px 26px;border-bottom:1px solid #D6CFBF;font:600 17px Georgia,serif;color:#0E6B66">Cell Vault</td></tr>
+<tr><td style="padding:24px 26px 10px"><h1 style="margin:0 0 16px;font:600 21px Georgia,serif;color:#15191E">{escape(heading)}</h1>{parts}</td></tr>
+<tr><td style="padding:14px 26px 20px;border-top:1px solid #D6CFBF;font-size:12px;color:#7A7F86">{foot}</td></tr>
+</table></td></tr></table></body></html>"""
 
-If you did not request this code, please ignore this email.
 
-Best regards,
-Cell Vault Team"""
-        else:  # password reset
-            msg.body = f"""Hello,
+def send_email(subject, recipients, text, html=None, reply_to=None):
+    """Send one email through the configured SMTP server.
 
-You requested to reset your password for Cell Vault. Your password reset code is: {otp}
-
-This code will expire in 10 minutes.
-
-If you did not request this code, please ignore this email.
-
-Best regards,
-Cell Vault Team"""
-        
-        mail.send(msg)
-        return True
-    except Exception as e:
-        print(f"Error sending email: {e}")
+    Returns True on success. Failures are logged, never raised. When SMTP is not
+    configured and the app runs in debug mode, the message is written to the log
+    instead so local development still works (e.g. to read a verification code).
+    """
+    app = current_app._get_current_object()
+    if isinstance(recipients, str):
+        recipients = [recipients]
+    recipients = [r for r in recipients if r]
+    if not recipients:
         return False
+
+    if not mail_configured(app):
+        if app.debug or app.testing:
+            app.logger.warning('SMTP not configured - email NOT sent. To: %s | Subject: %s\n%s',
+                               ', '.join(recipients), subject, text)
+            return True
+        app.logger.error('SMTP not configured (set MAIL_SERVER / MAIL_USERNAME / MAIL_PASSWORD in .env); '
+                         'could not send "%s"', subject)
+        return False
+
+    msg = Message(subject=subject, recipients=recipients, body=text, html=html,
+                  sender=app.config.get('MAIL_DEFAULT_SENDER'),
+                  reply_to=reply_to or app.config.get('MAIL_REPLY_TO'))
+    if app.config.get('MAIL_SUPPRESS_SEND'):
+        app.logger.info('MAIL_SUPPRESS_SEND is on - "%s" to %s logged, not sent', subject, ', '.join(recipients))
+    try:
+        app.extensions['mail'].send(msg)
+        return True
+    except Exception as e:  # SMTP auth errors, timeouts, refused recipients ...
+        app.logger.error('Failed to send email "%s" to %s: %s', subject, ', '.join(recipients), e)
+        return False
+
+
+def send_templated_email(subject, recipients, heading, paragraphs, code=None, button=None, footer=None):
+    """Build matching text + HTML bodies from the same content and send them."""
+    text = '\n\n'.join([heading] + list(paragraphs)
+                        + ([f'Code: {code}'] if code else [])
+                        + ([f'{button[0]}: {button[1]}'] if button else [])
+                        + ['- The Cell Vault team'])
+    html = _render_html(heading, paragraphs, code=code, button=button, footer=footer)
+    return send_email(subject, recipients, text, html)
+
+
+def send_otp_email(user_email, otp, purpose='verification'):
+    """Send a one-time code for email verification or password reset."""
+    if purpose == 'verification':
+        return send_templated_email(
+            'Your Cell Vault verification code', user_email, 'Confirm your email address',
+            ['Use this code to finish setting up your Cell Vault account. It expires in 10 minutes.'],
+            code=otp, footer='If you did not create a Cell Vault account, you can ignore this email.')
+    return send_templated_email(
+        'Your Cell Vault password reset code', user_email, 'Reset your password',
+        ['Use this code to choose a new password. It expires in 10 minutes.'],
+        code=otp, footer='If you did not ask to reset your password, you can ignore this email - your password has not changed.')
+
 
 # Function to save OTP to database
 def save_otp(email, otp, purpose='verification'):

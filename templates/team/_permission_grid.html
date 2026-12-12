@@ -1,0 +1,55 @@
+{#
+  Role picker + per-permission checkboxes, shared by Add member, Invite and Member permissions.
+  Posts:  <role_field>=<role id>,  perm=<name> (one per ticked box),  perm_grid=1
+  Picking a role ticks that role's defaults; any box can then be changed by hand.
+#}
+{% macro permission_grid(groups, selected, role_defaults, roles, current_role_id, role_field='role_id', role_error=None) %}
+<div class="perm-editor" data-role-defaults='{{ role_defaults|tojson }}'>
+  <input type="hidden" name="perm_grid" value="1">
+
+  <fieldset class="perm-roles">
+    <legend>Role <span class="hint">sets the starting permissions</span></legend>
+    <div class="perm-role-opts">
+      {% for r in roles %}
+        <label class="perm-role">
+          <input type="radio" name="{{ role_field }}" value="{{ r.id }}" {% if r.id == current_role_id %}checked{% endif %} required>
+          <span class="box">
+            <b>{{ r.name|capitalize }}</b>
+            <small>{{ r.description or '' }}</small>
+            <em>{{ (role_defaults.get(r.id) or [])|length }} permissions</em>
+          </span>
+        </label>
+      {% endfor %}
+    </div>
+    {% if role_error %}<div class="perm-error">{{ role_error }}</div>{% endif %}
+  </fieldset>
+
+  <div class="perm-bar">
+    <div><b class="perm-count">{{ selected|length }}</b> allowed <span class="perm-custom" hidden>· customised</span></div>
+    <div class="perm-bar-actions">
+      <button type="button" class="link-btn" data-perm-reset><i class="fa-solid fa-rotate-left"></i> Role defaults</button>
+      <button type="button" class="link-btn" data-perm-all="1">Allow all</button>
+      <button type="button" class="link-btn" data-perm-all="0">Clear all</button>
+    </div>
+  </div>
+
+  <div class="perm-grid">
+    {% for title, icon, perms in groups %}
+      <section class="perm-group">
+        <header>
+          <label class="perm-group-toggle">
+            <input type="checkbox" data-group-toggle aria-label="Allow everything in {{ title }}">
+            <i class="fa-solid {{ icon }}"></i> {{ title }}
+          </label>
+        </header>
+        {% for name, label, help in perms %}
+          <label class="perm-item" title="{{ help }}">
+            <input type="checkbox" name="perm" value="{{ name }}" {% if name in selected %}checked{% endif %}>
+            <span><b>{{ label }}</b><small>{{ help }}</small></span>
+          </label>
+        {% endfor %}
+      </section>
+    {% endfor %}
+  </div>
+</div>
+{% endmacro %}

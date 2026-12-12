@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Community{% endblock %}
+
+{% block styles %}
+<style>
+.content { padding-top: 22px; }
+.cm-hero { position: relative; overflow: hidden; background: var(--ink); color: var(--paper); border-radius: 8px; padding: 46px 44px 40px; margin-bottom: 18px; }
+.cm-hero .soon { display: inline-block; font-family: var(--mono); font-size: .68rem; letter-spacing: .14em; text-transform: uppercase;
+  background: var(--tape); color: #fff; padding: 4px 10px; transform: rotate(-1.5deg); margin-bottom: 18px; }
+.cm-hero h1 { color: var(--paper); font-family: var(--serif); font-weight: 400; font-size: 2.4rem; letter-spacing: -.02em; margin: 0 0 10px; max-width: 640px; }
+.cm-hero h1 em { color: #7CC9BF; }
+.cm-hero p { color: #B7BCC2; max-width: 560px; margin: 0; font-size: .98rem; line-height: 1.6; }
+.cm-dots { position: absolute; right: -40px; top: -40px; width: 340px; height: 340px; opacity: .5; pointer-events: none; }
+.cm-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.cm-card { background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 18px 18px 16px; }
+.cm-card i { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--teal-soft); color: var(--teal-2); margin-bottom: 12px; }
+.cm-card h2 { font-family: var(--serif); font-weight: 500; font-size: 1.08rem; margin: 0 0 6px; }
+.cm-card p { color: var(--ink-2); font-size: .86rem; margin: 0; line-height: 1.5; }
+.cm-foot { margin-top: 18px; font-size: .85rem; color: var(--ink-3); }
+@media (max-width: 900px) { .cm-grid { grid-template-columns: 1fr; } .cm-hero { padding: 34px 24px; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="cm-hero">
+  <svg class="cm-dots" viewBox="0 0 200 200" aria-hidden="true">
+    {% for r in range(9) %}{% for c in range(9) %}
+      <circle cx="{{ 12 + c * 22 }}" cy="{{ 12 + r * 22 }}" r="6" fill="none" stroke="#7CC9BF" stroke-width="1.2" opacity="{{ 0.15 + ((r * 9 + c) % 7) * 0.1 }}"/>
+    {% endfor %}{% endfor %}
+  </svg>
+  <span class="soon">Coming soon</span>
+  <h1>A place for labs to <em>talk shop</em>.</h1>
+  <p>We're building a space where researchers can swap culture protocols, ask about tricky lines and share what works, without leaving Cell Vault.</p>
+</section>
+
+<div class="cm-grid">
+  <div class="cm-card"><i class="fa-solid fa-comments"></i><h2>Discussions</h2><p>Ask other labs about media, passaging and contamination problems.</p></div>
+  <div class="cm-card"><i class="fa-solid fa-book-open"></i><h2>Protocol library</h2><p>Publish your SOPs and adapt proven ones from other groups.</p></div>
+  <div class="cm-card"><i class="fa-solid fa-dna"></i><h2>Cell line notes</h2><p>Practical tips gathered around commonly used lines.</p></div>
+</div>
+<p class="cm-foot">Nothing to set up. Community will appear here when it's ready.</p>
+{% endblock %}
