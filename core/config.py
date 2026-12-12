@@ -98,6 +98,9 @@ class Config:
     MAIL_TIMEOUT = _int_env('MAIL_TIMEOUT', 15)
     # True = never talk to the SMTP server (emails are written to the log instead).
     MAIL_SUPPRESS_SEND = _bool_env('MAIL_SUPPRESS_SEND', False)
+    # Resend (https://resend.com): when set, email goes through Resend's HTTPS API and the
+    # SMTP settings above are not used. Works on hosts that block SMTP ports (e.g. Render free).
+    RESEND_API_KEY = (os.environ.get('RESEND_API_KEY') or '').strip() or None
     # Used for links inside emails when there is no request (e.g. CLI). Optional.
     APP_BASE_URL = (os.environ.get('APP_BASE_URL') or os.environ.get('RENDER_EXTERNAL_URL')
                     or (('https://' + os.environ['VERCEL_URL']) if os.environ.get('VERCEL_URL') else '')).rstrip('/') or None
