@@ -1,5 +1,6 @@
 import os
 import secrets
+import socket
 import string
 from flask import url_for, current_app
 from markupsafe import escape
@@ -79,12 +80,18 @@ def send_email(subject, recipients, text, html=None, reply_to=None):
                   reply_to=reply_to or app.config.get('MAIL_REPLY_TO'))
     if app.config.get('MAIL_SUPPRESS_SEND'):
         app.logger.info('MAIL_SUPPRESS_SEND is on - "%s" to %s logged, not sent', subject, ', '.join(recipients))
+    # Flask-Mail 0.9.1 opens the SMTP connection without a timeout, so a blocked or
+    # unreachable server would hang the request until gunicorn kills the worker.
+    previous_timeout = socket.getdefaulttimeout()
+    socket.setdefaulttimeout(app.config.get('MAIL_TIMEOUT') or 15)
     try:
         app.extensions['mail'].send(msg)
         return True
     except Exception as e:  # SMTP auth errors, timeouts, refused recipients ...
         app.logger.error('Failed to send email "%s" to %s: %s', subject, ', '.join(recipients), e)
         return False
+    finally:
+        socket.setdefaulttimeout(previous_timeout)
 
 
 def send_templated_email(subject, recipients, heading, paragraphs, code=None, button=None, footer=None):
