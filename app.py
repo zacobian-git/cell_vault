@@ -29,6 +29,10 @@ import click
 # Initialize Flask app
 app = Flask(__name__)
 app.config.from_object(Config)
+# Render and Vercel terminate HTTPS at a proxy: trust its X-Forwarded-* headers so
+# url_for(..., _external=True) builds https:// links (invitations, emails).
+from werkzeug.middleware.proxy_fix import ProxyFix
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 # Initialize extensions
 db.init_app(app)
@@ -51,7 +55,10 @@ app.register_blueprint(culture_bp)
 app.register_blueprint(inventory_bp)
 app.context_processor(inject_notification_data)
 
-os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+try:
+    os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+except OSError as e:  # read-only filesystem
+    app.logger.warning('Upload folder %s is not writable: %s', app.config['UPLOAD_FOLDER'], e)
 
 IMAGE_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif'}
 
@@ -63,9 +70,13 @@ from models import (
     Culture, CultureObservation, PassagingLog, CryoThawLog, SharedCellLineData
 )
 
-# Auto-create all tables on startup
+# Auto-create all tables on startup (safe to run repeatedly; a race between workers is harmless)
 with app.app_context():
-    db.create_all()
+    try:
+        db.create_all()
+    except Exception as e:  # e.g. two workers creating the same table at once, or the DB not reachable yet
+        app.logger.warning('db.create_all() skipped: %s', e)
+        db.session.rollback()
 
 # Custom Jinja2 filter
 @app.template_filter('json_loads')
@@ -1087,6 +1098,13 @@ def block_public_uploads():
             abort(404)
 
 
+@app.route('/static/uploads/<path:filename>')
+def public_upload(filename):
+    """Profile photos. Served from UPLOAD_FOLDER, which in production may be outside static/
+    (e.g. /tmp on Vercel or a mounted disk on Render). Documents are refused by block_public_uploads."""
+    return send_from_directory(app.config['UPLOAD_FOLDER'], os.path.basename(filename), max_age=86400)
+
+
 @app.route('/uploads/<filename>')
 @login_required
 def uploaded_file(filename):
@@ -1673,6 +1691,6 @@ def send_test_email_command(to):
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
-    debug_mode = os.environ.get('FLASK_ENV') == 'development'
+    debug_mode = app.config.get('DEBUG', False)
     app.run(host='0.0.0.0', port=port, debug=debug_mode)
 
