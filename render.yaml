@@ -1,0 +1,54 @@
+# Render Blueprint: New > Blueprint, pick this repository, and Render creates
+# the web service and a PostgreSQL database wired together.
+services:
+  - type: web
+    name: cell-vault
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # --preload imports the app once, so tables are created by a single process
+    startCommand: gunicorn app:app --preload --workers 2 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: FLASK_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cell-vault-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SECURITY_PASSWORD_SALT
+        generateValue: true
+      # ---- SMTP: fill these in on the dashboard (sync: false = asked for on first deploy)
+      - key: MAIL_SERVER
+        value: smtp.gmail.com
+      - key: MAIL_PORT
+        value: "587"
+      - key: MAIL_USE_TLS
+        value: "true"
+      - key: MAIL_USE_SSL
+        value: "false"
+      - key: MAIL_USERNAME
+        sync: false
+      - key: MAIL_PASSWORD
+        sync: false
+      - key: MAIL_SENDER_NAME
+        value: Cell Vault
+      # Uploaded files live on the instance's disk, which Render resets on every deploy.
+      # To keep them, add a persistent disk (paid plans) mounted at /var/data and set:
+      # - key: UPLOAD_FOLDER
+      #   value: /var/data/uploads
+    # disk:
+    #   name: uploads
+    #   mountPath: /var/data
+    #   sizeGB: 1
+
+databases:
+  - name: cell-vault-db
+    plan: free
+    databaseName: cellvault
+    user: cellvault

@@ -23,12 +23,61 @@ def _sender_env():
         return (name, address)
     return address
 
-class Config:
-    SECRET_KEY = os.environ.get('SECRET_KEY', 'dev_key_for_cell_vault')
-    SQLALCHEMY_DATABASE_URI = os.environ.get('DATABASE_URL')
-    SQLALCHEMY_TRACK_MODIFICATIONS = False
+# ---- Where are we running? ------------------------------------------------
+ON_RENDER = bool(os.environ.get('RENDER'))
+ON_VERCEL = bool(os.environ.get('VERCEL'))
+IS_PRODUCTION = ON_RENDER or ON_VERCEL or os.environ.get('FLASK_ENV') == 'production'
 
-    UPLOAD_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'static', 'uploads')
+
+def _database_url():
+    """DATABASE_URL, normalised for SQLAlchemy (some hosts still hand out postgres://)."""
+    url = (os.environ.get('DATABASE_URL') or '').strip()
+    if url.startswith('postgres://'):
+        url = 'postgresql://' + url[len('postgres://'):]
+    return url or None
+
+
+def _secret_key():
+    key = os.environ.get('SECRET_KEY')
+    if key:
+        return key
+    if IS_PRODUCTION:
+        raise RuntimeError('SECRET_KEY is not set. Add a long random value in your hosting dashboard '
+                           '(Render: Environment, Vercel: Settings > Environment Variables).')
+    return 'dev_key_for_cell_vault'
+
+
+def _engine_options():
+    if ON_VERCEL:
+        # Serverless: each invocation may be a fresh process, so don't keep idle connections around
+        from sqlalchemy.pool import NullPool
+        return {'poolclass': NullPool, 'pool_pre_ping': True}
+    return {'pool_pre_ping': True, 'pool_recycle': 280}
+
+
+def _upload_folder():
+    if os.environ.get('UPLOAD_FOLDER'):
+        return os.environ['UPLOAD_FOLDER']
+    if ON_VERCEL:
+        return '/tmp/uploads'      # the only writable place on Vercel (not persistent)
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'static', 'uploads')
+
+
+class Config:
+    SECRET_KEY = _secret_key()
+    SQLALCHEMY_DATABASE_URI = _database_url()
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    SQLALCHEMY_ENGINE_OPTIONS = _engine_options()
+
+    UPLOAD_FOLDER = _upload_folder()
+    MAX_CONTENT_LENGTH = 16 * 1024 * 1024        # largest upload accepted (16 MB)
+
+    # Cookies only over HTTPS in production
+    SESSION_COOKIE_SECURE = IS_PRODUCTION
+    REMEMBER_COOKIE_SECURE = IS_PRODUCTION
+    SESSION_COOKIE_HTTPONLY = True
+    SESSION_COOKIE_SAMESITE = 'Lax'
+    PREFERRED_URL_SCHEME = 'https' if IS_PRODUCTION else 'http'
     ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'pdf', 'doc', 'docx'}
 
     # ---- Outgoing email (SMTP) -------------------------------------------
@@ -50,7 +99,8 @@ class Config:
     # True = never talk to the SMTP server (emails are written to the log instead).
     MAIL_SUPPRESS_SEND = _bool_env('MAIL_SUPPRESS_SEND', False)
     # Used for links inside emails when there is no request (e.g. CLI). Optional.
-    APP_BASE_URL = (os.environ.get('APP_BASE_URL') or '').rstrip('/') or None
+    APP_BASE_URL = (os.environ.get('APP_BASE_URL') or os.environ.get('RENDER_EXTERNAL_URL')
+                    or (('https://' + os.environ['VERCEL_URL']) if os.environ.get('VERCEL_URL') else '')).rstrip('/') or None
 
 
-    DEBUG = os.environ.get('FLASK_ENV') == 'development'
+    DEBUG = os.environ.get('FLASK_ENV') == 'development' and not IS_PRODUCTION
