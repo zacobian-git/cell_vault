@@ -24,19 +24,19 @@
 <div class="card">
   {% if docs %}
   <div class="table-responsive">
-    <table class="table table-hover">
+    <table class="table table-hover table-stack">
       <thead><tr><th>Title</th><th>Type</th><th>Cell line</th><th>Uploaded</th><th class="text-end">Actions</th></tr></thead>
       <tbody>
         {% for d in docs %}
         <tr style="animation-delay: {{ loop.index0 * 25 }}ms">
-          <td>
+          <td class="stack-title">
             <span class="fw-semibold">{{ d.title }}</span>
             {% if d.description %}<div class="small text-muted text-truncate" style="max-width:360px">{{ d.description }}</div>{% endif %}
           </td>
           <td><span class="badge {{ {'str_auth': 'bg-primary', 'mycoplasma': 'bg-success', 'certificate': 'bg-info'}.get(d.document_type, 'bg-secondary') }}">{{ doc_types.get(d.document_type, d.document_type) }}</span></td>
           <td><a href="{{ url_for('cell_line_detail', cell_line_id=d.cell_line_id) }}">{{ d.cell_line.name }}</a></td>
           <td class="mono text-muted">{{ d.upload_date.strftime('%d %b %Y') if d.upload_date }}</td>
-          <td class="text-end">
+          <td class="text-end stack-actions">
             <div class="d-inline-flex gap-1">
               {% if d.file_path %}<a href="{{ url_for('uploaded_file', filename=d.file_path) }}" class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener"><i class="fas fa-arrow-up-right-from-square"></i> Open</a>{% endif %}
               {% if current_user.id in (d.user_id, d.cell_line.user_id) %}

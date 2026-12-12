@@ -809,3 +809,86 @@ dl.spec-list dd { margin: 0; border-bottom: 1px dotted var(--rule); padding-bott
 /* sidebar badge, e.g. "Soon" */
 .nav-badge { margin-left: auto; font-family: var(--mono); font-size: .58rem; letter-spacing: .1em; text-transform: uppercase;
   padding: 2px 6px; border-radius: 999px; background: rgba(224, 83, 47, .16); color: #F2A48F; }
+
+/* ============================================================
+   Phones and tablets
+   ============================================================ */
+
+/* Page name in the top bar once the sidebar is tucked away */
+.header-title { display: none; }
+@media (max-width: 991px) {
+  .header-title { display: block; flex: 1; min-width: 0; font-family: var(--serif); font-size: 1.08rem; letter-spacing: -.01em;
+    color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* Tabs scroll sideways instead of wrapping onto several lines */
+@media (max-width: 767px) {
+  .nav-tabs { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; gap: 0; }
+  .nav-tabs::-webkit-scrollbar { display: none; }
+  .nav-tabs > .nav-item, .nav-tabs > .nav-link { flex: none; }
+  .nav-tabs .nav-link { white-space: nowrap; padding: 10px 12px; }
+  .nav-tabs .nav-link::after { bottom: 0; left: 8px; right: 8px; }
+}
+
+/* iOS Safari zooms into any field with text under 16px: keep fields at 16px on touch screens */
+@media (pointer: coarse) {
+  .form-control, .form-select, .toolbar .form-control, .toolbar .form-select, .sidebar-search input { font-size: 16px; }
+}
+
+@media (max-width: 640px) {
+  .content { padding: 18px 14px 40px; }
+  .content-header { padding-right: 10px; }
+
+  /* Page heading: title first, then the actions on their own row */
+  .page-head { flex-direction: column; align-items: stretch; gap: 14px; margin-bottom: 20px; padding-bottom: 14px; }
+  .page-head-actions, .page-head > div:last-child:not(:first-child) { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btn { white-space: nowrap; }
+  .btn:not(.btn-sm) { padding: 9px 15px; }
+
+  /* Number strips: two per row instead of one */
+  .spec-strip { grid-template-columns: 1fr 1fr; }
+  .spec-strip > div, .spec-strip > div + div { padding: 12px 12px 10px 0; border-right: 0; border-bottom: 1px solid var(--rule); }
+  .spec-strip > div:nth-child(even) { padding-left: 14px; border-left: 1px solid var(--rule); }
+  .spec-strip > div:nth-last-child(-n+2):nth-child(odd), .spec-strip > div:last-child { border-bottom: 0; }
+  .spec-strip .v { font-size: 1.75rem; }
+  .spec-strip p { font-size: .78rem; }
+
+  /* Filter bars: search on its own row, selects share the next ones */
+  .toolbar { gap: 8px; }
+  .toolbar .grow { flex: 1 1 100%; min-width: 0; }
+  .toolbar .form-select, .toolbar .form-control:not(.grow) { flex: 1 1 140px; min-width: 0; }
+
+  .team-card > header { flex-wrap: wrap; }
+  .modal-dialog { margin: 10px; }
+}
+
+/* Tables marked .table-stack turn into one card per row on phones: the first cell
+   (.stack-title) is the card heading, the rest form a two-column grid with each
+   value under its column heading (labels are filled in by base.html). */
+@media (max-width: 640px) {
+  .table-stack thead { display: none; }
+  .table-stack, .table-stack tbody { display: block; width: 100%; }
+  .table-stack tr { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; padding: 12px 14px 14px; border-bottom: 1px solid var(--rule-2); }
+  .table-stack tbody tr:last-child { border-bottom: 0; }
+  .table-stack tbody tr:hover > * { background: none !important; }
+  .table-stack td { display: block; min-width: 0 !important; width: auto; padding: 0 !important; border: 0 !important; text-align: left !important; background: none !important; overflow-wrap: anywhere; }
+  .table-stack td::before { content: attr(data-label); display: block; margin-bottom: 1px;
+    font-family: var(--mono); font-size: .62rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
+  .table-stack td:empty, .table-stack td[data-label=""]::before { display: none; }
+  .table-stack td > .d-flex, .table-stack td > .d-inline-flex { justify-content: flex-start; }
+  .table-stack .stack-title { grid-column: 1 / -1; font-size: .98rem; padding-right: 36px !important; }
+  .table-stack .stack-title::before, .table-stack .stack-actions::before { display: none; }
+  .table-stack .stack-actions, .table-stack td:last-child:has(.btn):not(.stack-corner) { grid-column: 1 / -1; padding-top: 4px !important; }
+  .table-stack td:last-child:has(.btn):not(.stack-corner)::before { display: none; }
+  .table-stack .progress { width: 80px; flex: none !important; }
+  /* row checkbox and delete button sit in the card's corners */
+  .table-stack tr:has(.cl-check-col input) { padding-left: 44px; }
+  .table-stack .cl-check-col { position: absolute; left: 14px; top: 14px; }
+  .table-stack .stack-corner { position: absolute; right: 8px; top: 8px; }
+}
+}
+
+/* Tablets: tighter table cells so wide tables fit without sideways scrolling */
+@media (min-width: 641px) and (max-width: 1199px) {
+  .table > :not(caption) > * > * { padding-left: 9px; padding-right: 9px; }
+}

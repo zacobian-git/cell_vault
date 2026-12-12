@@ -82,7 +82,7 @@ tr:hover .cl-row-del, .cl-row-del:focus-visible { opacity: 1; }
 <div class="card">
   {% if rows %}
   <div class="table-responsive">
-    <table class="table table-hover">
+    <table class="table table-hover table-stack">
       <thead>
         <tr>
           {% if any_deletable %}<th class="cl-check-col"><input type="checkbox" id="selectAll" aria-label="Select all deletable lines" title="Select all"></th>{% endif %}
@@ -93,7 +93,7 @@ tr:hover .cl-row-del, .cl-row-del:focus-visible { opacity: 1; }
           <th>{{ sort_th('stock', 'Stock') }}</th>
           <th>Mycoplasma</th>
           <th>Owner</th>
-          <th class="text-end">{{ sort_th('added', 'Added') }}</th>
+          <th class="text-end d-none d-xl-table-cell">{{ sort_th('added', 'Added') }}</th>
           {% if any_deletable %}<th style="width:40px"></th>{% endif %}
         </tr>
       </thead>
@@ -104,7 +104,7 @@ tr:hover .cl-row-del, .cl-row-del:focus-visible { opacity: 1; }
           {% if any_deletable %}
           <td class="cl-check-col">{% if r.can_delete %}<input type="checkbox" name="ids" value="{{ cl.id }}" class="row-check" data-name="{{ cl.name }}" data-vials="{{ r.stock }}" aria-label="Select {{ cl.name }}">{% endif %}</td>
           {% endif %}
-          <td>
+          <td class="stack-title">
             <a href="{{ url_for('cell_line_detail', cell_line_id=cl.id) }}" class="fw-semibold" style="color:var(--ink)">{{ cl.name }}</a>
             <div class="mono text-muted" style="font-size:.7rem">{{ cl.source }}</div>
           </td>
@@ -129,9 +129,9 @@ tr:hover .cl-row-del, .cl-row-del:focus-visible { opacity: 1; }
             <div class="mono text-muted" style="font-size:.68rem">{{ r.myco.strftime('%d %b %Y') if r.myco else 'no report on file' }}</div>
           </td>
           <td>{% if r.mine %}<span class="mono text-muted">you</span>{% else %}{{ r.owner }}{% endif %}</td>
-          <td class="text-end mono text-muted">{{ cl.date_created.strftime('%d %b %Y') if cl.date_created }}</td>
+          <td class="text-end mono text-muted d-none d-xl-table-cell">{{ cl.date_created.strftime('%d %b %Y') if cl.date_created }}</td>
           {% if any_deletable %}
-          <td class="text-end">{% if r.can_delete %}<button type="button" class="cl-row-del" data-delete-one="{{ cl.id }}" title="Delete {{ cl.name }}" aria-label="Delete {{ cl.name }}"><i class="fas fa-trash-can"></i></button>{% endif %}</td>
+          <td class="text-end stack-corner">{% if r.can_delete %}<button type="button" class="cl-row-del" data-delete-one="{{ cl.id }}" title="Delete {{ cl.name }}" aria-label="Delete {{ cl.name }}"><i class="fas fa-trash-can"></i></button>{% endif %}</td>
           {% endif %}
         </tr>
         {% endfor %}
