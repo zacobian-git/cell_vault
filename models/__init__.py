@@ -3,5 +3,5 @@ from .models import (
     OTPVerification, Role, Permission, UserPermission, Workspace,
     WorkspaceMember, Invitation, ActivityLog, TeamNotification,
     Culture, CultureObservation, PassagingLog, CryoThawLog, SharedCellLineData,
-    Subscription, Payment, UsageLogPosition
+    Subscription, Payment, UsageLogPosition, CellLineParent
 )

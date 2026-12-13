@@ -17,6 +17,8 @@ from core.email_utils import generate_otp, send_otp_email, save_otp, verify_otp
 from core.db import db
 from core.config import Config
 from core.growth import growth_summary, chart_data, format_cells
+from core.lineage import (RELATIONS, RELATION_SHORT, parent_choices, current_parent, read_parent_form, apply_parent,
+                          remove_links_for, family)
 from core.plans import (requires_feature, cell_lines_left, cell_line_limit, effective_plan, has_feature, PLANS,
                          plan_context, grant_plan, own_plan, PLAN_ORDER)
 from core.helpers import (is_safe_redirect, workspace_user_ids_for, can_view_cell_line, has_workspace_permission_on,
@@ -724,7 +726,19 @@ def _duplicate_name(owner_id, name, exclude_id=None):
     return q.first() is not None
 
 
-def _render_cell_line_form(form, mode, cell_line=None, errors=None, can=None, details_locked=False):
+def _parent_setting(cell_line):
+    """What the 'Derived from' fields show: what was typed, else the saved link, else ?parent= on a new line."""
+    if request.method == 'POST':
+        return dict(id=request.form.get('parent_id', type=int), relation=request.form.get('parent_relation') or 'derived',
+                    note=request.form.get('parent_note') or '')
+    link = current_parent(cell_line)
+    if link:
+        return dict(id=link.parent_id, relation=link.relation, note=link.note or '')
+    return dict(id=request.args.get('parent', type=int) if cell_line is None else None,
+                relation=request.args.get('relation') if request.args.get('relation') in RELATIONS else 'derived', note='')
+
+
+def _render_cell_line_form(form, mode, cell_line=None, errors=None, can=None, details_locked=False, parent_error=None):
     owner_id = cell_line.user_id if cell_line else current_user.id
     stored = current_inventory(cell_line)          # what is in the database now
     inventory = dict(stored)                         # what the page starts from
@@ -745,6 +759,8 @@ def _render_cell_line_form(form, mode, cell_line=None, errors=None, can=None, de
                            doc_types=REG_DOC_TYPES, box_rows=BOX_ROWS, box_presets=BOX_PRESETS,
                            max_rows=MAX_BOX_ROWS, max_cols=MAX_BOX_COLS, details_locked=details_locked,
                            places=storage_tree(owner_id),
+                           parent_lines=parent_choices(cell_line), parent=_parent_setting(cell_line),
+                           relations=RELATIONS, parent_error=parent_error,
                            start_step=request.args.get('step', type=int), start_box=request.args.get('box', ''), today=datetime.now().strftime('%Y-%m-%d'))
 
 
@@ -777,19 +793,28 @@ def new_cell_line():
     if request.method == 'POST':
         valid = form.validate_on_submit()
         plan, errors = parse_inventory(request.form, request.files, current_user.id, current_user.id)
+        parent_id, relation, note, parent_error = read_parent_form(request.form)
         if valid and _duplicate_name(current_user.id, form.name.data):
             form.name.errors = list(form.name.errors) + ['You already have a cell line with this name.']
             valid = False
-        if valid and not errors:
+        if valid and not errors and not parent_error:
             cell_line = CellLine(user_id=current_user.id, **{f: getattr(form, f).data for f in CELL_LINE_FIELDS})
             cell_line.name = cell_line.name.strip()
             db.session.add(cell_line)
+            apply_parent(cell_line, parent_id, relation, note)
             extras = summarize(plan)
             if _save_cell_line(form, cell_line, plan, f'{cell_line.name} registered' + (f' ({extras}).' if extras else '.')):
                 return redirect(url_for('cell_line_detail', cell_line_id=cell_line.id))
         else:
             flash('Please fix the highlighted fields.', 'danger')
-        return _render_cell_line_form(form, 'new', errors=errors)
+        return _render_cell_line_form(form, 'new', errors=errors, parent_error=parent_error)
+    # Registering a line derived from another (?parent=): start from the parent's details
+    parent_id = request.args.get('parent', type=int)
+    parent = db.session.get(CellLine, parent_id) if parent_id else None
+    if parent and parent_id in {i for i, _ in parent_choices()}:
+        for field in ('species', 'cell_type', 'growth_medium', 'culture_conditions', 'doubling_time', 'passage_number'):
+            getattr(form, field).data = getattr(parent, field)
+        form.source.data = f'Derived in-house from {parent.name}'[:100]
     return _render_cell_line_form(form, 'new')
 
 
@@ -810,20 +835,25 @@ def edit_cell_line(cell_line_id):
         # Details locked: only the CSRF token is checked here; the line's own fields are not read at all
         valid = FlaskForm().validate_on_submit() if details_locked else form.validate_on_submit()
         plan, errors = parse_inventory(request.form, request.files, cell_line.user_id, current_user.id, cell_line, can)
+        parent_error = None
+        if not details_locked:
+            parent_id, relation, note, parent_error = read_parent_form(request.form, cell_line)
         if valid and not details_locked and _duplicate_name(cell_line.user_id, form.name.data, exclude_id=cell_line.id):
             form.name.errors = list(form.name.errors) + ['Another cell line already uses this name.']
             valid = False
-        if valid and not errors:
+        if valid and not errors and not parent_error:
             if not details_locked:
                 for field in CELL_LINE_FIELDS:
                     setattr(cell_line, field, getattr(form, field).data)
                 cell_line.name = cell_line.name.strip()
+                apply_parent(cell_line, parent_id, relation, note)
             extras = summarize(plan)
             if _save_cell_line(form, cell_line, plan, 'Changes saved' + (f' ({extras}).' if extras else '.')):
                 return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id))
         else:
             flash('Please fix the highlighted fields.', 'danger')
-        return _render_cell_line_form(form, 'edit', cell_line=cell_line, errors=errors, can=can, details_locked=details_locked)
+        return _render_cell_line_form(form, 'edit', cell_line=cell_line, errors=errors, can=can, details_locked=details_locked,
+                                      parent_error=parent_error)
     return _render_cell_line_form(form, 'edit', cell_line=cell_line, can=can, details_locked=details_locked)
 
 
@@ -868,6 +898,7 @@ def cell_line_detail(cell_line_id):
                            qr=qr,
                            growth=growth,
                            growth_chart=chart_data(growth) if growth else None,
+                           lineage=family(cell_line), relation_short=RELATION_SHORT, relations=RELATIONS,
                            stock=stock)
 
 
@@ -885,6 +916,7 @@ def _purge_cell_line(cell_line):
         db.session.delete(culture)
     for shared in cell_line.shared_data:
         db.session.delete(shared)
+    remove_links_for(cell_line)      # its children stay, as lines of unknown origin
     db.session.delete(cell_line)
     return files
 

@@ -167,6 +167,21 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
 .gc-hint { font-size: .76rem; color: var(--ink-3); margin: 10px 0 0; }
 .gc-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: 0; background: var(--sw, var(--teal)); }
 @media (max-width: 640px) { #growth .cl-panel > header { flex-wrap: wrap; gap: 8px; } .gc-metric button { white-space: nowrap; } .gc-stats { grid-template-columns: 1fr 1fr; } .gc-stat.main { grid-column: 1 / -1; } .gc-chart { height: 260px; } }
+/* ---- family tree ---- */
+.fam-origin { font-size: .9rem; margin-bottom: 14px; }
+.fam-origin i { color: var(--ink-3); margin-right: 4px; }
+.fam-tree, .fam-tree ul { list-style: none; margin: 0; padding: 0; }
+.fam-tree ul { padding-left: 26px; }
+.fam-tree li { position: relative; padding: 4px 0; }
+.fam-tree ul > li::before { content: ""; position: absolute; left: -16px; top: 0; bottom: 0; border-left: 1px solid var(--rule); }
+.fam-tree ul > li:last-child::before { bottom: auto; height: 22px; }
+.fam-tree ul > li::after { content: ""; position: absolute; left: -16px; top: 22px; width: 12px; border-top: 1px solid var(--rule); }
+.fam-node { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 7px 12px; border: 1px solid var(--rule); border-radius: 4px; background: var(--card); max-width: 100%; }
+.fam-node a, .fam-node b { font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.fam-node.is-current { border-color: var(--ink); box-shadow: inset 3px 0 0 var(--tape, #E0532F); }
+.fam-rel { font-family: var(--mono); font-size: .6rem; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); }
+.fam-meta { font-size: .76rem; color: var(--ink-3); overflow-wrap: anywhere; }
+@media (max-width: 640px) { .fam-tree ul { padding-left: 18px; } .fam-tree ul > li::before, .fam-tree ul > li::after { left: -11px; } .fam-tree ul > li::after { width: 8px; } #family .cl-panel > header { flex-wrap: wrap; gap: 8px; } }
 @media print { .cl-actions, .cl-row-actions, .cl-tabs, .cl-panel header .btn, .cl-more summary { display: none !important; } .tab-pane { display: block !important; opacity: 1 !important; } .cl-more > * { display: block !important; } }
 </style>
 {% endblock %}
@@ -245,6 +260,7 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
   <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#documents" type="button" role="tab">Reports <span class="count {{ 'is-low' if not (has_myco_doc and has_str_doc) }}">{{ documents|length }}</span></button></li>
   <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#cultures" type="button" role="tab">Cultures <span class="count">{{ active_cultures|length }}/{{ cultures|length }}</span></button></li>
   <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#growth" type="button" role="tab">Growth curve {% if growth is none %}<i class="fas fa-lock" style="font-size:.66rem;color:var(--ink-3)" aria-label="locked"></i>{% elif growth.median_doubling %}<span class="count">{{ '%.0f'|format(growth.median_doubling) }} h</span>{% endif %}</button></li>
+  <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#family" type="button" role="tab">Family{% if lineage.size > 1 %} <span class="count">{{ lineage.size }}</span>{% endif %}</button></li>
 </ul>
 
 <div class="tab-content">
@@ -522,6 +538,41 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
   </div>
 
   <!-- ═══ Growth curve: cell counts from every culture of this line ═══ -->
+  <!-- ═══ Family tree ═══ -->
+  <div class="tab-pane fade cl-pane" id="family" role="tabpanel">
+    <div class="cl-panel">
+      <header>
+        <div><h3>Family tree</h3><span class="sub">{% if lineage.size > 1 %}{{ lineage.size }} related lines{% else %}No related lines yet{% endif %}</span></div>
+        <a class="btn btn-primary btn-sm" href="{{ url_for('new_cell_line', parent=cell_line.id) }}"><i class="fas fa-code-branch me-1"></i> Register a derived line</a>
+      </header>
+      <div class="body">
+        <p class="fam-origin">
+          {% if lineage.parent %}
+            <i class="fas fa-arrow-turn-up"></i> {{ relations[lineage.link.relation] }} <a href="{{ url_for('cell_line_detail', cell_line_id=lineage.parent.id) }}#family">{{ lineage.parent.name }}</a>{% if lineage.link.note %} <span class="text-muted">· {{ lineage.link.note }}</span>{% endif %}
+          {% else %}
+            <i class="fas fa-seedling"></i> Original stock: no parent line recorded.
+          {% endif %}
+          {% if can.edit_cell_line %}<a class="ms-1 small" href="{{ url_for('edit_cell_line', cell_line_id=cell_line.id) }}">Change</a>{% endif %}
+        </p>
+        {% if lineage.size > 1 %}
+        {% macro fam_node(n) -%}
+          <li>
+            <div class="fam-node{{ ' is-current' if n.current }}">
+              {% if n.relation %}<span class="fam-rel">{{ relation_short[n.relation] }}</span>{% endif %}
+              {% if n.current %}<b>{{ n.line.name }}</b>{% else %}<a href="{{ url_for('cell_line_detail', cell_line_id=n.line.id) }}#family">{{ n.line.name }}</a>{% endif %}
+              <span class="fam-meta">P{{ n.line.passage_number }}{% if n.line.contamination_status == 'positive' %} · <span class="text-danger">myco +</span>{% endif %}{% if n.note %} · {{ n.note }}{% endif %}</span>
+            </div>
+            {% if n.children %}<ul>{% for c in n.children %}{{ fam_node(c) }}{% endfor %}</ul>{% endif %}
+          </li>
+        {%- endmacro %}
+        <ul class="fam-tree">{{ fam_node(lineage.tree) }}</ul>
+        {% else %}
+        <p class="text-muted small mb-0">When you make a subclone, knockout or transduced line from {{ cell_line.name }}, register it with <i>Register a derived line</i>. It starts with this line's details filled in, and both lines will show here as a tree.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
   <div class="tab-pane fade cl-pane" id="growth" role="tabpanel">
     {% if growth is none %}
     <div class="cl-panel">

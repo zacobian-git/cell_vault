@@ -568,3 +568,20 @@ class UsageLogPosition(db.Model):
     @property
     def label(self):
         return f'{self.vial_position} · {self.rack_shelf_box} · {self.freezer_name}'
+
+
+class CellLineParent(db.Model):
+    """Where a line came from: one parent per line (a subclone, knockout, transduced line… of another line).
+    A table of its own because create_all() adds tables but never columns to existing ones."""
+    __tablename__ = 'cell_line_parent'
+
+    id           = db.Column(db.Integer, primary_key=True)
+    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False, unique=True)
+    parent_id    = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False, index=True)
+    relation     = db.Column(db.String(30), nullable=False, default='derived')
+    note         = db.Column(db.String(200), nullable=True)
+    created_at   = db.Column(db.DateTime, default=datetime.utcnow)
+    user_id      = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+
+    child  = db.relationship('CellLine', foreign_keys=[cell_line_id])
+    parent = db.relationship('CellLine', foreign_keys=[parent_id])
