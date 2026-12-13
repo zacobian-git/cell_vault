@@ -158,6 +158,19 @@
   </div>
 </div>
 
+{% if freezer_alerts %}
+<section class="db-freezers" aria-label="Freezer alerts">
+  {% for f in freezer_alerts[:4] %}
+  <a class="db-fz {{ f.state }}" href="{{ url_for('freezers.unit', unit_id=f.unit.id) }}">
+    <i class="fas {{ 'fa-temperature-arrow-up' if f.state == 'alert' else 'fa-clock' }}"></i>
+    <span><b>{{ f.unit.freezer_name }}</b> {{ f.text }}</span>
+    <i class="fas fa-chevron-right go"></i>
+  </a>
+  {% endfor %}
+  {% if freezer_alerts|length > 4 %}<a class="db-fz more" href="{{ url_for('freezers.index') }}">{{ freezer_alerts|length - 4 }} more freezer{{ 's' if freezer_alerts|length - 4 != 1 }} need a look →</a>{% endif %}
+</section>
+{% endif %}
+
 {% if not kpi.lines %}
 <div class="db-panel db-welcome">
   <h3>Your vault is empty</h3>

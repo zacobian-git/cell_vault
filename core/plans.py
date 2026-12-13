@@ -26,9 +26,10 @@ PLANS = {
         'tagline': 'A shared workspace for the whole group, with roles.',
         'max_cell_lines': None,
         'features': {'storage', 'usage', 'export', 'import', 'analytics',
-                     'team', 'cultures', 'growth', 'documents', 'activity'},
+                     'team', 'cultures', 'growth', 'documents', 'activity', 'monitoring'},
         'bullets': ['Unlimited cell lines & boxes', 'Workspace with admin, member & viewer roles',
                     'Culture, passaging & cryo/thaw logs', 'Growth curves & doubling time per cell line',
+                    'Freezer temperature & LN2 level logs with alerts',
                     'Document vault for STR & mycoplasma', 'Activity log & notifications'],
     },
     'core': {
@@ -36,7 +37,7 @@ PLANS = {
         'tagline': 'Shared biobanks and cores that serve several groups.',
         'max_cell_lines': None,
         'features': {'storage', 'usage', 'export', 'import', 'analytics',
-                     'team', 'cultures', 'growth', 'documents', 'activity', 'permissions'},
+                     'team', 'cultures', 'growth', 'documents', 'activity', 'monitoring', 'permissions'},
         'bullets': ['Everything in Lab', 'Per-member permission control',
                     'Custom roles', 'Help importing existing spreadsheets', 'Priority support'],
     },
@@ -53,7 +54,7 @@ PERIODS = {'month': 30, 'year': 365}           # days of access bought
 # Which plan first unlocks each feature, for "upgrade to ..." messages
 FEATURE_LABELS = {
     'team': 'Team workspaces', 'cultures': 'Culture tracking', 'growth': 'Growth curves', 'documents': 'The document vault',
-    'activity': 'The activity log', 'permissions': 'Per-member permissions and custom roles',
+    'activity': 'The activity log', 'monitoring': 'Freezer temperature and LN2 logs', 'permissions': 'Per-member permissions and custom roles',
 }
 
 

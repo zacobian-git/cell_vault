@@ -1,0 +1,62 @@
+{# Shared bits for the freezer log pages #}
+{% macro ago(dt, now) -%}
+  {%- set d = now - dt -%}
+  {%- if d.days >= 2 %}{{ d.days }} days ago{% elif d.days == 1 %}yesterday{% elif d.seconds >= 7200 %}{{ d.seconds // 3600 }} h ago{% elif d.seconds >= 120 %}{{ d.seconds // 60 }} min ago{% else %}just now{% endif -%}
+{%- endmacro %}
+
+{% macro local_time(dt) -%}
+  <time data-utc="{{ dt.strftime('%Y-%m-%dT%H:%M:%SZ') }}">{{ dt.strftime('%d %b %Y, %H:%M') }} UTC</time>
+{%- endmacro %}
+
+{% macro state_chip(state) -%}
+  <span class="fz-chip fz-{{ state }}">{% if state == 'alert' %}<i class="fas fa-triangle-exclamation"></i> Out of range{% elif state == 'overdue' %}<i class="fas fa-clock"></i> Check due{% elif state == 'never' %}No readings{% else %}<i class="fas fa-check"></i> OK{% endif %}</span>
+{%- endmacro %}
+
+{% macro log_form(unit, next=None, compact=False) -%}
+<form method="post" action="{{ url_for('freezers.log', unit_id=unit.id) }}" class="fz-log{{ ' compact' if compact }}" data-fz-log>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="tz" value="">
+  {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+  {% if unit.kind == 'ln2' %}
+  <label><span>LN2 level</span><span class="fz-in"><input class="form-control" name="ln2_level" inputmode="decimal" placeholder="{{ '45' if unit.ln2_unit == '%' else '30' }}" autocomplete="off"><i>{{ unit.ln2_unit }}</i></span></label>
+  <label><span>Temp <small>optional</small></span><span class="fz-in"><input class="form-control" name="temperature" inputmode="decimal" placeholder="-190" autocomplete="off"><i>°C</i></span></label>
+  {% else %}
+  <label><span>Temperature</span><span class="fz-in"><input class="form-control" name="temperature" inputmode="decimal" placeholder="{{ {'m80': '-80', 'm20': '-20', 'fridge': '4'}.get(unit.kind, '-80') }}" autocomplete="off"><i>°C</i></span></label>
+  {% endif %}
+  {% if not compact %}
+  <label><span>When <small>blank = now</small></span><input class="form-control" type="datetime-local" name="recorded_at"></label>
+  <label class="wide"><span>Note <small>optional</small></span><input class="form-control" name="note" maxlength="200" placeholder="e.g. door left ajar, alarm tested"></label>
+  {% endif %}
+  <button class="btn btn-primary" type="submit"><i class="fas fa-plus"></i> Log</button>
+</form>
+{%- endmacro %}
+
+{% macro styles() %}
+<style>
+  .fz-chip { display: inline-flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: .64rem; text-transform: uppercase; letter-spacing: .05em; padding: 3px 8px; border-radius: 99px; border: 1px solid var(--rule); color: var(--ink-3); white-space: nowrap; }
+  .fz-chip.fz-ok { color: #11663F; border-color: #A9D8BE; background: #EAF6EF; }
+  .fz-chip.fz-alert { color: #9F1D12; border-color: #F0B2A9; background: #FDECEA; }
+  .fz-chip.fz-overdue { color: #8A5A00; border-color: #EBCB8B; background: #FFF6E0; }
+  .fz-log { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  .fz-log label { display: grid; gap: 4px; font-size: .78rem; color: var(--ink-2); flex: 1 1 120px; margin: 0; }
+  .fz-log label.wide { flex: 3 1 220px; }
+  .fz-log label small { color: var(--ink-3); font-size: .7rem; }
+  .fz-log .btn { flex: 0 0 auto; height: 38px; }
+  .fz-in { position: relative; display: block; }
+  .fz-in input { padding-right: 34px; font-family: var(--mono); }
+  .fz-in i { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: .76rem; color: var(--ink-3); pointer-events: none; }
+  .fz-log.compact label { flex: 1 1 90px; }
+  .fz-kind { font-family: var(--mono); font-size: .64rem; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); }
+</style>
+{% endmacro %}
+
+{% macro scripts() %}
+<script>
+  // Show reading times in the reader's own time zone, and send that zone with new readings
+  document.querySelectorAll('time[data-utc]').forEach(t => {
+    const d = new Date(t.dataset.utc);
+    if (!isNaN(d)) t.textContent = d.toLocaleString([], { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  });
+  document.querySelectorAll('form[data-fz-log] input[name=tz]').forEach(i => { i.value = new Date().getTimezoneOffset(); });
+</script>
+{% endmacro %}

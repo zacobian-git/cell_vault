@@ -912,3 +912,11 @@ dl.spec-list dd { margin: 0; border-bottom: 1px dotted var(--rule); padding-bott
 /* Scan shortcut in the header: phones and tablets only (the sidebar has it on desktop) */
 .header-scan { text-decoration: none; }
 @media (min-width: 992px) { .header-scan { display: none; } }
+
+/* Dashboard: freezer alerts strip */
+.db-freezers { display: grid; gap: 8px; margin-bottom: 16px; }
+.db-fz { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 6px; border: 1px solid #EBCB8B; background: #FFF6E0; color: #6B4600; text-decoration: none; font-size: .9rem; min-width: 0; }
+.db-fz.alert { border-color: #F0B2A9; background: #FDECEA; color: #8A1C12; }
+.db-fz span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.db-fz .go { opacity: .6; font-size: .75rem; }
+.db-fz.more { justify-content: center; background: transparent; border-style: dashed; }
