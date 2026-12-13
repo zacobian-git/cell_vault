@@ -12,6 +12,13 @@ from functools import wraps
 # Initialize blueprint
 culture_bp = Blueprint('culture', __name__, url_prefix='/culture')
 
+
+@culture_bp.before_request
+def _culture_plan_check():
+    from core.plans import has_feature, redirect_to_upgrade
+    if current_user.is_authenticated and not has_feature(current_user, 'cultures'):
+        return redirect_to_upgrade('cultures')
+
 # Forms
 class CultureForm(FlaskForm):
     cell_line_id = SelectField('Cell Line', coerce=int, validators=[DataRequired()])

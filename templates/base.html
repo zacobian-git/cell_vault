@@ -16,10 +16,10 @@
 </head>
 <body class="{% if not current_user.is_authenticated %}auth-page{% endif %}">
 
-{% macro nav_item(endpoint, icon, label, active=None, badge=None) -%}
+{% macro nav_item(endpoint, icon, label, active=None, badge=None, locked=False) -%}
   {%- set is_active = active if active is not none else request.endpoint == endpoint -%}
   <li class="{% if is_active %}active{% endif %}">
-    <a href="{{ url_for(endpoint) }}"><span class="nav-icon"><i class="fas {{ icon }}"></i></span>{{ label }}{% if badge %}<span class="nav-badge">{{ badge }}</span>{% endif %}</a>
+    <a href="{{ url_for(endpoint) }}"{% if locked %} class="is-locked" title="Upgrade to unlock"{% endif %}><span class="nav-icon"><i class="fas {{ icon }}"></i></span>{{ label }}{% if locked %}<i class="fas fa-lock nav-lock" aria-label="locked"></i>{% elif badge %}<span class="nav-badge">{{ badge }}</span>{% endif %}</a>
   </li>
 {%- endmacro %}
 
@@ -61,16 +61,19 @@
         {{ nav_item('new_cell_line', 'fa-plus', 'Register cell line') }}
         {{ nav_item('inventory.import_cell_lines', 'fa-file-import', 'Import from CSV') }}
         {{ nav_item('freezer_map', 'fa-table-cells', 'Freezer map') }}
-        {{ nav_item('inventory.documents', 'fa-folder-open', 'Documents') }}
+        {{ nav_item('inventory.documents', 'fa-folder-open', 'Documents', locked=not plan_has('documents')) }}
 
         <li class="sidebar-section-label"><b>03</b>Lab work</li>
-        {{ nav_item('culture.cultures', 'fa-flask', 'Cultures', ep.startswith('culture.')) }}
+        {{ nav_item('culture.cultures', 'fa-flask', 'Cultures', ep.startswith('culture.'), locked=not plan_has('cultures')) }}
         {{ nav_item('analytics', 'fa-chart-line', 'Analytics') }}
 
         <li class="sidebar-section-label"><b>04</b>Team</li>
         {{ nav_item('team.workspaces', 'fa-people-group', 'Workspaces', ep.startswith('team.') and 'notification' not in ep and ep not in ['team.add_member', 'team.add_new_member']) }}
-        {{ nav_item('team.add_new_member', 'fa-user-plus', 'Add new member', ep in ['team.add_member', 'team.add_new_member']) }}
+        {{ nav_item('team.add_new_member', 'fa-user-plus', 'Add new member', ep in ['team.add_member', 'team.add_new_member'], locked=not plan_has('team')) }}
         {{ nav_item('community', 'fa-comments', 'Community', badge='Soon') }}
+
+        <li class="sidebar-section-label"><b>05</b>Account</li>
+        {{ nav_item('billing.billing', 'fa-credit-card', 'Plan & billing', ep.startswith('billing.')) }}
       </ul>
     </div>
 
@@ -84,6 +87,7 @@
         <div class="who">
           <b>{{ current_user.full_name or current_user.username }}</b>
           <span>{{ current_user.designation or current_user.role }}</span>
+          <span class="plan-chip plan-{{ current_plan }}">{{ current_plan_name }} plan</span>
         </div>
       </a>
       <a href="{{ url_for('logout') }}" class="sidebar-signout"><i class="fas fa-arrow-right-from-bracket"></i> Sign out</a>

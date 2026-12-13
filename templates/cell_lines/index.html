@@ -45,6 +45,16 @@ tr:hover .cl-row-del, .cl-row-del:focus-visible { opacity: 1; }
   </div>
 </div>
 
+{% set quota = cell_line_quota() %}
+{% if quota %}
+<div class="quota-note {{ 'full' if quota[0] >= quota[1] }}">
+  <i class="fas {{ 'fa-lock' if quota[0] >= quota[1] else 'fa-circle-info' }}"></i>
+  <span><b>{{ quota[0] }} of {{ quota[1] }}</b> cell lines used on the {{ current_plan_name }} plan.
+    {% if quota[0] >= quota[1] %}Upgrade to register more.{% endif %}</span>
+  <a href="{{ url_for('billing.billing', need='lab') }}" class="btn btn-sm btn-outline-primary">See plans</a>
+</div>
+{% endif %}
+
 <div class="spec-strip">
   <div><div class="v">{{ summary.total }}</div><p>lines shown</p></div>
   <div><div class="v">{{ summary.vials }}<small>vials</small></div><p>in stock across all batches</p></div>

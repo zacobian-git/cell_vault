@@ -3,9 +3,9 @@
   Posts:  <role_field>=<role id>,  perm=<name> (one per ticked box),  perm_grid=1
   Picking a role ticks that role's defaults; any box can then be changed by hand.
 #}
-{% macro permission_grid(groups, selected, role_defaults, roles, current_role_id, role_field='role_id', role_error=None) %}
-<div class="perm-editor" data-role-defaults='{{ role_defaults|tojson }}'>
-  <input type="hidden" name="perm_grid" value="1">
+{% macro permission_grid(groups, selected, role_defaults, roles, current_role_id, role_field='role_id', role_error=None, custom=true) %}
+<div class="{{ 'perm-editor' if custom else 'perm-editor-basic' }}" data-role-defaults='{{ role_defaults|tojson }}'>
+  {% if custom %}<input type="hidden" name="perm_grid" value="1">{% endif %}
 
   <fieldset class="perm-roles">
     <legend>Role <span class="hint">sets the starting permissions</span></legend>
@@ -24,6 +24,10 @@
     {% if role_error %}<div class="perm-error">{{ role_error }}</div>{% endif %}
   </fieldset>
 
+  {% if not custom %}
+  <p class="perm-upsell"><i class="fa-solid fa-lock"></i> Members get their role's standard permissions. Choosing permissions person by person is part of the
+    <a href="{{ url_for('billing.billing', need='core') }}">Core facility plan</a>.</p>
+  {% else %}
   <div class="perm-bar">
     <div><b class="perm-count">{{ selected|length }}</b> allowed <span class="perm-custom" hidden>· customised</span></div>
     <div class="perm-bar-actions">
@@ -51,5 +55,6 @@
       </section>
     {% endfor %}
   </div>
+  {% endif %}
 </div>
 {% endmacro %}

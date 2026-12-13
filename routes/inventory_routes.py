@@ -14,6 +14,7 @@ from core.db import db
 from core.helpers import (is_safe_redirect, workspace_user_ids_for, can_view_cell_line, vial_totals, usage_totals, last_myco_tests,
                           normalize_position, position_taken, box_size_of, remember_places, csv_response, can_act, can_delete_cell_line, LOW_STOCK_THRESHOLD, HIGH_PASSAGE)
 from models import CellLine, StorageLocation, Batch, Document, User
+from core.plans import requires_feature, cell_lines_left, cell_line_limit, effective_plan, PLANS
 
 inventory_bp = Blueprint('inventory', __name__)
 
@@ -127,6 +128,7 @@ def _import_rows(reader):
     stats = dict(lines=0, positions=0, batches=0, rows=0)
     errors = []
     existing = {cl.name.lower(): cl for cl in CellLine.query.filter_by(user_id=current_user.id)}
+    room = cell_lines_left(current_user)            # None = no plan limit
     batches_seen = {}
 
     for n, raw in enumerate(reader, start=2):  # row 1 is the header
@@ -143,7 +145,13 @@ def _import_rows(reader):
             continue
 
         cl = existing.get(name.lower())
+        if cl is None and room is not None and room <= 0:
+            errors.append((n, f'{name}: not imported. The {PLANS[effective_plan(current_user)]["name"]} plan allows '
+                              f'{cell_line_limit(current_user)} cell lines; upgrade to Lab for unlimited lines.'))
+            continue
         if cl is None:
+            if room is not None:
+                room -= 1
             missing = [c for c in ('source', 'cell_type') if not row.get(c)]
             if missing:
                 errors.append((n, f'{name}: missing {", ".join(missing)}.'))
@@ -272,6 +280,7 @@ def import_template():
 
 @inventory_bp.route('/documents')
 @login_required
+@requires_feature('documents')
 def documents():
     user_ids = workspace_user_ids_for(current_user)
     doc_type = request.args.get('type', '')

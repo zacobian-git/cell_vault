@@ -16,6 +16,8 @@ from core.forms import ResetPasswordForm, password_strength, password_problem
 from core.email_utils import generate_otp, send_otp_email, save_otp, verify_otp
 from core.db import db
 from core.config import Config
+from core.plans import (requires_feature, cell_lines_left, cell_line_limit, effective_plan, has_feature, PLANS,
+                         plan_context, grant_plan, own_plan, PLAN_ORDER)
 from core.helpers import (is_safe_redirect, workspace_user_ids_for, can_view_cell_line, has_workspace_permission_on,
                           vial_totals, usage_totals, deduct_vials, parse_rack_box, csv_response, normalize_position,
                           position_taken, attention_items, can_act, can_delete_cell_line, cell_line_permissions, LOW_STOCK_THRESHOLD,
@@ -53,6 +55,12 @@ from core.registration import (parse_inventory, apply_inventory, occupancy_for, 
 app.register_blueprint(team_bp)
 app.register_blueprint(culture_bp)
 app.register_blueprint(inventory_bp)
+from routes.billing_routes import billing_bp, razorpay_webhook
+app.register_blueprint(billing_bp)
+csrf.exempt(razorpay_webhook)          # Razorpay signs its webhooks instead
+app.context_processor(plan_context)
+app.jinja_env.globals.update(PLAN_PRICES=__import__('core.plans', fromlist=['PRICES']).PRICES,
+                             PLAN_INFO=PLANS)
 app.context_processor(inject_notification_data)
 
 try:
@@ -67,7 +75,8 @@ from models import (
     User, CellLine, StorageLocation, StorageBox, StoragePlace, Batch, UsageLog, Document, Protocol,
     OTPVerification, Role, Permission, UserPermission, Workspace,
     WorkspaceMember, Invitation, ActivityLog, TeamNotification,
-    Culture, CultureObservation, PassagingLog, CryoThawLog, SharedCellLineData
+    Culture, CultureObservation, PassagingLog, CryoThawLog, SharedCellLineData,
+    Subscription, Payment
 )
 
 # Auto-create all tables on startup (safe to run repeatedly; a race between workers is harmless)
@@ -758,6 +767,10 @@ def _save_cell_line(form, cell_line, plan, success_message):
 @app.route('/cell_line/new', methods=['GET', 'POST'])
 @login_required
 def new_cell_line():
+    if cell_lines_left(current_user) == 0:
+        flash(f'The {PLANS[effective_plan(current_user)]["name"]} plan includes up to {cell_line_limit(current_user)} cell lines. '
+              'Upgrade to Lab to register more.', 'warning')
+        return redirect(url_for('billing.billing', need='lab'))
     form = CellLineForm()
     if request.method == 'POST':
         valid = form.validate_on_submit()
@@ -1223,6 +1236,7 @@ def delete_usage_log(usage_id):
 
 @app.route('/cell_line/<int:cell_line_id>/document/new', methods=['GET', 'POST'])
 @login_required
+@requires_feature('documents')
 def new_document(cell_line_id):
     cell_line = CellLine.query.get_or_404(cell_line_id)
     if not can_act(cell_line, 'upload_document'):
@@ -1691,6 +1705,24 @@ def send_test_email_command(to):
                                   ['This is a test message from your Cell Vault installation. '
                                    'Verification codes, password resets and team invitations will be sent the same way.'])
     print('Sent - check the inbox (and spam folder).' if ok else 'FAILED - see the error above.')
+
+
+@app.cli.command('set-plan')
+@click.argument('email')
+@click.argument('plan', type=click.Choice(PLAN_ORDER))
+@click.option('--days', default=30, show_default=True, help='How long the plan lasts (0 = never expires).')
+def set_plan_command(email, plan, days):
+    """Give an account a plan by hand:  flask --app app set-plan someone@lab.org lab --days 365"""
+    user = User.query.filter(db.func.lower(User.email) == email.strip().lower()).first()
+    if not user:
+        raise click.ClickException(f'No account with email {email}')
+    sub = user.subscription or Subscription(user_id=user.id)
+    db.session.add(sub)
+    sub.plan = plan
+    sub.expires_at = None if plan == 'bench' or days == 0 else datetime.utcnow() + timedelta(days=days)
+    db.session.commit()
+    until = 'no end date' if sub.expires_at is None else f'until {sub.expires_at:%d %b %Y}'
+    print(f'{user.email}: {PLANS[plan]["name"]} plan, {until}')
 
 
 if __name__ == '__main__':

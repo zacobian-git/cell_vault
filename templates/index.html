@@ -548,7 +548,7 @@ footer{border-top:1px solid var(--ink);padding:56px 0 40px;font-size:14.5px;colo
         <div class="price"><span class="amt" data-usd-month="0" data-usd-year="0" data-inr-month="0" data-inr-year="0">$0</span><span class="per">forever</span></div>
         <div class="price-alt">Free in every currency</div>
         <ul>
-          <li>1 user</li><li>Up to 25 cell lines</li><li>Freezer map &amp; storage tracking</li><li>Usage logs &amp; low-stock alerts</li><li>CSV export</li>
+          <li>1 user</li><li>Up to {{ PLAN_INFO.bench.max_cell_lines }} cell lines</li><li>Freezer map &amp; storage tracking</li><li>Usage logs &amp; low-stock alerts</li><li>CSV export</li>
         </ul>
         <a href="{{ url_for('register') }}" class="btn btn-line">Start free</a>
       </div>
@@ -556,22 +556,22 @@ footer{border-top:1px solid var(--ink);padding:56px 0 40px;font-size:14.5px;colo
         <span class="tag">most labs</span>
         <h3>Lab</h3>
         <p class="plan-desc">A shared workspace for the whole group, with roles.</p>
-        <div class="price"><span class="amt" data-usd-month="24" data-usd-year="19" data-inr-month="1999" data-inr-year="1599">$24</span><span class="per">per user / month</span></div>
-        <div class="price-alt" data-alt aria-live="polite">≈ ₹1,999 / user / month</div>
+        {% set lp = PLAN_PRICES.lab %}<div class="price"><span class="amt" data-usd-month="{{ lp.USD.month }}" data-usd-year="{{ lp.USD.year }}" data-inr-month="{{ lp.INR.month }}" data-inr-year="{{ lp.INR.year }}">${{ lp.USD.month }}</span><span class="per">per lab / month</span></div>
+        <div class="price-alt" data-alt aria-live="polite">≈ ₹{{ "{:,}".format(lp.INR.month) }} / month</div>
         <ul>
           <li>Unlimited cell lines &amp; boxes</li><li>Workspaces with admin, member &amp; viewer roles</li><li>Culture, passaging &amp; cryo/thaw logs</li><li>Document vault for STR &amp; mycoplasma</li><li>Activity log &amp; notifications</li>
         </ul>
-        <a href="{{ url_for('register') }}" class="btn btn-ink">Start a 30-day trial <span class="arrow">→</span></a>
+        <a href="{{ url_for('billing.billing', need='lab') if current_user.is_authenticated else url_for('register') }}" class="btn btn-ink">Choose Lab <span class="arrow">→</span></a>
       </div>
       <div class="plan reveal d2">
         <h3>Core facility</h3>
         <p class="plan-desc">Shared biobanks and cores that serve several groups.</p>
-        <div class="price"><span class="amt" data-usd-month="Talk" data-usd-year="Talk" data-inr-month="Talk" data-inr-year="Talk">Talk</span><span class="per">to us</span></div>
-        <div class="price-alt">Quoted in USD or INR</div>
+        {% set cp = PLAN_PRICES.core %}<div class="price"><span class="amt" data-usd-month="{{ cp.USD.month }}" data-usd-year="{{ cp.USD.year }}" data-inr-month="{{ cp.INR.month }}" data-inr-year="{{ cp.INR.year }}">${{ cp.USD.month }}</span><span class="per">per facility / month</span></div>
+        <div class="price-alt" data-alt aria-live="polite">≈ ₹{{ "{:,}".format(cp.INR.month) }} / month</div>
         <ul>
-          <li>Everything in Lab</li><li>Multiple workspaces under one account</li><li>Help importing existing spreadsheets</li><li>Per-member permission control</li><li>Priority support</li>
+          <li>Everything in Lab</li><li>Per-member permission control</li><li>Custom roles</li><li>Help importing existing spreadsheets</li><li>Priority support</li>
         </ul>
-        <a href="{{ url_for('register') }}" class="btn btn-line">Get in touch</a>
+        <a href="{{ url_for('billing.billing', need='core') if current_user.is_authenticated else url_for('register') }}" class="btn btn-line">Choose Core facility</a>
       </div>
     </div>
     <p class="price-note mono">Prices in US dollars or Indian rupees, excluding tax (18% GST applies to INR invoices). Academic labs: ask about the teaching discount.</p>
@@ -922,7 +922,7 @@ footer{border-top:1px solid var(--ink);padding:56px 0 40px;font-size:14.5px;colo
       const per = $('.per', plan);
 
       const alt = $('[data-alt]', plan);
-      if (alt) alt.textContent = (state.period === 'year' ? 'billed yearly · ' : '') + '≈ ' + fmt(other, a.dataset[key(other)]) + ' / user / month';
+      if (alt) alt.textContent = (state.period === 'year' ? 'billed yearly · ' : '') + '≈ ' + fmt(other, a.dataset[key(other)]) + ' / month';
     });
   };
   groups.forEach(g => g.btns.forEach(b => b.addEventListener('click', () => {

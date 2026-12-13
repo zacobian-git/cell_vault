@@ -266,7 +266,11 @@ def parse_inventory(form, files, owner_id, user_id, cell_line=None, can=None):
     if upload and upload.filename:
         ext = upload.filename.rsplit('.', 1)[-1].lower() if '.' in upload.filename else ''
         doc_type = (form.get('doc_type') or 'other').strip()
-        if not can.get('upload_document'):
+        from flask_login import current_user
+        from core.plans import has_feature
+        if not has_feature(current_user, 'documents'):
+            fail('doc_file', 'Storing reports in the document vault is part of the Lab plan. Upgrade to attach files.')
+        elif not can.get('upload_document'):
             fail('doc_file', 'You are not allowed to upload reports for this line.')
         elif ext not in DOC_EXTENSIONS:
             fail('doc_file', 'Upload a PDF, image or Word file.')

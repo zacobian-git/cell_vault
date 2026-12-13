@@ -81,7 +81,7 @@
     <section class="team-card">
       <header><h2>What they can do</h2><span class="label">Step 2</span></header>
       <div class="body">
-        {{ permission_grid(groups, selected, role_defaults, roles, values.role_id, 'role_id', errors.role_id) }}
+        {{ permission_grid(groups, selected, role_defaults, roles, values.role_id, 'role_id', errors.role_id, custom_permissions) }}
         <div class="team-actions">
           <a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}" class="btn btn-outline-secondary">Cancel</a>
           <button type="submit" class="btn btn-primary" id="amSubmit"><i class="fa-solid fa-user-plus me-2"></i>Add member</button>
