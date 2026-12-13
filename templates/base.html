@@ -61,6 +61,7 @@
         {{ nav_item('new_cell_line', 'fa-plus', 'Register cell line') }}
         {{ nav_item('inventory.import_cell_lines', 'fa-file-import', 'Import from CSV') }}
         {{ nav_item('freezer_map', 'fa-table-cells', 'Freezer map') }}
+        {{ nav_item('inventory.scan', 'fa-qrcode', 'Scan a vial', ep in ['inventory.scan', 'inventory.vial']) }}
         {{ nav_item('inventory.documents', 'fa-folder-open', 'Documents', locked=not plan_has('documents')) }}
 
         <li class="sidebar-section-label"><b>03</b>Lab work</li>
@@ -101,6 +102,7 @@
       <span class="header-title">{{ self.title() }}</span>
       <span class="header-crumb">{% block crumb %}<b>§</b> {{ self.title() }}{% endblock %}</span>
       <div class="user-info">
+        <a href="{{ url_for('inventory.scan') }}" class="header-icon-btn header-scan" title="Scan a vial label" aria-label="Scan a vial label"><i class="fas fa-qrcode"></i></a>
         <ul class="navbar-nav">{% include 'includes/notifications.html' %}</ul>
       </div>
     </header>

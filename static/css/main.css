@@ -908,3 +908,7 @@ dl.spec-list dd { margin: 0; border-bottom: 1px dotted var(--rule); padding-bott
 .quota-note > i { color: var(--teal); }
 .quota-note.full { border-left-color: var(--tape); }
 .quota-note.full > i { color: var(--tape); }
+
+/* Scan shortcut in the header: phones and tablets only (the sidebar has it on desktop) */
+.header-scan { text-decoration: none; }
+@media (min-width: 992px) { .header-scan { display: none; } }

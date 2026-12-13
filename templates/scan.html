@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Scan a vial{% endblock %}
+
+{% block styles %}
+<style>
+  .scan-wrap { max-width: 560px; }
+  .scan-view { position: relative; background: #111; border-radius: 8px; overflow: hidden; aspect-ratio: 3 / 4; max-height: 62vh; width: 100%; }
+  .scan-view video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .scan-frame { position: absolute; inset: 18% 14%; border: 3px solid rgba(255,255,255,.9); border-radius: 14px; box-shadow: 0 0 0 999px rgba(0,0,0,.35); pointer-events: none; transition: border-color .15s; }
+  .scan-view.hit .scan-frame { border-color: #4ade80; }
+  .scan-idle { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #ddd; text-align: center; padding: 24px; }
+  .scan-idle i.big { font-size: 2.6rem; opacity: .8; }
+  .scan-status { min-height: 1.5em; font-size: .9rem; margin-top: 10px; text-align: center; color: var(--ink-3); }
+  .scan-status.err { color: #b42318; }
+  .scan-manual { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--rule); }
+  .scan-manual .form-control { font-family: var(--mono); text-transform: uppercase; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="scan-wrap mx-auto">
+  <div class="page-head">
+    <div>
+      <span class="label">Inventory · scan</span>
+      <h1 class="page-title">Scan a vial label</h1>
+      <p class="page-subtitle">Point your phone at the QR code on a cryo label to open that tube.</p>
+    </div>
+  </div>
+
+  <div class="scan-view" id="scanView">
+    <video id="scanVideo" playsinline muted hidden></video>
+    <div class="scan-frame" id="scanFrame" hidden></div>
+    <div class="scan-idle" id="scanIdle">
+      <i class="fas fa-qrcode big"></i>
+      <button type="button" class="btn btn-light btn-lg" id="scanStart"><i class="fas fa-camera"></i> Start camera</button>
+      <small>Your browser will ask to use the camera. Nothing is uploaded: the code is read on your phone.</small>
+    </div>
+  </div>
+  <div class="scan-status" id="scanStatus" role="status" aria-live="polite"></div>
+
+  <form class="scan-manual" method="get" action="{{ url_for('inventory.scan') }}">
+    <label class="form-label" for="code">Label will not scan? Type the vial code</label>
+    <div class="input-group">
+      <input class="form-control" id="code" name="code" placeholder="V-123" inputmode="text" autocomplete="off" required>
+      <button class="btn btn-outline-secondary" type="submit">Open</button>
+    </div>
+    <div class="form-text">The code is printed next to the position on labels from <i>Print labels</i>. Older labels open the cell line instead.</div>
+  </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/jsQR.min.js') }}" defer></script>
+<script>
+(function () {
+  const video = document.getElementById('scanVideo'), view = document.getElementById('scanView');
+  const frame = document.getElementById('scanFrame'), idle = document.getElementById('scanIdle');
+  const status = document.getElementById('scanStatus'), startBtn = document.getElementById('scanStart');
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+  let stream = null, detector = null, busy = false, done = false, lastBad = '';
+
+  function say(text, err) { status.textContent = text; status.classList.toggle('err', !!err); }
+
+  // A Cell Vault label holds a link to /v/<id> (one tube) or /cell_line/<id> (older labels, blanks).
+  // Open the same path on this site, so labels printed on another address still work here.
+  function target(text) {
+    let path;
+    try { path = new URL(text, location.href).pathname; } catch (e) { return null; }
+    if (/^\/v\/\d+\/?$/.test(path) || /^\/cell_line\/\d+\/?$/.test(path)) return path;
+    const m = /^\s*V-?(\d+)\s*$/i.exec(text);
+    return m ? '/v/' + m[1] : null;
+  }
+
+  function found(text) {
+    const path = target(text);
+    if (!path) {
+      if (text !== lastBad) { lastBad = text; say('That code is not a Cell Vault label.', true); }
+      return;
+    }
+    done = true;
+    view.classList.add('hit');
+    if (navigator.vibrate) navigator.vibrate(60);
+    say('Found it. Opening…');
+    stop();
+    location.href = path;
+  }
+
+  async function readFrame() {
+    if (done || !stream) return;
+    if (!busy && video.readyState >= 2) {
+      busy = true;
+      try {
+        if (detector) {
+          const codes = await detector.detect(video);
+          if (codes.length) found(codes[0].rawValue);
+        } else if (window.jsQR) {
+          const w = video.videoWidth, h = video.videoHeight, scale = Math.min(1, 640 / Math.max(w, h));
+          canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+          if (code && code.data) found(code.data);
+        }
+      } catch (e) { /* a frame that cannot be read: try the next one */ }
+      busy = false;
+    }
+    requestAnimationFrame(readFrame);
+  }
+
+  function stop() {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+  }
+
+  async function start() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      say('This browser cannot use the camera here. Open Cell Vault over https, or type the vial code below.', true);
+      return;
+    }
+    startBtn.disabled = true;
+    say('Starting camera…');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
+    } catch (e) {
+      startBtn.disabled = false;
+      say(e && e.name === 'NotAllowedError' ? 'Camera access was blocked. Allow it in your browser settings, or type the vial code below.'
+                                             : 'Could not start the camera. Type the vial code below instead.', true);
+      return;
+    }
+    if ('BarcodeDetector' in window) {
+      try {
+        const formats = await BarcodeDetector.getSupportedFormats();
+        if (formats.includes('qr_code')) detector = new BarcodeDetector({ formats: ['qr_code'] });
+      } catch (e) { detector = null; }
+    }
+    video.srcObject = stream;
+    video.hidden = false; frame.hidden = false; idle.hidden = true;
+    await video.play().catch(() => {});
+    say('Hold the label inside the frame.');
+    requestAnimationFrame(readFrame);
+  }
+
+  startBtn.addEventListener('click', start);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && stream) { stop(); video.hidden = true; frame.hidden = true; idle.hidden = false; startBtn.disabled = false; say(''); }
+  });
+  window.addEventListener('pagehide', stop);
+})();
+</script>
+{% endblock %}
