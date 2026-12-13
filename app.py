@@ -16,6 +16,7 @@ from core.forms import ResetPasswordForm, password_strength, password_problem
 from core.email_utils import generate_otp, send_otp_email, save_otp, verify_otp
 from core.db import db
 from core.config import Config
+from core.growth import growth_summary, chart_data, format_cells
 from core.plans import (requires_feature, cell_lines_left, cell_line_limit, effective_plan, has_feature, PLANS,
                          plan_context, grant_plan, own_plan, PLAN_ORDER)
 from core.helpers import (is_safe_redirect, workspace_user_ids_for, can_view_cell_line, has_workspace_permission_on,
@@ -59,6 +60,7 @@ from routes.billing_routes import billing_bp, razorpay_webhook
 app.register_blueprint(billing_bp)
 csrf.exempt(razorpay_webhook)          # Razorpay signs its webhooks instead
 app.context_processor(plan_context)
+app.add_template_filter(format_cells, 'cells')
 app.jinja_env.globals.update(PLAN_PRICES=__import__('core.plans', fromlist=['PRICES']).PRICES,
                              PLAN_INFO=PLANS)
 app.context_processor(inject_notification_data)
@@ -847,6 +849,7 @@ def cell_line_detail(cell_line_id):
     stock = sum(b.vial_count or 0 for b in batches)
     qr = _qr_svg(url_for('cell_line_detail', cell_line_id=cell_line_id, _external=True))
     people = {l.user_id for l in usage_logs} | {d.user_id for d in documents} | {cell_line.user_id}
+    growth = growth_summary(cultures) if has_feature(current_user, 'growth') else None
 
     return render_template('cell_line_detail.html',
                            title=cell_line.name,
@@ -863,6 +866,8 @@ def cell_line_detail(cell_line_id):
                            users={u.id: u for u in User.query.filter(User.id.in_(people)).all()},
                            can=cell_line_permissions(cell_line),
                            qr=qr,
+                           growth=growth,
+                           growth_chart=chart_data(growth) if growth else None,
                            stock=stock)
 
 
