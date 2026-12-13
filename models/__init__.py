@@ -3,5 +3,6 @@ from .models import (
     OTPVerification, Role, Permission, UserPermission, Workspace,
     WorkspaceMember, Invitation, ActivityLog, TeamNotification,
     Culture, CultureObservation, PassagingLog, CryoThawLog, SharedCellLineData,
-    Subscription, Payment, UsageLogPosition, CellLineParent, FreezerUnit, FreezerReading
+    Subscription, Payment, UsageLogPosition, CellLineParent, FreezerUnit, FreezerReading,
+    BillingProfile, PlanTrial, AutoRenewal, RazorpayPlanRef, InvoiceCounter
 )

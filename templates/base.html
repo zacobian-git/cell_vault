@@ -89,7 +89,7 @@
         <div class="who">
           <b>{{ current_user.full_name or current_user.username }}</b>
           <span>{{ current_user.designation or current_user.role }}</span>
-          <span class="plan-chip plan-{{ current_plan }}">{{ current_plan_name }} plan</span>
+          <span class="plan-chip plan-{{ current_plan }}">{% if trial_ends_at %}{{ current_plan_name }} trial · {{ [(trial_ends_at - trial_ends_at.utcnow()).days, 0]|max }} d left{% else %}{{ current_plan_name }} plan{% endif %}</span>
         </div>
       </a>
       <a href="{{ url_for('logout') }}" class="sidebar-signout"><i class="fas fa-arrow-right-from-bracket"></i> Sign out</a>

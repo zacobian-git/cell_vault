@@ -12,3 +12,4 @@ python-dotenv==1.0.0
 qrcode==7.4.2
 psycopg2-binary==2.9.10
 gunicorn==21.2.0
+fpdf2==2.9.0

@@ -545,6 +545,11 @@ class Payment(db.Model):
     paid_at             = db.Column(db.DateTime, nullable=True)
     plan_starts_at      = db.Column(db.DateTime, nullable=True)
     plan_ends_at        = db.Column(db.DateTime, nullable=True)
+    subtotal            = db.Column(db.Integer, nullable=True)             # before GST, smallest unit
+    tax                 = db.Column(db.Integer, nullable=False, default=0)  # GST, smallest unit (0 for USD)
+    razorpay_subscription_id = db.Column(db.String(64), nullable=True, index=True)   # set for auto-renew charges
+    invoice_number      = db.Column(db.String(30), unique=True, nullable=True)
+    invoice_data        = db.Column(db.Text, nullable=True)   # JSON snapshot of seller, buyer and tax split at issue
 
     user = db.relationship('User', backref=db.backref('payments', lazy=True, cascade='all, delete-orphan'))
 
@@ -619,3 +624,69 @@ class FreezerReading(db.Model):
     note         = db.Column(db.String(200), nullable=True)
     user_id      = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
     created_at   = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class BillingProfile(db.Model):
+    """Who invoices are made out to. GSTIN is optional (for businesses that claim input tax credit)."""
+    __tablename__ = 'billing_profile'
+
+    id         = db.Column(db.Integer, primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), unique=True, nullable=False)
+    legal_name = db.Column(db.String(150), nullable=True)
+    gstin      = db.Column(db.String(15),  nullable=True)
+    address    = db.Column(db.String(300), nullable=True)
+    state_code = db.Column(db.String(2),   nullable=True)    # GST state code, e.g. '29' Karnataka
+    country    = db.Column(db.String(60),  nullable=True)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class PlanTrial(db.Model):
+    """The one free trial an account gets."""
+    __tablename__ = 'plan_trial'
+
+    id         = db.Column(db.Integer, primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), unique=True, nullable=False)
+    plan       = db.Column(db.String(20), nullable=False)
+    started_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    ends_at    = db.Column(db.DateTime, nullable=False)
+
+
+class AutoRenewal(db.Model):
+    """A Razorpay subscription that charges the customer every period until they turn it off."""
+    __tablename__ = 'auto_renewal'
+
+    id                       = db.Column(db.Integer, primary_key=True)
+    user_id                  = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    plan                     = db.Column(db.String(20), nullable=False)
+    period                   = db.Column(db.String(10), nullable=False)
+    currency                 = db.Column(db.String(3),  nullable=False)
+    subtotal                 = db.Column(db.Integer, nullable=False)
+    tax                      = db.Column(db.Integer, nullable=False, default=0)
+    amount                   = db.Column(db.Integer, nullable=False)   # charged each period, incl. GST
+    razorpay_subscription_id = db.Column(db.String(64), unique=True, nullable=False)
+    status                   = db.Column(db.String(20), nullable=False, default='created')  # created|active|halted|cancelled|completed
+    created_at               = db.Column(db.DateTime, default=datetime.utcnow)
+    cancelled_at             = db.Column(db.DateTime, nullable=True)
+
+
+class RazorpayPlanRef(db.Model):
+    """Razorpay needs a 'plan' object per price for subscriptions; made on first use and reused."""
+    __tablename__ = 'razorpay_plan_ref'
+    __table_args__ = (db.UniqueConstraint('plan', 'period', 'currency', 'amount', name='uq_razorpay_plan_ref'),)
+
+    id               = db.Column(db.Integer, primary_key=True)
+    plan             = db.Column(db.String(20), nullable=False)
+    period           = db.Column(db.String(10), nullable=False)
+    currency         = db.Column(db.String(3),  nullable=False)
+    amount           = db.Column(db.Integer, nullable=False)
+    razorpay_plan_id = db.Column(db.String(64), nullable=False)
+    created_at       = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class InvoiceCounter(db.Model):
+    """Sequential invoice numbers per Indian financial year (April-March), as GST rules require."""
+    __tablename__ = 'invoice_counter'
+
+    id   = db.Column(db.Integer, primary_key=True)
+    year = db.Column(db.String(7), unique=True, nullable=False)   # '2026-27'
+    last = db.Column(db.Integer, nullable=False, default=0)

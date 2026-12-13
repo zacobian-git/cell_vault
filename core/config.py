@@ -113,4 +113,14 @@ class Config:
     # Dashboard > Webhooks: the secret you type when adding https://<your-app>/billing/webhook
     RAZORPAY_WEBHOOK_SECRET = (os.environ.get('RAZORPAY_WEBHOOK_SECRET') or '').strip() or None
 
+    # ---- Invoices (GST) ---------------------------------------------------
+    # Printed on every invoice. With a GSTIN set, invoices are "Tax invoices" with CGST+SGST (same state
+    # as the customer) or IGST (other state); without one they are plain invoices.
+    GST_SELLER_NAME = (os.environ.get('GST_SELLER_NAME') or '').strip() or 'Cell Vault'
+    GST_SELLER_GSTIN = (os.environ.get('GST_SELLER_GSTIN') or '').strip().upper() or None
+    GST_SELLER_ADDRESS = (os.environ.get('GST_SELLER_ADDRESS') or '').strip() or None
+    GST_SELLER_STATE = (os.environ.get('GST_SELLER_STATE') or '').strip() or None   # 2-digit state code, e.g. 29
+    GST_SAC = (os.environ.get('GST_SAC') or '').strip() or '998315'
+    INVOICE_PREFIX = (os.environ.get('INVOICE_PREFIX') or '').strip() or 'CV'
+
     DEBUG = os.environ.get('FLASK_ENV') == 'development' and not IS_PRODUCTION
