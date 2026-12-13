@@ -216,6 +216,24 @@
           {{ form.passage_number(class=cls(form.passage_number), id='passage_number', type='number', min=0, max=500, required=True, placeholder='0') }}
           {{ err(form.passage_number) }}
         </div>
+        <div class="c2">
+          <label class="form-label" for="parent_id">Derived from <span class="hint">for the family tree</span></label>
+          <select class="form-select{{ ' is-invalid' if parent_error }}" id="parent_id" name="parent_id"{{ ' disabled' if details_locked }}>
+            <option value="">— Original stock —</option>
+            {% for pid, pname in parent_lines %}<option value="{{ pid }}"{{ ' selected' if parent.id == pid }}>{{ pname }}</option>{% endfor %}
+          </select>
+          {% if parent_error %}<div class="invalid-feedback d-block">{{ parent_error }}</div>{% endif %}
+        </div>
+        <div class="c2 parent-extra"{{ ' hidden' if not parent.id }}>
+          <label class="form-label" for="parent_relation">How</label>
+          <select class="form-select" id="parent_relation" name="parent_relation"{{ ' disabled' if details_locked }}>
+            {% for key, label in relations.items() %}<option value="{{ key }}"{{ ' selected' if parent.relation == key }}>{{ label.replace(' of', '').replace(' from', '') }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="c2 parent-extra"{{ ' hidden' if not parent.id }}>
+          <label class="form-label" for="parent_note">Note <span class="hint">optional</span></label>
+          <input class="form-control" id="parent_note" name="parent_note" maxlength="200" value="{{ parent.note or '' }}" placeholder="e.g. clone 3F, gRNA #2"{{ ' disabled' if details_locked }}>
+        </div>
         <div class="c6">
           <label class="form-label" for="genetic_modification">Genetic modification <span class="hint">leave blank for wild type</span></label>
           {{ form.genetic_modification(class=cls(form.genetic_modification), id='genetic_modification', rows=2, placeholder='e.g. Stable GFP reporter, CRISPR KO of TP53') }}
@@ -689,7 +707,8 @@
   }
   function buildReview() {
     let html = block('Identity', 0, [['Name', val('name')], ['Source', val('source')], ['Species', optText('species')],
-      ['Cell type', val('cell_type')], ['Passage', val('passage_number') !== '' ? 'P' + val('passage_number') : ''], ['Modification', val('genetic_modification') || 'Wild type']]);
+      ['Cell type', val('cell_type')], ['Passage', val('passage_number') !== '' ? 'P' + val('passage_number') : ''], ['Modification', val('genetic_modification') || 'Wild type'],
+      ['Derived from', val('parent_id') ? optText('parent_relation') + ' · ' + optText('parent_id') : '']]);
     html += block('Growing & quality', 1, [['Medium', val('growth_medium')], ['Conditions', val('culture_conditions')],
       ['Doubling', val('doubling_time')], ['Mycoplasma', radio('contamination_status')]]);
     const d = diff(), warn = [], v = totalVials(), n = totalPositions();
@@ -733,6 +752,10 @@
   let startStep = {{ (start_step or 0)|tojson }} - 1;
   if (isNew || startStep < 0 || startStep > last) startStep = detailsLocked ? 2 : 0;
   if (firstErr >= 0) { reached = last; go(firstErr); } else go(startStep);
+  // Derived from: show "How" and "Note" only once a parent is picked
+  const parentSel = document.getElementById('parent_id');
+  if (parentSel) parentSel.addEventListener('change', () =>
+    document.querySelectorAll('.parent-extra').forEach(el => { el.hidden = !parentSel.value; }));
 })();
 </script>
 {% endblock %}
