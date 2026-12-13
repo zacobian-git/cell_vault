@@ -30,6 +30,19 @@
 .bl-plan li i { color: var(--teal); font-size: .74rem; margin-top: 5px; }
 .bl-plan .btn { margin-top: auto; width: 100%; }
 .bl-note { font-size: .8rem; color: var(--ink-3); margin: -18px 0 28px; }
+.bl-trial { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; margin-bottom: 22px;
+  border: 1px solid var(--tape); background: var(--tape-soft); border-radius: 6px; }
+.bl-trial b { font-family: var(--serif); font-weight: 500; font-size: 1.15rem; }
+.bl-trial p { margin: 2px 0 0; font-size: .86rem; color: var(--ink-2); }
+.bl-renew { display: flex; align-items: center; gap: 8px; font-size: .88rem; padding: 6px 14px; border: 1px solid var(--rule); border-radius: 99px; background: var(--card); margin: 0; cursor: pointer; }
+.bl-renew input { width: 16px; height: 16px; accent-color: var(--teal); }
+.bl-renew-on { font-size: .84rem; color: var(--ink-2); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.bl-details { background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 16px 20px; margin-top: 22px; }
+.bl-details h5 { font-family: var(--serif); font-weight: 500; }
+.bl-details form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.bl-details label { display: grid; gap: 4px; font-size: .8rem; margin: 0; }
+.bl-details .wide { grid-column: 1 / -1; }
+@media (max-width: 640px) { .bl-details form { grid-template-columns: 1fr; } }
 .bl-off { padding: 12px 16px; border: 1px dashed var(--amber); background: var(--amber-soft); border-radius: 6px; font-size: .86rem; margin-bottom: 18px; }
 @media (max-width: 900px) { .bl-plans { grid-template-columns: 1fr; } .bl-plan .tag { min-height: 0; } }
 </style>
@@ -51,11 +64,35 @@
     {% if effective != own %}<span class="when"> · through a workspace you belong to</span>{% endif %}
   </div>
   <div class="when">
-    {% if expires_at %}Active until <b class="mono" style="font-family:var(--mono);font-size:.9rem">{{ expires_at.strftime('%d %b %Y') }}</b>. Pay again to extend it.
+    {% if trial_ends_at %}Free trial until <b class="mono" style="font-family:var(--mono);font-size:.9rem">{{ trial_ends_at.strftime('%d %b %Y') }}</b>. Then you go back to Bench and keep all your data, unless you pay.
+    {% elif expires_at %}Active until <b class="mono" style="font-family:var(--mono);font-size:.9rem">{{ expires_at.strftime('%d %b %Y') }}</b>.{% if not renewal %} Pay again to extend it.{% endif %}
     {% elif own == 'bench' %}Free plan · no payment needed
     {% else %}No end date{% endif %}
+    {% if renewal %}
+    <div class="bl-renew-on"><i class="fas fa-rotate"></i>
+      {% if renewal.status == 'halted' %}Automatic renewal is paused: the last charge failed. Razorpay will retry, or pay once below.
+      {% else %}Renews automatically: {{ format_money(renewal.currency, renewal.amount) }} every {{ renewal.period }}.{% endif %}
+      <form method="post" action="{{ url_for('billing.cancel_auto_renew') }}" class="d-inline" onsubmit="return confirm('Turn off automatic renewal? You keep the plan until its end date.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-link btn-sm p-0" type="submit">Turn off</button>
+      </form>
+    </div>
+    {% endif %}
   </div>
 </div>
+
+{% if trial_available %}
+<div class="bl-trial">
+  <div>
+    <b>Try {{ plans[trial_plan].name }} free for {{ trial_days }} days</b>
+    <p>Unlimited cell lines, team workspace, cultures, growth curves and freezer logs. No card needed. Afterwards you go back to Bench and keep everything you added.</p>
+  </div>
+  <form method="post" action="{{ url_for('billing.trial') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn btn-primary" type="submit">Start free trial</button>
+  </form>
+</div>
+{% endif %}
 
 {% if not payments_on %}
 <div class="bl-off"><i class="fas fa-circle-info me-1"></i> Online payments are not switched on yet. To upgrade now, contact us and we'll unlock your plan by hand.</div>
@@ -70,6 +107,9 @@
     <a href="{{ url_for('billing.billing', currency='INR', period=period, need=need) }}" class="{{ 'on' if currency == 'INR' }}">₹ INR</a>
     <a href="{{ url_for('billing.billing', currency='USD', period=period, need=need) }}" class="{{ 'on' if currency == 'USD' }}">$ USD</a>
   </div>
+  {% if payments_on %}
+  <label class="bl-renew"><input type="checkbox" id="autoRenew" checked> Renew automatically</label>
+  {% endif %}
 </div>
 
 <div class="bl-plans">
@@ -82,7 +122,8 @@
     <p class="tag">{{ p.tagline }}</p>
     {% if key in prices %}
       <div class="bl-price">{{ format_money(currency, monthly_price(key, currency, period) * 100) }}<small>/ month</small></div>
-      <div class="bl-billed">{% if period == 'year' %}{{ format_money(currency, charge_amount(key, currency, period)) }} billed once a year{% else %}paid one month at a time{% endif %}</div>
+      {% set br = price_breakdown(key, currency, period) %}
+      <div class="bl-billed">{% if br[1] %}+ {{ gst_rate }}% GST · {% endif %}{{ format_money(currency, br[2]) }}{{ ' incl. GST' if br[1] }} {{ 'per year' if period == 'year' else 'per month' }}</div>
     {% else %}
       <div class="bl-price">Free</div><div class="bl-billed">forever</div>
     {% endif %}
@@ -100,7 +141,8 @@
   </div>
   {% endfor %}
 </div>
-<p class="bl-note">Prices exclude tax. Paying for the plan you already have adds the time to its end date; upgrading starts the new plan straight away.
+<p class="bl-note">{% if currency == 'INR' %}Rupee prices are shown before {{ gst_rate }}% GST, which is added at checkout and shown on your invoice.{% else %}Dollar prices carry no GST.{% endif %}
+  With <i>Renew automatically</i> on, Razorpay charges the same amount every {{ period }} until you turn it off here; without it, you pay once. Paying for the plan you already have adds the time to its end date; upgrading starts the new plan straight away.
   Payments are processed securely by Razorpay (cards, UPI, net banking and wallets).</p>
 
 {% if payments %}
@@ -108,15 +150,15 @@
   <div class="card-header"><h5 class="mb-0">Payment history</h5></div>
   <div class="table-responsive">
     <table class="table table-stack">
-      <thead><tr><th>Date</th><th>Plan</th><th>Amount</th><th>Covers</th><th>Payment ID</th></tr></thead>
+      <thead><tr><th>Date</th><th>Plan</th><th>Amount</th><th>Covers</th><th>Invoice</th></tr></thead>
       <tbody>
       {% for pay in payments %}
         <tr>
           <td class="stack-title mono">{{ pay.paid_at.strftime('%d %b %Y') }}</td>
           <td>{{ plans[pay.plan].name }} · {{ '1 month' if pay.period == 'month' else '1 year' }}</td>
-          <td class="mono">{{ format_money(pay.currency, pay.amount) }}</td>
+          <td class="mono">{{ format_money(pay.currency, pay.amount) }}{% if pay.tax %}<div class="small text-muted">incl. {{ format_money(pay.currency, pay.tax) }} GST</div>{% endif %}</td>
           <td class="mono">{{ pay.plan_starts_at.strftime('%d %b %Y') }} → {{ pay.plan_ends_at.strftime('%d %b %Y') }}</td>
-          <td class="mono text-muted">{{ pay.razorpay_payment_id or '—' }}</td>
+          <td><a href="{{ url_for('billing.invoice', payment_id=pay.id) }}" target="_blank" rel="noopener"><i class="fas fa-file-pdf me-1"></i>{{ pay.invoice_number or 'PDF' }}</a></td>
         </tr>
       {% endfor %}
       </tbody>
@@ -124,6 +166,20 @@
   </div>
 </div>
 {% endif %}
+
+<section class="bl-details" id="details">
+  <h5>Invoice details</h5>
+  <p class="text-muted small">Printed on your invoices. Add your GSTIN if your institute or company claims GST input credit.</p>
+  <form method="post" action="{{ url_for('billing.details') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Name on invoice<input class="form-control" name="legal_name" maxlength="150" value="{{ profile.legal_name if profile and profile.legal_name else '' }}" placeholder="{{ current_user.full_name or current_user.username }}"></label>
+    <label><span>GSTIN <small class="text-muted">optional</small></span><input class="form-control" name="gstin" maxlength="20" value="{{ profile.gstin if profile and profile.gstin else '' }}" placeholder="29ABCDE1234F1Z5" style="text-transform:uppercase"></label>
+    <label class="wide">Address<input class="form-control" name="address" maxlength="300" value="{{ profile.address if profile and profile.address else '' }}" placeholder="Department, institute, city, PIN"></label>
+    <label>State (India)<select class="form-select" name="state_code"><option value="">—</option>{% for code, name in states.items()|sort(attribute='1') %}<option value="{{ code }}"{{ ' selected' if profile and profile.state_code == code }}>{{ name }}</option>{% endfor %}</select></label>
+    <label>Country<input class="form-control" name="country" maxlength="60" value="{{ profile.country if profile and profile.country else '' }}" placeholder="India"></label>
+    <div class="wide"><button class="btn btn-outline-secondary btn-sm" type="submit">Save details</button></div>
+  </form>
+</section>
 {% endblock %}
 
 {% block scripts %}
@@ -140,10 +196,15 @@
     const reset = () => { btn.disabled = false; btn.innerHTML = label; };
     try {
       if (!window.Razorpay) throw new Error('The payment window could not load. Check your connection and try again.');
-      const { ok, j } = await post('{{ url_for("billing.checkout") }}', { plan: btn.dataset.buy, period: btn.dataset.period, currency: btn.dataset.currency });
+      const renew = document.getElementById('autoRenew');
+      const { ok, j } = await post('{{ url_for("billing.checkout") }}', { plan: btn.dataset.buy, period: btn.dataset.period,
+                                                                       currency: btn.dataset.currency, auto_renew: !!(renew && renew.checked) });
       if (!ok) throw new Error(j.error || 'Could not start the payment.');
+      // Auto-renewal opens Checkout on a subscription (it sets the amount); a one-off payment on an order
+      const target = j.subscription_id ? { subscription_id: j.subscription_id }
+                                       : { order_id: j.order_id, amount: j.amount, currency: j.currency };
       const rzp = new Razorpay({
-        key: j.key, order_id: j.order_id, amount: j.amount, currency: j.currency,
+        key: j.key, ...target,
         name: j.name, description: j.description, prefill: j.prefill, theme: { color: '#0E6B66' },
         handler: async resp => {
           btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Unlocking your plan…';

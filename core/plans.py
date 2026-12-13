@@ -62,11 +62,20 @@ def monthly_price(plan, currency, period):
     return PRICES[plan][currency][period]
 
 
-def charge_amount(plan, currency, period):
-    """What checkout charges, in the smallest currency unit (paise / cents)."""
-    per_month = monthly_price(plan, currency, period)
+GST_RATE = 18          # percent, added on top of rupee prices; dollar prices (customers abroad) carry none
+
+
+def price_breakdown(plan, currency, period):
+    """(subtotal, gst, total) in the smallest currency unit (paise / cents)."""
     months = 12 if period == 'year' else 1
-    return per_month * months * 100
+    subtotal = monthly_price(plan, currency, period) * months * 100
+    tax = round(subtotal * GST_RATE / 100) if currency == 'INR' else 0
+    return subtotal, tax, subtotal + tax
+
+
+def charge_amount(plan, currency, period):
+    """What checkout charges, GST included, in the smallest currency unit."""
+    return price_breakdown(plan, currency, period)[2]
 
 
 def format_money(currency, amount_minor):
@@ -222,6 +231,49 @@ def grant_plan(user, plan, days, now=None):
     return start, end
 
 
+# ---------------------------------------------------------------------------
+# Free trial: Lab for 30 days, once per account, no card
+# ---------------------------------------------------------------------------
+
+TRIAL_PLAN = 'lab'
+TRIAL_DAYS = 30
+
+
+def trial_of(user):
+    from models import PlanTrial
+    return PlanTrial.query.filter_by(user_id=user.id).first()
+
+
+def can_start_trial(user):
+    """Only for accounts that never had a trial or a paid plan, and are on Bench now."""
+    from models import Payment
+    if own_plan(user) != 'bench' or trial_of(user) is not None:
+        return False
+    if user.subscription is not None and user.subscription.plan != 'bench':
+        return False        # had a plan before (expired, or granted by an admin)
+    return Payment.query.filter_by(user_id=user.id, status='paid').first() is None
+
+
+def start_trial(user, now=None):
+    from models import PlanTrial
+    now = now or datetime.utcnow()
+    start, end = grant_plan(user, TRIAL_PLAN, TRIAL_DAYS, now=now)
+    db.session.add(PlanTrial(user_id=user.id, plan=TRIAL_PLAN, started_at=start, ends_at=end))
+    return end
+
+
+def on_trial(user, now=None):
+    """The trial's end date while the account is still running on it, else None."""
+    now = now or datetime.utcnow()
+    sub = user.subscription
+    if not sub or sub.plan != TRIAL_PLAN or not sub.expires_at or sub.expires_at <= now:
+        return None                     # skip the lookup on most pages
+    trial = trial_of(user)
+    if trial and sub and sub.plan == trial.plan and sub.expires_at == trial.ends_at and trial.ends_at > now:
+        return trial.ends_at
+    return None
+
+
 def plan_context():
     """Template helpers: plan_name, has_feature(...), cell_lines_left, etc."""
     if not current_user.is_authenticated:
@@ -234,6 +286,7 @@ def plan_context():
         'plan_expires_at': sub.expires_at if sub and own_plan(current_user) != 'bench' else None,
         'plan_has': lambda f: f in PLANS[plan]['features'],
         'cell_line_quota': _quota,
+        'trial_ends_at': on_trial(current_user),
     }
 
 

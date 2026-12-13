@@ -36,6 +36,15 @@ services:
         sync: false
       - key: RAZORPAY_WEBHOOK_SECRET
         sync: false
+      # ---- Invoice details (GST)
+      - key: GST_SELLER_NAME
+        sync: false
+      - key: GST_SELLER_GSTIN
+        sync: false
+      - key: GST_SELLER_ADDRESS
+        sync: false
+      - key: GST_SELLER_STATE
+        sync: false
       # ---- SMTP fallback, only used when RESEND_API_KEY is empty.
       # Render's free plan blocks outgoing SMTP ports, so leave these unused there.
       - key: MAIL_SERVER

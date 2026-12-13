@@ -71,3 +71,31 @@ def webhook_signature_ok(body, signature):
     if not (secret and signature):
         return False
     return hmac.compare_digest(_hmac(secret, body), signature)
+
+
+# ---- Subscriptions (auto-renewal) --------------------------------------------
+# https://razorpay.com/docs/payments/subscriptions/
+
+def create_plan(period, amount, currency, name, notes=None):
+    """A Razorpay plan bills `amount` every month or year ('month' | 'year')."""
+    return _request('POST', '/plans', {
+        'period': 'monthly' if period == 'month' else 'yearly', 'interval': 1,
+        'item': {'name': name[:60], 'amount': amount, 'currency': currency}, 'notes': notes or {}})
+
+
+def create_subscription(plan_id, total_count, notes=None):
+    return _request('POST', '/subscriptions', {'plan_id': plan_id, 'total_count': total_count,
+                                               'customer_notify': 1, 'notes': notes or {}})
+
+
+def cancel_subscription(subscription_id):
+    """Stop all future charges now. What was already paid for stays paid for."""
+    return _request('POST', f'/subscriptions/{subscription_id}/cancel', {'cancel_at_cycle_end': 0})
+
+
+def subscription_signature_ok(payment_id, subscription_id, signature):
+    """Checkout's signature for the first payment of a subscription: HMAC(payment_id|subscription_id)."""
+    if not (payment_id and subscription_id and signature):
+        return False
+    expected = _hmac(current_app.config['RAZORPAY_KEY_SECRET'], f'{payment_id}|{subscription_id}')
+    return hmac.compare_digest(expected, signature)

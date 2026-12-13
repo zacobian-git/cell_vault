@@ -93,18 +93,30 @@ There are three plans. Prices and limits are in `core/plans.py`.
 | Cell lines | 2 | unlimited | unlimited |
 | Freezer map, storage, usage logs, CSV import/export, analytics | ✓ | ✓ | ✓ |
 | Team workspace (add/invite members, roles) | | ✓ | ✓ |
-| Cultures, document vault, activity log | | ✓ | ✓ |
+| Cultures, growth curves, document vault, activity log | | ✓ | ✓ |
+| Freezer temperature & LN2 logs with email alerts | | ✓ | ✓ |
 | Per-member permissions, custom roles | | | ✓ |
 
 - A plan is bought for 1 month or 1 year at a time, in INR or USD (USD needs international payments
   switched on in your Razorpay account). Paying again extends it; upgrading starts the new plan at once.
 - Members of a workspace get the workspace owner's plan.
 - When a plan runs out, nothing is deleted: the extra features lock again until it is renewed.
+- **Free trial:** every account can try Lab once for 30 days from **Plan & billing**, without a card.
+  Accounts that already paid, or had a plan set by hand, are not offered it.
+- **GST:** rupee prices get 18% GST added at checkout. Dollar prices carry none.
+- **Auto-renewal:** at checkout the customer ticks *Renew automatically* (on by default). This uses
+  Razorpay Subscriptions, which you need to enable in the Razorpay dashboard. Each charge extends the plan,
+  and the customer can turn it off on the billing page. Unticked, they pay once.
+- **Invoices:** every payment gets a numbered PDF invoice (`CV/2026-27/0001`, …), linked on the billing
+  page and in the receipt email. Set `GST_SELLER_NAME`, `GST_SELLER_GSTIN`, `GST_SELLER_ADDRESS` and
+  `GST_SELLER_STATE` so they are proper tax invoices (CGST + SGST within your state, IGST for other states).
+  Customers add their own GSTIN and state under *Invoice details*.
 
 **Set up**
 1. Add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (start with the *test* keys).
 2. In Razorpay → **Webhooks** → **Add new webhook**: URL `https://<your-app>/billing/webhook`, choose a secret,
-   tick `payment.captured`, `order.paid` and `payment.failed`. Put the secret in `RAZORPAY_WEBHOOK_SECRET`.
+   tick `payment.captured`, `order.paid`, `payment.failed`, `subscription.activated`, `subscription.charged`,
+   `subscription.halted`, `subscription.cancelled` and `subscription.completed`. Put the secret in `RAZORPAY_WEBHOOK_SECRET`.
    The webhook unlocks the plan even if the customer closes the tab right after paying.
 3. Pay once on **Plan & billing** with a [test card](https://razorpay.com/docs/payments/payments/test-card-details/),
    check the plan unlocks, then switch to the live keys.
