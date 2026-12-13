@@ -374,8 +374,9 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
               {% for r in b.row_labels %}
                 <span class="axis">{{ r }}</span>
                 {% for c in range(1, b.cols + 1) %}{% set pos = r ~ c %}
-                  {% if pos in b.mine %}{% set loc_id = b.ids.get(pos) %}<button type="button" class="slot mine" title="{{ pos }} · {{ cell_line.name }}{{ ' (click to move or remove)' if can.edit_storage or can.delete_storage }}"
+                  {% if pos in b.mine %}{% set loc_id = b.ids.get(pos) %}<button type="button" class="slot mine" title="{{ pos }} · {{ cell_line.name }}{{ ' (click to take, move or remove)' if can.create_usage_log or can.edit_storage or can.delete_storage }}"
                     data-pos="{{ pos }}" data-box="{{ b.box }}"
+                    {% if can.create_usage_log and stock > 0 %}data-take="{{ url_for('new_usage_log', cell_line_id=cell_line.id, position=loc_id) }}"{% endif %}
                     {% if can.edit_storage or (can.create_storage and can.delete_storage) %}data-move="{{ url_for('edit_cell_line', cell_line_id=cell_line.id, step=3, box=(b.room|trim ~ '|' ~ b.freezer|trim ~ '|' ~ b.box|trim)|lower) }}"{% endif %}
                     {% if can.delete_storage %}data-remove="{{ url_for('delete_storage_location', storage_id=loc_id) }}"{% endif %}></button>
                   {% elif pos in b.others %}<span class="slot other" title="{{ pos }} · another line"></span>
@@ -410,13 +411,14 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
         <tr>
           <td class="mono small text-nowrap">{{ log.date.strftime('%d %b %Y') }}</td>
           <td class="mono fw-semibold">−{{ log.vials_used }}</td>
-          <td>{{ log.purpose }}{% if log.notes %}<div class="small text-muted">{{ log.notes }}</div>{% endif %}</td>
+          <td>{{ log.purpose }}{% if log.notes %}<div class="small text-muted">{{ log.notes }}</div>{% endif %}
+            {% if log.positions %}<div class="mono small text-muted" title="Freezer positions emptied"><i class="fas fa-box-archive me-1"></i>{% for p in log.positions %}{{ p.vial_position }} ({{ p.rack_shelf_box }}){{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}</td>
           <td class="small">{{ who(log.user_id) }}</td>
           <td>
             <div class="cl-row-actions">
               {% if can.edit_usage_log or log.user_id == current_user.id %}<a href="{{ url_for('edit_usage_log', usage_id=log.id) }}" class="cl-icon-btn" title="Edit entry"><i class="fas fa-pen"></i></a>{% endif %}
               {% if can.delete_usage_log or log.user_id == current_user.id %}
-              <form action="{{ url_for('delete_usage_log', usage_id=log.id) }}" method="POST" data-confirm="Delete this entry? The {{ log.vials_used }} vial(s) go back into stock.">
+              <form action="{{ url_for('delete_usage_log', usage_id=log.id) }}" method="POST" data-confirm="Delete this entry? The {{ log.vials_used }} vial(s) go back into stock{{ ' and the tubes go back to their positions' if log.positions }}.">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="cl-icon-btn danger" title="Delete entry"><i class="fas fa-trash-can"></i></button>
               </form>
@@ -596,6 +598,7 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
 
 <div class="dropdown-menu cl-slotmenu" id="slotMenu" role="menu">
   <h6 class="dropdown-header mono" id="slotMenuTitle"></h6>
+  <a class="dropdown-item" id="slotTake" href="#"><i class="fas fa-vial me-2"></i>Take this vial</a>
   <a class="dropdown-item" id="slotMove" href="#"><i class="fas fa-arrows-up-down-left-right me-2"></i>Move vial</a>
   <form method="POST" id="slotRemove" class="m-0">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -653,8 +656,10 @@ document.addEventListener('DOMContentLoaded', function () {
   document.querySelectorAll('.cl-box .slot.mine').forEach(slot => slot.addEventListener('click', e => {
     e.stopPropagation();
     const d = slot.dataset;
-    if (!d.move && !d.remove) return;
+    if (!d.move && !d.remove && !d.take) return;
     document.getElementById('slotMenuTitle').textContent = d.pos + ' · ' + d.box;
+    const tk = document.getElementById('slotTake');
+    tk.hidden = !d.take; if (d.take) tk.href = d.take;
     const mv = document.getElementById('slotMove'), rm = document.getElementById('slotRemove');
     mv.hidden = !d.move; if (d.move) mv.href = d.move;
     rm.hidden = !d.remove; if (d.remove) { rm.action = d.remove; rm.dataset.confirm = 'Remove position ' + d.pos + ' from ' + d.box + '?'; }

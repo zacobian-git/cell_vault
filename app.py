@@ -78,7 +78,7 @@ from models import (
     OTPVerification, Role, Permission, UserPermission, Workspace,
     WorkspaceMember, Invitation, ActivityLog, TeamNotification,
     Culture, CultureObservation, PassagingLog, CryoThawLog, SharedCellLineData,
-    Subscription, Payment
+    Subscription, Payment, UsageLogPosition
 )
 
 # Auto-create all tables on startup (safe to run repeatedly; a race between workers is harmless)
@@ -1143,29 +1143,54 @@ def new_usage_log(cell_line_id):
         return redirect(url_for('dashboard'))
     
     form = UsageLogForm()
-    if form.validate_on_submit():
-        log_date = datetime.combine(form.date.data, datetime.now().time()) if form.date.data else datetime.now()
-        usage_log = UsageLog(
-            purpose=form.purpose.data,
-            vials_used=form.vials_used.data,
-            notes=form.notes.data,
-            cell_line_id=cell_line_id,
-            user_id=current_user.id,
-            date=log_date
-        )
-        available = vial_totals([cell_line_id]).get(cell_line_id, 0)
-        if form.vials_used.data > available:
-            # Never log vials that were not there: deleting or editing the log later would add them back
-            form.vials_used.errors = list(form.vials_used.errors) + [
-                f'Only {available} vial{"" if available == 1 else "s"} in stock. Add a batch first if more were frozen.']
-            return render_template('new_usage_log.html', title='Log Usage', form=form, cell_line=cell_line)
-        db.session.add(usage_log)
-        deduct_vials(cell_line_id, form.vials_used.data)
+    positions = StorageLocation.query.filter_by(cell_line_id=cell_line_id) \
+        .order_by(StorageLocation.room_number, StorageLocation.freezer_name, StorageLocation.rack_shelf_box,
+                  StorageLocation.vial_position).all()
+    available = vial_totals([cell_line_id]).get(cell_line_id, 0)
+    untracked = max(available - len(positions), 0)      # vials in stock that have no freezer position
+    by_id = {p.id: p for p in positions}
+    if request.method == 'POST':
+        picked_ids = {i for i in request.form.getlist('positions', type=int) if i in by_id}
+    else:
+        picked_ids = {i for i in request.args.getlist('position', type=int) if i in by_id}
+        if picked_ids and not form.vials_used.data:
+            form.vials_used.data = len(picked_ids)
 
+    def render():
+        return render_template('new_usage_log.html', title='Take vials', form=form, cell_line=cell_line,
+                               positions=positions, picked=picked_ids, untracked=untracked, available=available)
+
+    if form.validate_on_submit():
+        n = form.vials_used.data
+        problem = None
+        if n > available:
+            # Never log vials that were not there: deleting or editing the log later would add them back
+            problem = f'Only {available} vial{"" if available == 1 else "s"} in stock. Add a batch first if more were frozen.'
+        elif len(picked_ids) > n:
+            problem = f'You ticked {len(picked_ids)} tubes but entered {n} vials. Make them match.'
+        elif n - len(picked_ids) > untracked:
+            need = n - untracked
+            problem = (f'Tick which tube{"s" if need > 1 else ""} you took out of the freezer '
+                       f'({need} of the {n} must come from a stored position).')
+        if problem:
+            form.vials_used.errors = list(form.vials_used.errors) + [problem]
+            return render()
+
+        log_date = datetime.combine(form.date.data, datetime.now().time()) if form.date.data else datetime.now()
+        usage_log = UsageLog(purpose=form.purpose.data, vials_used=n, notes=form.notes.data,
+                             cell_line_id=cell_line_id, user_id=current_user.id, date=log_date)
+        db.session.add(usage_log)
+        for pid in sorted(picked_ids):
+            loc = by_id[pid]
+            usage_log.positions.append(UsageLogPosition(room_number=loc.room_number, freezer_name=loc.freezer_name,
+                                                        rack_shelf_box=loc.rack_shelf_box, vial_position=loc.vial_position))
+            db.session.delete(loc)          # the tube is out of the freezer
+        deduct_vials(cell_line_id, n)
         db.session.commit()
-        flash('Usage has been logged!', 'success')
+        where = ', '.join(p.vial_position for p in usage_log.positions)
+        flash(f'Took {n} vial{"" if n == 1 else "s"} of {cell_line.name}' + (f' from {where}.' if where else '.'), 'success')
         return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id, _anchor='usage'))
-    return render_template('new_usage_log.html', title='Log Usage', form=form, cell_line=cell_line)
+    return render()
 
 @app.route('/usage/<int:usage_id>/edit', methods=['GET', 'POST'])
 @login_required
@@ -1188,6 +1213,12 @@ def edit_usage_log(usage_id):
         original_vials = usage_log.vials_used
         new_vials = form.vials_used.data
         vial_difference = new_vials - original_vials
+        if new_vials < len(usage_log.positions):
+            form.vials_used.errors = list(form.vials_used.errors) + [
+                f'This entry emptied {len(usage_log.positions)} freezer position(s) '
+                f'({", ".join(p.vial_position for p in usage_log.positions)}). Delete the entry instead to put tubes back.']
+            return render_template('edit_usage_log.html', title='Edit Usage Log', form=form, usage_log=usage_log,
+                                   cell_line=usage_log.cell_line)
         available = vial_totals([usage_log.cell_line_id]).get(usage_log.cell_line_id, 0)
         if vial_difference > available:
             form.vials_used.errors = list(form.vials_used.errors) + [
@@ -1230,13 +1261,30 @@ def delete_usage_log(usage_id):
     cell_line_id = usage_log.cell_line_id
     
     # Return vials to the most recent batch
-    most_recent_batch = Batch.query.filter_by(cell_line_id=cell_line_id).order_by(Batch.cryopreservation_date.desc()).first()
+    most_recent_batch = Batch.query.filter_by(cell_line_id=cell_line_id) \
+        .order_by(Batch.cryopreservation_date.desc().nullslast(), Batch.date_added.desc(), Batch.id.desc()).first()
     if most_recent_batch:
         most_recent_batch.vial_count += usage_log.vials_used
-    
+
+    # Put the tubes back where they were, unless something else has taken the slot since
+    owner_id = usage_log.cell_line.user_id
+    restored, occupied = [], []
+    for p in usage_log.positions:
+        if position_taken(owner_id, p.room_number, p.freezer_name, p.rack_shelf_box, p.vial_position):
+            occupied.append(p.vial_position)
+            continue
+        db.session.add(StorageLocation(room_number=p.room_number, freezer_name=p.freezer_name, rack_shelf_box=p.rack_shelf_box,
+                                       vial_position=p.vial_position, cell_line_id=cell_line_id, user_id=owner_id))
+        restored.append(p.vial_position)
+
     db.session.delete(usage_log)
     db.session.commit()
-    flash('Usage log has been deleted!', 'success')
+    msg = 'Usage log deleted and the vials returned to stock.'
+    if restored:
+        msg += f' Back in the freezer: {", ".join(restored)}.'
+    if occupied:
+        msg += f' {", ".join(occupied)} now hold{"s" if len(occupied) == 1 else ""} another vial, so add a new position for those.'
+    flash(msg, 'warning' if occupied else 'success')
     return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id, _anchor='usage'))
 
 @app.route('/cell_line/<int:cell_line_id>/document/new', methods=['GET', 'POST'])

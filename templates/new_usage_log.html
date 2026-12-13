@@ -1,107 +1,119 @@
 {% extends "base.html" %}
 
-{% block title %}Log Usage{% endblock %}
+{% block title %}Take vials{% endblock %}
+
+{% block styles %}
+<style>
+.tv-wrap { max-width: 860px; }
+.tv-card { background: var(--card); border: 1px solid var(--rule); border-radius: 6px; margin-bottom: 16px; }
+.tv-card > header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 13px 18px; border-bottom: 1px solid var(--rule-2); }
+.tv-card > header h2 { font-family: var(--serif); font-weight: 500; font-size: 1.1rem; margin: 0; }
+.tv-card .body { padding: 14px 18px 18px; }
+.tv-box + .tv-box { margin-top: 14px; }
+.tv-box h3 { font-family: var(--mono); font-size: .7rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 8px; font-weight: 500; }
+.tv-tubes { display: flex; flex-wrap: wrap; gap: 8px; }
+.tv-tube { position: relative; margin: 0; cursor: pointer; }
+.tv-tube input { position: absolute; opacity: 0; pointer-events: none; }
+.tv-tube span { display: inline-flex; align-items: center; gap: 7px; min-width: 64px; min-height: 40px; padding: 6px 12px; border: 1px solid var(--rule);
+  border-radius: 99px; background: var(--white); font-family: var(--mono); font-size: .86rem; transition: all .15s; }
+.tv-tube span::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--teal); background: var(--teal-soft); }
+.tv-tube input:checked + span { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.tv-tube input:checked + span::before { background: var(--tape); border-color: var(--tape); }
+.tv-tube input:focus-visible + span { outline: 2px solid var(--teal); outline-offset: 2px; }
+.tv-sum { font-size: .86rem; color: var(--ink-2); }
+.tv-sum b { font-family: var(--mono); }
+.tv-note { font-size: .8rem; color: var(--ink-3); margin: 10px 0 0; }
+</style>
+{% endblock %}
 
 {% block content %}
-<div class="container">
-    <div class="form-container">
-        <h2 class="mb-4"><i class="fas fa-clipboard-list me-2"></i> Log Cell Line Usage</h2>
-        <p class="mb-4">Logging usage for: <strong>{{ cell_line.name }}</strong></p>
-        
-        <form method="POST" action="">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            {{ form.hidden_tag() }}
-            
-            <div class="row">
-                <div class="col-md-6">
-                    <div class="form-group mb-3">
-                        {{ form.vials_used.label(class="form-label") }}
-                        {% if form.vials_used.errors %}
-                            {{ form.vials_used(class="form-control is-invalid", type="number", min="1") }}
-                            <div class="invalid-feedback">
-                                {% for error in form.vials_used.errors %}
-                                    <span>{{ error }}</span>
-                                {% endfor %}
-                            </div>
-                        {% else %}
-                            {{ form.vials_used(class="form-control", type="number", min="1") }}
-                        {% endif %}
-                    </div>
-                </div>
-                
-                <div class="col-md-6">
-                    <div class="form-group mb-3">
-                        <label class="form-label">Date</label>
-                        <input type="text" class="form-control" value="{{ form.date.data.strftime('%Y-%m-%d') }}" disabled>
-                        <small class="text-muted">Current date will be automatically recorded</small>
-                    </div>
-                </div>
-            </div>
-            
-            <div class="form-group mb-3">
-                {{ form.purpose.label(class="form-label") }}
-                {% if form.purpose.errors %}
-                    {{ form.purpose(class="form-control is-invalid") }}
-                    <div class="invalid-feedback">
-                        {% for error in form.purpose.errors %}
-                            <span>{{ error }}</span>
-                        {% endfor %}
-                    </div>
-                {% else %}
-                    {{ form.purpose(class="form-control", rows=3, placeholder="Describe the purpose of using these vials") }}
-                {% endif %}
-            </div>
-            
-            <div class="form-group mb-3">
-                {{ form.notes.label(class="form-label") }}
-                {% if form.notes.errors %}
-                    {{ form.notes(class="form-control is-invalid") }}
-                    <div class="invalid-feedback">
-                        {% for error in form.notes.errors %}
-                            <span>{{ error }}</span>
-                        {% endfor %}
-                    </div>
-                {% else %}
-                    {{ form.notes(class="form-control", rows=2, placeholder="Any additional notes (optional)") }}
-                {% endif %}
-            </div>
-            
-            <div class="alert alert-info" role="alert">
-                <i class="fas fa-info-circle me-2"></i> Logging usage will automatically update the vial count in your inventory.
-            </div>
-            
-            <div class="d-grid gap-2 d-md-flex justify-content-md-end">
-                <a href="{{ url_for('cell_line_detail', cell_line_id=cell_line.id) }}" class="btn btn-secondary me-md-2">
-                    <i class="fas fa-times me-2"></i> Cancel
-                </a>
-                {{ form.submit(class="btn btn-primary") }}
-            </div>
-        </form>
+<div class="tv-wrap">
+  <nav aria-label="breadcrumb"><ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{{ url_for('cell_line_detail', cell_line_id=cell_line.id) }}">{{ cell_line.name }}</a></li>
+    <li class="breadcrumb-item active">Take vials</li>
+  </ol></nav>
+  <div class="page-head">
+    <div>
+      <span class="label">Usage · {{ available }} vial{{ '' if available == 1 else 's' }} in stock</span>
+      <h1 class="page-title">Take <em>vials</em></h1>
+      <p class="page-subtitle">Tick the tubes you took out. They leave the freezer map and stock goes down.</p>
     </div>
+  </div>
+
+  <form method="POST" id="takeForm">
+    {{ form.hidden_tag() }}
+
+    {% if positions %}
+    <section class="tv-card">
+      <header><h2>Which tubes?</h2><span class="tv-sum"><b id="pickedCount">{{ picked|length }}</b> selected</span></header>
+      <div class="body">
+        {% for key, group in positions|groupby(attribute='freezer_name') %}
+          {% for box, tubes in group|groupby(attribute='rack_shelf_box') %}
+          <div class="tv-box">
+            <h3>{{ tubes[0].room_number }} · {{ key }} · {{ box }}</h3>
+            <div class="tv-tubes">
+              {% for t in tubes %}
+              <label class="tv-tube"><input type="checkbox" name="positions" value="{{ t.id }}" {% if t.id in picked %}checked{% endif %}><span>{{ t.vial_position }}</span></label>
+              {% endfor %}
+            </div>
+          </div>
+          {% endfor %}
+        {% endfor %}
+        {% if untracked %}<p class="tv-note"><i class="fas fa-circle-info"></i> {{ untracked }} more vial{{ '' if untracked == 1 else 's' }} in stock {{ 'has' if untracked == 1 else 'have' }} no freezer position. You can take {{ 'it' if untracked == 1 else 'them' }} without ticking a tube.</p>{% endif %}
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="tv-card">
+      <header><h2>What for?</h2></header>
+      <div class="body">
+        <div class="row g-3">
+          <div class="col-sm-4">
+            {{ form.vials_used.label(class="form-label") }}
+            {{ form.vials_used(class="form-control" + (" is-invalid" if form.vials_used.errors else ""), type="number", min="1", max=available, id="vialsUsed") }}
+            {% for e in form.vials_used.errors %}<div class="invalid-feedback d-block">{{ e }}</div>{% endfor %}
+          </div>
+          <div class="col-sm-8">
+            <label class="form-label">Date</label>
+            <input type="text" class="form-control" value="{{ form.date.data.strftime('%d %b %Y') if form.date.data else '' }}" disabled>
+          </div>
+          <div class="col-12">
+            {{ form.purpose.label(class="form-label") }}
+            {{ form.purpose(class="form-control" + (" is-invalid" if form.purpose.errors else ""), rows=2, placeholder="e.g. Transfection for reporter assay") }}
+            {% for e in form.purpose.errors %}<div class="invalid-feedback d-block">{{ e }}</div>{% endfor %}
+          </div>
+          <div class="col-12">
+            {{ form.notes.label(class="form-label") }}
+            {{ form.notes(class="form-control", rows=2, placeholder="Optional") }}
+          </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 justify-content-end mt-3">
+          <a href="{{ url_for('cell_line_detail', cell_line_id=cell_line.id) }}" class="btn btn-outline-secondary">Cancel</a>
+          <button type="submit" class="btn btn-primary"><i class="fas fa-vial"></i> Take vials</button>
+        </div>
+      </div>
+    </section>
+  </form>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-    document.addEventListener('DOMContentLoaded', function() {
-        // Animate form entrance
-        anime({
-            targets: '.form-container',
-            translateY: [20, 0],
-            opacity: [0, 1],
-            duration: 800,
-            easing: 'easeOutExpo'
-        });
-        
-        // Animate form fields
-        anime({
-            targets: '.form-group, .alert',
-            translateX: [-20, 0],
-            opacity: [0, 1],
-            delay: anime.stagger(50, {start: 300}),
-            duration: 800,
-            easing: 'easeOutQuad'
-        });
-    });
+(() => {
+  const boxes = [...document.querySelectorAll('input[name="positions"]')];
+  const out = document.getElementById('pickedCount'), n = document.getElementById('vialsUsed');
+  const untracked = {{ untracked }};
+  let touched = !!n.value;
+  n.addEventListener('input', () => { touched = true; });
+  const sync = () => {
+    const k = boxes.filter(b => b.checked).length;
+    if (out) out.textContent = k;
+    // the number follows the ticks; it can only go higher when untracked vials exist
+    const cur = parseInt(n.value || '0', 10);
+    if (!touched || cur < k || cur > k + untracked) n.value = k || (untracked ? Math.max(cur, 1) : '');
+    touched = false;
+  };
+  boxes.forEach(b => b.addEventListener('change', sync));
+})();
 </script>
 {% endblock %}

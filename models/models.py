@@ -550,3 +550,21 @@ class Payment(db.Model):
 
     def __repr__(self):
         return f"<Payment {self.razorpay_order_id} {self.plan}/{self.period} {self.status}>"
+
+
+class UsageLogPosition(db.Model):
+    """A freezer position a usage log emptied, kept so deleting the log can put the tube back."""
+    __tablename__ = 'usage_log_position'
+
+    id             = db.Column(db.Integer, primary_key=True)
+    usage_log_id   = db.Column(db.Integer, db.ForeignKey('usage_log.id', ondelete='CASCADE'), nullable=False, index=True)
+    room_number    = db.Column(db.String(50),  nullable=False)
+    freezer_name   = db.Column(db.String(100), nullable=False)
+    rack_shelf_box = db.Column(db.String(100), nullable=False)
+    vial_position  = db.Column(db.String(20),  nullable=False)
+
+    usage_log = db.relationship('UsageLog', backref=db.backref('positions', lazy=True, cascade='all, delete-orphan'))
+
+    @property
+    def label(self):
+        return f'{self.vial_position} · {self.rack_shelf_box} · {self.freezer_name}'
