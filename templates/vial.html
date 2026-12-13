@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+
+{% block styles %}
+<style>
+  .vial-wrap { max-width: 560px; }
+  .vial-card { background: var(--card); border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+  .vial-card .top { padding: 18px 18px 14px; border-bottom: 1px solid var(--rule); }
+  .vial-card .top .code { font-family: var(--mono); font-size: .72rem; color: var(--ink-3); letter-spacing: .04em; }
+  .vial-card .top h1 { font-family: var(--serif); font-weight: 500; font-size: 1.7rem; margin: 2px 0 4px; }
+  .vial-card .top .meta { color: var(--ink-3); font-size: .86rem; }
+  .vial-where { display: grid; grid-template-columns: 1fr auto; gap: 14px; align-items: center; padding: 16px 18px; border-bottom: 1px solid var(--rule); }
+  .vial-where dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: .9rem; }
+  .vial-where dt { font-family: var(--mono); font-size: .66rem; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); font-weight: 500; padding-top: 3px; }
+  .vial-where dd { margin: 0; overflow-wrap: anywhere; }
+  .vial-pos { font-family: var(--mono); font-size: 1.9rem; font-weight: 600; background: var(--ink, #1c1b18); color: #fff; border-radius: 6px; padding: 8px 14px; min-width: 76px; text-align: center; }
+  .vial-facts { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--rule); }
+  .vial-facts > div { padding: 12px 14px; border-right: 1px solid var(--rule); min-width: 0; }
+  .vial-facts > div:last-child { border-right: 0; }
+  .vial-facts .k { font-family: var(--mono); font-size: .62rem; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); }
+  .vial-facts .v { font-size: .95rem; margin-top: 2px; overflow-wrap: anywhere; }
+  .vial-actions { display: grid; gap: 10px; padding: 16px 18px; }
+  .vial-actions .btn-lg { padding: 14px; font-size: 1.05rem; }
+  .vial-actions .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .vial-gone { text-align: center; padding: 34px 20px; }
+  .vial-gone i { font-size: 2.2rem; color: var(--ink-3); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="vial-wrap mx-auto">
+{% if loc %}
+  <div class="vial-card">
+    <div class="top">
+      <div class="code">VIAL V-{{ code }}</div>
+      <h1>{{ cell_line.name }}</h1>
+      <div class="meta">P{{ cell_line.passage_number }} · {{ cell_line.species|title }}{{ (' · ' ~ cell_line.cell_type) if cell_line.cell_type }}</div>
+    </div>
+    <div class="vial-where">
+      <dl>
+        <dt>Room</dt><dd>{{ loc.room_number }}</dd>
+        <dt>Freezer</dt><dd>{{ loc.freezer_name }}</dd>
+        <dt>Rack / box</dt><dd>{{ loc.rack_shelf_box }}</dd>
+      </dl>
+      <div class="vial-pos" aria-label="Position">{{ loc.vial_position }}</div>
+    </div>
+    <div class="vial-facts">
+      <div><div class="k">Batch</div><div class="v">{{ batch.batch_number if batch else '—' }}</div></div>
+      <div><div class="k">Frozen</div><div class="v">{{ batch.cryopreservation_date.strftime('%d %b %Y') if batch and batch.cryopreservation_date else '—' }}</div></div>
+      <div><div class="k">In stock</div><div class="v">{{ in_stock }} vial{{ '' if in_stock == 1 else 's' }}</div></div>
+    </div>
+    {% if cell_line.contamination_status == 'positive' %}
+    <div class="alert alert-danger m-3 mb-0"><i class="fas fa-triangle-exclamation"></i><span>This line last tested <b>mycoplasma positive</b>. Handle it apart from clean stocks.</span></div>
+    {% endif %}
+    <div class="vial-actions">
+      {% if can_take %}
+      <a class="btn btn-primary btn-lg" href="{{ url_for('new_usage_log', cell_line_id=cell_line.id, position=loc.id) }}"><i class="fas fa-vial"></i> Take this vial out</a>
+      {% else %}
+      <div class="text-muted small text-center">You can view this vial but not take vials of this line out. Ask the workspace admin.</div>
+      {% endif %}
+      <div class="row2">
+        <a class="btn btn-outline-secondary" href="{{ url_for('cell_line_detail', cell_line_id=cell_line.id) }}"><i class="fas fa-vials"></i> Open line</a>
+        <a class="btn btn-outline-secondary" href="{{ url_for('inventory.scan') }}"><i class="fas fa-qrcode"></i> Scan next</a>
+      </div>
+      {% if neighbours > 0 %}
+      <div class="text-muted small text-center">{{ neighbours }} more vial{{ '' if neighbours == 1 else 's' }} of this line in the same box.</div>
+      {% endif %}
+    </div>
+  </div>
+{% else %}
+  <div class="vial-card vial-gone">
+    <i class="fas fa-box-open"></i>
+    <h1 class="page-title mt-3" style="font-size:1.5rem">Vial V-{{ code }} is not in the inventory</h1>
+    <p class="text-muted">It has been taken out, its position was deleted, or it belongs to a lab you are not part of.</p>
+    <a class="btn btn-primary" href="{{ url_for('inventory.scan') }}"><i class="fas fa-qrcode"></i> Scan another vial</a>
+  </div>
+{% endif %}
+</div>
+{% endblock %}

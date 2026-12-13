@@ -8,6 +8,7 @@
   .vlabel svg { width: 19mm; height: 19mm; display: block; }
   .vlabel .t { font-family: var(--mono); font-size: 6.6pt; line-height: 1.32; color: #000; min-width: 0; }
   .vlabel .t b { display: block; font-family: var(--sans); font-size: 8.6pt; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vlabel .code { font-size: 5.8pt; color: #444; }
   .vlabel .pos { display: inline-block; background: #000; color: #fff; padding: 0 1.2mm; border-radius: 1mm; font-weight: 500; }
   @media print {
     @page { size: A4; margin: 8mm; }
@@ -28,7 +29,7 @@
     <div>
       <span class="label">Print · cryo labels</span>
       <h1 class="page-title">Vial labels for <em>{{ cell_line.name }}</em></h1>
-      <p class="page-subtitle">One label per stored vial. The QR code opens this line in Cell Vault. Sized 52 × 24 mm for standard cryo-label sheets.</p>
+      <p class="page-subtitle">One label per stored vial. Scan a label with your phone to open that exact tube and take it out; if a code will not scan, type the V-number on the scan page. Blank labels open the line. Sized 52 × 24 mm for standard cryo-label sheets.</p>
     </div>
     <form class="d-flex gap-2 align-items-center" method="get">
       <label class="mono text-muted small" for="blank">extra blanks</label>
@@ -45,12 +46,12 @@
 <div class="sheet-page">
   {% for loc in locations %}
   <div class="vlabel">
-    {{ qr }}
+    {{ vial_qrs[loc.id] }}
     <div class="t">
       <b>{{ cell_line.name }}</b>
       P{{ cell_line.passage_number }} · {{ cell_line.species }}<br>
       {{ loc.freezer_name }}<br>
-      {{ loc.rack_shelf_box }} <span class="pos">{{ loc.vial_position }}</span><br>
+      {{ loc.rack_shelf_box }} <span class="pos">{{ loc.vial_position }}</span> <span class="code">V-{{ loc.id }}</span><br>
       {{ (batch.batch_number ~ ' · ') if batch }}{{ (batch.cryopreservation_date.strftime('%d.%m.%y') if batch and batch.cryopreservation_date else today.strftime('%d.%m.%y')) }}
     </div>
   </div>

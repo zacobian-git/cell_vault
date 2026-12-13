@@ -331,8 +331,44 @@ def vial_labels(cell_line_id):
     locations = StorageLocation.query.filter_by(cell_line_id=cell_line_id) \
         .order_by(StorageLocation.freezer_name, StorageLocation.rack_shelf_box, StorageLocation.vial_position).all()
     batch = Batch.query.filter_by(cell_line_id=cell_line_id).order_by(Batch.cryopreservation_date.desc().nullslast()).first()
-    link = url_for('cell_line_detail', cell_line_id=cell_line_id, _external=True)
-    qr = _qr_svg(link)
+    # Each stored vial gets its own code, so scanning it opens that exact tube; blank labels open the line
+    qr = _qr_svg(url_for('cell_line_detail', cell_line_id=cell_line_id, _external=True))
+    vial_qrs = {loc.id: _qr_svg(url_for('inventory.vial', location_id=loc.id, _external=True)) for loc in locations}
     blanks = max(0, min(request.args.get('blank', 0, type=int) or 0, 96))
     return render_template('cell_lines/labels.html', title=f'Labels · {cell_line.name}', cell_line=cell_line,
-                           locations=locations, batch=batch, qr=qr, blanks=blanks, today=datetime.now())
+                           locations=locations, batch=batch, qr=qr, vial_qrs=vial_qrs, blanks=blanks,
+                           today=datetime.now())
+
+
+# ── Scanning labels ────────────────────────────────────────────────────────
+
+@inventory_bp.route('/scan')
+@login_required
+def scan():
+    """Camera scanner for vial labels. Also takes a typed vial code for labels that will not scan."""
+    code = (request.args.get('code') or '').strip().upper().lstrip('V').lstrip('-# ')
+    if code:
+        if code.isdigit():
+            return redirect(url_for('inventory.vial', location_id=int(code)))
+        flash('Vial codes look like V-123: the number printed under the QR code.', 'warning')
+    return render_template('scan.html', title='Scan a vial')
+
+
+@inventory_bp.route('/v/<int:location_id>')
+@login_required
+def vial(location_id):
+    """What a vial label's QR code opens: the tube, where it sits, and a button to take it out."""
+    loc = db.session.get(StorageLocation, location_id)
+    cell_line = db.session.get(CellLine, loc.cell_line_id) if loc else None
+    if loc is None or cell_line is None or not can_view_cell_line(cell_line):
+        # Same answer for "taken out" and "not yours", so codes cannot be used to probe other labs
+        return render_template('vial.html', title='Vial not found', loc=None, code=location_id), 404
+    batch = Batch.query.filter_by(cell_line_id=cell_line.id) \
+        .order_by(Batch.cryopreservation_date.desc().nullslast(), Batch.date_added.desc()).first()
+    neighbours = StorageLocation.query.filter_by(cell_line_id=cell_line.id, room_number=loc.room_number,
+                                                 freezer_name=loc.freezer_name, rack_shelf_box=loc.rack_shelf_box) \
+        .count() - 1
+    return render_template('vial.html', title=f'{cell_line.name} · {loc.vial_position}', loc=loc, cell_line=cell_line,
+                           batch=batch, in_stock=vial_totals([cell_line.id]).get(cell_line.id, 0),
+                           neighbours=neighbours, can_take=can_act(cell_line, 'create_usage_log'),
+                           code=location_id)
