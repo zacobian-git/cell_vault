@@ -17,6 +17,7 @@ from core.email_utils import generate_otp, send_otp_email, save_otp, verify_otp
 from core.db import db
 from core.config import Config
 from core.growth import growth_summary, chart_data, format_cells
+from core.freezers import alerts_for as freezer_alerts
 from core.lineage import (RELATIONS, RELATION_SHORT, parent_choices, current_parent, read_parent_form, apply_parent,
                           remove_links_for, family)
 from core.plans import (requires_feature, cell_lines_left, cell_line_limit, effective_plan, has_feature, PLANS,
@@ -58,8 +59,10 @@ from core.registration import (parse_inventory, apply_inventory, occupancy_for, 
 app.register_blueprint(team_bp)
 app.register_blueprint(culture_bp)
 app.register_blueprint(inventory_bp)
+from routes.freezer_routes import freezers_bp
 from routes.billing_routes import billing_bp, razorpay_webhook
 app.register_blueprint(billing_bp)
+app.register_blueprint(freezers_bp)
 csrf.exempt(razorpay_webhook)          # Razorpay signs its webhooks instead
 app.context_processor(plan_context)
 app.add_template_filter(format_cells, 'cells')
@@ -716,7 +719,8 @@ def dashboard():
                            usage=usage, myco=myco, myco_due=myco_due, str_done=str_done, space=space,
                            stock_rows=stock_rows[:8], stock_more=max(len(stock_rows) - 8, 0), stock_top=stock_top,
                            freezers=freezers[:6], freezer_more=max(len(freezers) - 6, 0),
-                           team_view=len(user_ids) > 1, team_size=len(user_ids))
+                           team_view=len(user_ids) > 1, team_size=len(user_ids),
+                           freezer_alerts=freezer_alerts(current_user))
 
 
 def _duplicate_name(owner_id, name, exclude_id=None):

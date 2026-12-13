@@ -585,3 +585,37 @@ class CellLineParent(db.Model):
 
     child  = db.relationship('CellLine', foreign_keys=[cell_line_id])
     parent = db.relationship('CellLine', foreign_keys=[parent_id])
+
+
+class FreezerUnit(db.Model):
+    """A freezer, fridge or liquid-nitrogen tank whose temperature or LN2 level the lab logs.
+    Belongs to a lab (the workspace owner); named like the freezers in storage positions."""
+    __tablename__ = 'freezer_unit'
+    __table_args__ = (db.UniqueConstraint('owner_id', 'room_number', 'freezer_name', name='uq_freezer_unit'),)
+
+    id               = db.Column(db.Integer, primary_key=True)
+    owner_id         = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    room_number      = db.Column(db.String(50),  nullable=False)
+    freezer_name     = db.Column(db.String(100), nullable=False)
+    kind             = db.Column(db.String(10),  nullable=False, default='m80')   # m80 | m20 | ln2 | fridge | other
+    temp_max         = db.Column(db.Float, nullable=True)     # alarm when warmer than this (°C)
+    ln2_min          = db.Column(db.Float, nullable=True)     # alarm when the LN2 level drops below this
+    ln2_unit         = db.Column(db.String(4), nullable=False, default='%')    # % | cm
+    check_every_days = db.Column(db.Integer, nullable=False, default=7)
+    created_at       = db.Column(db.DateTime, default=datetime.utcnow)
+
+    readings = db.relationship('FreezerReading', backref='unit', lazy='dynamic', cascade='all, delete-orphan',
+                               order_by='FreezerReading.recorded_at.desc()')
+
+
+class FreezerReading(db.Model):
+    __tablename__ = 'freezer_reading'
+
+    id           = db.Column(db.Integer, primary_key=True)
+    unit_id      = db.Column(db.Integer, db.ForeignKey('freezer_unit.id', ondelete='CASCADE'), nullable=False, index=True)
+    recorded_at  = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
+    temperature  = db.Column(db.Float, nullable=True)
+    ln2_level    = db.Column(db.Float, nullable=True)
+    note         = db.Column(db.String(200), nullable=True)
+    user_id      = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+    created_at   = db.Column(db.DateTime, default=datetime.utcnow)

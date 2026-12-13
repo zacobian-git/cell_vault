@@ -559,7 +559,7 @@ footer{border-top:1px solid var(--ink);padding:56px 0 40px;font-size:14.5px;colo
         {% set lp = PLAN_PRICES.lab %}<div class="price"><span class="amt" data-usd-month="{{ lp.USD.month }}" data-usd-year="{{ lp.USD.year }}" data-inr-month="{{ lp.INR.month }}" data-inr-year="{{ lp.INR.year }}">${{ lp.USD.month }}</span><span class="per">per lab / month</span></div>
         <div class="price-alt" data-alt aria-live="polite">≈ ₹{{ "{:,}".format(lp.INR.month) }} / month</div>
         <ul>
-          <li>Unlimited cell lines &amp; boxes</li><li>Workspaces with admin, member &amp; viewer roles</li><li>Culture, passaging &amp; cryo/thaw logs</li><li>Growth curves &amp; doubling time per line</li><li>Document vault for STR &amp; mycoplasma</li><li>Activity log &amp; notifications</li>
+          <li>Unlimited cell lines &amp; boxes</li><li>Workspaces with admin, member &amp; viewer roles</li><li>Culture, passaging &amp; cryo/thaw logs</li><li>Growth curves &amp; doubling time per line</li><li>Freezer temperature &amp; LN2 logs with alerts</li><li>Document vault for STR &amp; mycoplasma</li><li>Activity log &amp; notifications</li>
         </ul>
         <a href="{{ url_for('billing.billing', need='lab') if current_user.is_authenticated else url_for('register') }}" class="btn btn-ink">Choose Lab <span class="arrow">→</span></a>
       </div>

@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% import "freezers/_common.html" as fz with context %}
+{% block title %}Freezer logs{% endblock %}
+
+{% block styles %}
+{{ fz.styles() }}
+<style>
+  .fz-sum { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  .fz-lab { margin: 22px 0 10px; font-family: var(--serif); font-size: 1.1rem; font-weight: 500; }
+  .fz-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+  .fz-card { background: var(--card); border: 1px solid var(--rule); border-radius: 6px; display: flex; flex-direction: column; min-width: 0; }
+  .fz-card.is-alert { border-color: #E59A8F; box-shadow: inset 3px 0 0 #C9372C; }
+  .fz-card.is-overdue { box-shadow: inset 3px 0 0 #D79B26; }
+  .fz-card header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 12px 14px 8px; }
+  .fz-card h3 { font-family: var(--serif); font-size: 1.05rem; font-weight: 500; margin: 0; overflow-wrap: anywhere; }
+  .fz-card h3 a { color: inherit; text-decoration: none; }
+  .fz-card .room { font-size: .76rem; color: var(--ink-3); }
+  .fz-now { display: flex; gap: 18px; align-items: baseline; padding: 0 14px 4px; flex-wrap: wrap; }
+  .fz-now b { font-family: var(--mono); font-size: 1.45rem; font-weight: 500; }
+  .fz-now span { font-size: .72rem; color: var(--ink-3); }
+  .fz-card .why { padding: 0 14px; font-size: .8rem; color: #9F1D12; }
+  .fz-card .when { padding: 2px 14px 10px; font-size: .76rem; color: var(--ink-3); }
+  .fz-card form { padding: 10px 14px 12px; border-top: 1px solid var(--rule); margin-top: auto; }
+  .fz-card footer { display: flex; justify-content: space-between; padding: 8px 14px; border-top: 1px solid var(--rule); font-size: .8rem; }
+  .fz-add { margin-top: 26px; background: var(--card); border: 1px dashed var(--rule); border-radius: 6px; padding: 12px 14px; }
+  .fz-add summary { cursor: pointer; font-weight: 500; }
+  .fz-add form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 12px; }
+  .fz-add label { display: grid; gap: 4px; font-size: .78rem; flex: 1 1 160px; margin: 0; }
+  @media (max-width: 640px) { .fz-grid { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="label">Inventory · monitoring</span>
+    <h1 class="page-title">Freezer <em>logs</em></h1>
+    <p class="page-subtitle">Log temperatures and liquid-nitrogen levels from your phone at the freezer. Readings outside the limits are flagged here and on the dashboard, and the lab owner gets an email.</p>
+  </div>
+</div>
+
+<div class="fz-sum">
+  {% if counts.alert %}<span class="fz-chip fz-alert"><i class="fas fa-triangle-exclamation"></i> {{ counts.alert }} out of range</span>{% endif %}
+  {% if counts.overdue %}<span class="fz-chip fz-overdue"><i class="fas fa-clock"></i> {{ counts.overdue }} check{{ 's' if counts.overdue != 1 }} due</span>{% endif %}
+  {% if counts.ok %}<span class="fz-chip fz-ok"><i class="fas fa-check"></i> {{ counts.ok }} OK</span>{% endif %}
+  {% if counts.never %}<span class="fz-chip">{{ counts.never }} without readings</span>{% endif %}
+</div>
+
+{% for g in groups %}
+  {% if groups|length > 1 %}<h2 class="fz-lab">{{ 'Your lab' if g.own else (g.owner.full_name or g.owner.username) ~ "'s lab" }}</h2>{% endif %}
+  {% if g.units %}
+  <div class="fz-grid">
+    {% for row in g.units %}{% set u = row.unit %}
+    <article class="fz-card is-{{ row.state }}">
+      <header>
+        <div>
+          <h3><a href="{{ url_for('freezers.unit', unit_id=u.id) }}">{{ u.freezer_name }}</a></h3>
+          <div class="room">{{ u.room_number or 'No room' }} · <span class="fz-kind">{{ kinds[u.kind][0] }}</span></div>
+        </div>
+        {{ fz.state_chip(row.state) }}
+      </header>
+      {% if row.last %}
+      <div class="fz-now">
+        {% if row.temp is not none %}<div><b>{{ row.temp|temp }}</b></div>{% endif %}
+        {% if row.ln2 is not none %}<div><b>{{ '%g'|format(row.ln2) }}</b> <span>{{ u.ln2_unit }} LN2</span></div>{% endif %}
+      </div>
+      {% if row.state == 'alert' %}<div class="why">{{ row.text }}</div>{% endif %}
+      <div class="when">Last checked {{ fz.ago(row.last.recorded_at, now) }}{% if row.state == 'overdue' %} · due every {{ u.check_every_days }} d{% endif %}</div>
+      {% else %}
+      <div class="when">No readings yet.</div>
+      {% endif %}
+      {{ fz.log_form(u, next=url_for('freezers.index'), compact=True) }}
+      <footer><a href="{{ url_for('freezers.unit', unit_id=u.id) }}">History &amp; limits</a><span class="text-muted">{% if u.temp_max is not none %}alarm &gt; {{ u.temp_max|temp }}{% endif %}{% if u.ln2_min is not none %}{{ ' · ' if u.temp_max is not none }}LN2 &lt; {{ '%g'|format(u.ln2_min) }} {{ u.ln2_unit }}{% endif %}</span></footer>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <div class="glyph"><i class="fas fa-temperature-low"></i></div>
+    <h4>No freezers yet</h4>
+    <p>Freezers appear here as soon as vials are stored in them. You can also add a freezer or LN2 tank below.</p>
+  </div>
+  {% endif %}
+{% endfor %}
+
+{% if groups and groups[0].own %}
+<details class="fz-add"{{ ' open' if not groups[0].units }}>
+  <summary><i class="fas fa-plus me-1"></i> Add a freezer or LN2 tank</summary>
+  <form method="post" action="{{ url_for('freezers.add') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Room<input class="form-control" name="room" maxlength="50" placeholder="e.g. R-204"></label>
+    <label>Name<input class="form-control" name="name" maxlength="100" required placeholder="e.g. LN2 Tank B"></label>
+    <label>Type<select class="form-select" name="kind">{% for k, v in kinds.items() %}<option value="{{ k }}">{{ v[0] }}</option>{% endfor %}</select></label>
+    <button class="btn btn-outline-secondary" type="submit">Add</button>
+  </form>
+</details>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}{{ fz.scripts() }}{% endblock %}

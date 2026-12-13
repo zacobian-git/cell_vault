@@ -1,0 +1,170 @@
+{% extends "base.html" %}
+{% import "freezers/_common.html" as fz with context %}
+{% block title %}{{ unit.freezer_name }}{% endblock %}
+
+{% block styles %}
+{{ fz.styles() }}
+<style>
+  .fu-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 16px; align-items: start; }
+  .fu-panel { background: var(--card); border: 1px solid var(--rule); border-radius: 6px; margin-bottom: 16px; min-width: 0; }
+  .fu-panel > header { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--rule); flex-wrap: wrap; }
+  .fu-panel > header h3 { font-family: var(--serif); font-weight: 500; font-size: 1rem; margin: 0; }
+  .fu-panel .body { padding: 12px 14px; }
+  .fu-status { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; }
+  .fu-status b { font-family: var(--mono); font-size: 1.8rem; font-weight: 500; }
+  .fu-status .k { font-size: .7rem; color: var(--ink-3); font-family: var(--mono); text-transform: uppercase; letter-spacing: .05em; }
+  .fu-chart { position: relative; height: 280px; }
+  .fu-table td, .fu-table th { vertical-align: middle; }
+  .fu-table { font-size: .86rem; }
+  .fu-table td, .fu-table th { padding: 7px 10px; }
+  .fu-table .bad { color: #9F1D12; font-weight: 600; }
+  .fu-set label { display: grid; gap: 4px; font-size: .8rem; margin-bottom: 10px; }
+  .fu-set .pair { display: grid; grid-template-columns: 1fr 90px; gap: 8px; }
+  .fu-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  @media (max-width: 991px) { .fu-grid { grid-template-columns: 1fr; } }
+  @media (max-width: 640px) { .fu-chart { height: 230px; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb"><ol class="breadcrumb">
+  <li class="breadcrumb-item"><a href="{{ url_for('freezers.index') }}">Freezer logs</a></li>
+  <li class="breadcrumb-item active">{{ unit.freezer_name }}</li>
+</ol></nav>
+<div class="page-head">
+  <div>
+    <span class="label">{{ unit.room_number or 'No room' }} · {{ kinds[unit.kind][0] }}</span>
+    <h1 class="page-title">{{ unit.freezer_name }}</h1>
+    <p class="page-subtitle">{{ st.text }}{% if st.last %} · last checked {{ fz.ago(st.last.recorded_at, now) }}{% endif %}</p>
+  </div>
+  <div class="fu-actions">
+    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('freezers.export', unit_id=unit.id) }}"><i class="fas fa-download"></i> CSV</a>
+  </div>
+</div>
+
+<div class="fu-grid">
+  <div>
+    <section class="fu-panel">
+      <header><h3>Log a reading</h3>{{ fz.state_chip(st.state) }}</header>
+      <div class="body">{{ fz.log_form(unit) }}</div>
+    </section>
+
+    <section class="fu-panel">
+      <header><h3>Last {{ chart_days }} days</h3>
+        <span class="text-muted small">{% if unit.temp_max is not none %}dashed line: alarm above {{ unit.temp_max|temp }}{% endif %}{% if unit.ln2_min is not none %}{{ ' · ' if unit.temp_max is not none }}LN2 alarm below {{ '%g'|format(unit.ln2_min) }} {{ unit.ln2_unit }}{% endif %}</span>
+      </header>
+      <div class="body">
+        {% if chart.temp or chart.ln2 %}
+        <div class="fu-chart"><canvas id="fuChart" aria-label="Readings over time"></canvas></div>
+        {% else %}
+        <p class="text-muted small mb-0">No readings in the last {{ chart_days }} days. Log one above and the chart starts here.</p>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="fu-panel">
+      <header><h3>Readings</h3><span class="text-muted small">newest first</span></header>
+      {% if readings %}
+      <div class="table-responsive">
+      <table class="table fu-table mb-0">
+        <thead><tr><th>When</th>{% if show_temp %}<th>Temp</th>{% endif %}{% if show_ln2 %}<th>LN2</th>{% endif %}<th class="d-none d-md-table-cell">By</th><th class="d-none d-sm-table-cell">Note</th><th></th></tr></thead>
+        <tbody>
+        {% for r in readings %}{% set probs = problems_of(unit, r.temperature, r.ln2_level) %}
+          <tr>
+            <td>{{ fz.local_time(r.recorded_at) }}{% if r.note %}<div class="d-sm-none small text-muted">{{ r.note }}</div>{% endif %}</td>
+            {% if show_temp %}<td class="mono {{ 'bad' if r.temperature is not none and unit.temp_max is not none and r.temperature > unit.temp_max }}">{{ r.temperature|temp }}</td>{% endif %}
+            {% if show_ln2 %}<td class="mono {{ 'bad' if r.ln2_level is not none and unit.ln2_min is not none and r.ln2_level < unit.ln2_min }}">{{ fmt_ln2(r.ln2_level, unit.ln2_unit) }}</td>{% endif %}
+            <td class="d-none d-md-table-cell">{% set u = users.get(r.user_id) %}{{ (u.full_name or u.username) if u else '—' }}</td>
+            <td class="d-none d-sm-table-cell">{{ r.note or '' }}</td>
+            <td class="text-end">
+              {% if r.user_id == current_user.id or can_manage %}
+              <form method="post" action="{{ url_for('freezers.delete_reading', reading_id=r.id) }}" onsubmit="return confirm('Delete this reading?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn btn-sm btn-link text-muted p-0" type="submit" aria-label="Delete reading"><i class="fas fa-trash-can"></i></button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% if page > 1 or more %}
+      <div class="body d-flex justify-content-between">
+        {% if page > 1 %}<a href="{{ url_for('freezers.unit', unit_id=unit.id, page=page - 1) }}">← Newer</a>{% else %}<span></span>{% endif %}
+        {% if more %}<a href="{{ url_for('freezers.unit', unit_id=unit.id, page=page + 1) }}">Older →</a>{% endif %}
+      </div>
+      {% endif %}
+      {% else %}
+      <div class="body text-muted small">No readings yet.</div>
+      {% endif %}
+    </section>
+  </div>
+
+  <aside>
+    <section class="fu-panel">
+      <header><h3>Alarm limits</h3></header>
+      <div class="body">
+        {% if can_manage %}
+        <form method="post" action="{{ url_for('freezers.settings', unit_id=unit.id) }}" class="fu-set">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label>Type<select class="form-select" name="kind" id="fuKind">{% for k, v in kinds.items() %}<option value="{{ k }}"{{ ' selected' if unit.kind == k }}>{{ v[0] }}</option>{% endfor %}</select></label>
+          <label>Alarm when warmer than<span class="fz-in"><input class="form-control" name="temp_max" inputmode="decimal" value="{{ '%g'|format(unit.temp_max) if unit.temp_max is not none }}" placeholder="none"><i>°C</i></span></label>
+          <label>Alarm when LN2 is below
+            <span class="pair"><input class="form-control" name="ln2_min" inputmode="decimal" value="{{ '%g'|format(unit.ln2_min) if unit.ln2_min is not none }}" placeholder="none">
+            <select class="form-select" name="ln2_unit"><option value="%"{{ ' selected' if unit.ln2_unit == '%' }}>%</option><option value="cm"{{ ' selected' if unit.ln2_unit == 'cm' }}>cm</option></select></span></label>
+          <label>Check at least every<span class="fz-in"><input class="form-control" type="number" min="1" max="90" name="check_every_days" value="{{ unit.check_every_days }}"><i>days</i></span></label>
+          <button class="btn btn-outline-secondary btn-sm" type="submit">Save limits</button>
+        </form>
+        {% else %}
+        <dl class="mb-0 small">
+          <dt>Alarm when warmer than</dt><dd>{{ unit.temp_max|temp if unit.temp_max is not none else 'none' }}</dd>
+          <dt>Alarm when LN2 is below</dt><dd>{{ ('%g'|format(unit.ln2_min) ~ ' ' ~ unit.ln2_unit) if unit.ln2_min is not none else 'none' }}</dd>
+          <dt>Check every</dt><dd>{{ unit.check_every_days }} days</dd>
+        </dl>
+        <p class="text-muted small mt-2 mb-0">{{ owner.full_name or owner.username }} sets the limits.</p>
+        {% endif %}
+      </div>
+    </section>
+    {% if can_manage %}
+    <form method="post" action="{{ url_for('freezers.delete', unit_id=unit.id) }}" onsubmit="return confirm('Remove {{ unit.freezer_name|e }} and all its readings from the log?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-link text-danger btn-sm p-0" type="submit"><i class="fas fa-trash-can"></i> Remove from the log</button>
+    </form>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+{{ fz.scripts() }}
+{% if chart.temp or chart.ln2 %}
+<script>
+(function () {
+  const d = {{ chart|tojson }};
+  const css = getComputedStyle(document.documentElement);
+  const ink = css.getPropertyValue('--ink-3').trim() || '#777';
+  const datasets = [];
+  const scales = { x: { type: 'linear', ticks: { color: ink, maxTicksLimit: 6,
+      callback: v => new Date(v).toLocaleDateString([], { day: '2-digit', month: 'short' }) }, grid: { display: false } } };
+  if (d.temp.length) {
+    datasets.push({ label: 'Temperature (°C)', data: d.temp, yAxisID: 'yT', borderColor: '#0E6B66', backgroundColor: '#0E6B66', tension: .2, pointRadius: 3 });
+    scales.yT = { position: 'left', ticks: { color: ink }, title: { display: true, text: '°C', color: ink } };
+    if (d.temp_max !== null) datasets.push({ label: 'Temp alarm', data: [{ x: d.temp[0].x, y: d.temp_max }, { x: d.temp[d.temp.length - 1].x, y: d.temp_max }],
+      yAxisID: 'yT', borderColor: '#C9372C', borderDash: [6, 4], borderWidth: 1.5, pointRadius: 0 });
+  }
+  if (d.ln2.length) {
+    datasets.push({ label: 'LN2 (' + d.ln2_unit + ')', data: d.ln2, yAxisID: 'yL', borderColor: '#3559A8', backgroundColor: '#3559A8', tension: .2, pointRadius: 3 });
+    scales.yL = { position: d.temp.length ? 'right' : 'left', min: 0, max: d.ln2_unit === '%' ? 100 : undefined, ticks: { color: ink },
+      title: { display: true, text: 'LN2 ' + d.ln2_unit, color: ink }, grid: { drawOnChartArea: !d.temp.length } };
+    if (d.ln2_min !== null) datasets.push({ label: 'LN2 alarm', data: [{ x: d.ln2[0].x, y: d.ln2_min }, { x: d.ln2[d.ln2.length - 1].x, y: d.ln2_min }],
+      yAxisID: 'yL', borderColor: '#D79B26', borderDash: [6, 4], borderWidth: 1.5, pointRadius: 0 });
+  }
+  new Chart(document.getElementById('fuChart'), { type: 'line', data: { datasets },
+    options: { maintainAspectRatio: false, interaction: { mode: 'nearest', intersect: false }, scales,
+      plugins: { legend: { labels: { color: ink, boxWidth: 12, filter: i => !/alarm/.test(i.text) } },
+        tooltip: { callbacks: { title: items => new Date(items[0].parsed.x).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) } } } } });
+})();
+</script>
+{% endif %}
+{% endblock %}
