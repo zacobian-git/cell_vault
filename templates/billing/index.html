@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}Plan & billing{% endblock %}
+
+{% block styles %}
+<style>
+.bl-current { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; margin-bottom: 22px;
+  background: var(--card); border: 1px solid var(--rule); border-left: 3px solid var(--teal); border-radius: 6px; }
+.bl-current b { font-family: var(--serif); font-weight: 500; font-size: 1.25rem; }
+.bl-current .when { color: var(--ink-2); font-size: .88rem; }
+.bl-controls { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.bl-seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 99px; padding: 3px; background: var(--card); }
+.bl-seg a { padding: 5px 14px; border-radius: 99px; font-size: .84rem; color: var(--ink-2); }
+.bl-seg a.on { background: var(--ink); color: var(--paper); }
+.bl-seg .save { font-family: var(--mono); font-size: .66rem; color: var(--tape); margin-left: 4px; }
+.bl-seg a.on .save { color: #F2A48F; }
+.bl-plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 30px; }
+.bl-plan { position: relative; display: flex; flex-direction: column; padding: 22px 22px 20px; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; }
+.bl-plan.is-current { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal); }
+.bl-plan.is-needed { border-color: var(--tape); box-shadow: 0 0 0 1px var(--tape); }
+.bl-plan .badge-cur { position: absolute; top: 14px; right: 14px; font-family: var(--mono); font-size: .62rem; letter-spacing: .1em; text-transform: uppercase;
+  background: var(--teal-soft); color: var(--teal-2); border-radius: 99px; padding: 2px 8px; }
+.bl-plan.is-needed .badge-cur { background: var(--tape-soft); color: var(--tape-2); }
+.bl-plan h2 { font-family: var(--serif); font-weight: 500; font-size: 1.4rem; margin: 0; }
+.bl-plan .tag { color: var(--ink-2); font-size: .86rem; min-height: 40px; margin: 4px 0 14px; }
+.bl-price { font-family: var(--serif); font-size: 2rem; line-height: 1; letter-spacing: -.02em; }
+.bl-price small { font-family: var(--sans); font-size: .8rem; color: var(--ink-3); letter-spacing: 0; margin-left: 4px; }
+.bl-billed { font-size: .78rem; color: var(--ink-3); min-height: 1.2em; margin-top: 6px; }
+.bl-plan ul { list-style: none; padding: 0; margin: 16px 0 20px; display: flex; flex-direction: column; gap: 8px; font-size: .88rem; color: var(--ink-2); }
+.bl-plan li { display: grid; grid-template-columns: 16px 1fr; gap: 6px; }
+.bl-plan li i { color: var(--teal); font-size: .74rem; margin-top: 5px; }
+.bl-plan .btn { margin-top: auto; width: 100%; }
+.bl-note { font-size: .8rem; color: var(--ink-3); margin: -18px 0 28px; }
+.bl-off { padding: 12px 16px; border: 1px dashed var(--amber); background: var(--amber-soft); border-radius: 6px; font-size: .86rem; margin-bottom: 18px; }
+@media (max-width: 900px) { .bl-plans { grid-template-columns: 1fr; } .bl-plan .tag { min-height: 0; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="label">Account · billing</span>
+    <h1 class="page-title">Plan &amp; <em>billing</em></h1>
+    <p class="page-subtitle">Choose the plan that fits your lab. Paid plans unlock as soon as the payment goes through.</p>
+  </div>
+</div>
+
+<div class="bl-current">
+  <div>
+    <span class="label">Your plan</span><br>
+    <b>{{ plans[effective].name }}</b>
+    {% if effective != own %}<span class="when"> · through a workspace you belong to</span>{% endif %}
+  </div>
+  <div class="when">
+    {% if expires_at %}Active until <b class="mono" style="font-family:var(--mono);font-size:.9rem">{{ expires_at.strftime('%d %b %Y') }}</b>. Pay again to extend it.
+    {% elif own == 'bench' %}Free plan · no payment needed
+    {% else %}No end date{% endif %}
+  </div>
+</div>
+
+{% if not payments_on %}
+<div class="bl-off"><i class="fas fa-circle-info me-1"></i> Online payments are not switched on yet. To upgrade now, contact us and we'll unlock your plan by hand.</div>
+{% endif %}
+
+<div class="bl-controls">
+  <div class="bl-seg" role="group" aria-label="Billing period">
+    <a href="{{ url_for('billing.billing', currency=currency, period='month', need=need) }}" class="{{ 'on' if period == 'month' }}">Monthly</a>
+    <a href="{{ url_for('billing.billing', currency=currency, period='year', need=need) }}" class="{{ 'on' if period == 'year' }}">Yearly <span class="save">−20%</span></a>
+  </div>
+  <div class="bl-seg" role="group" aria-label="Currency">
+    <a href="{{ url_for('billing.billing', currency='INR', period=period, need=need) }}" class="{{ 'on' if currency == 'INR' }}">₹ INR</a>
+    <a href="{{ url_for('billing.billing', currency='USD', period=period, need=need) }}" class="{{ 'on' if currency == 'USD' }}">$ USD</a>
+  </div>
+</div>
+
+<div class="bl-plans">
+  {% for key in plan_order %}
+  {% set p = plans[key] %}
+  {% set is_current = key == own %}
+  <div class="bl-plan {{ 'is-current' if is_current }} {{ 'is-needed' if need == key and not is_current }}">
+    {% if is_current %}<span class="badge-cur">current</span>{% elif need == key %}<span class="badge-cur">needed</span>{% endif %}
+    <h2>{{ p.name }}</h2>
+    <p class="tag">{{ p.tagline }}</p>
+    {% if key in prices %}
+      <div class="bl-price">{{ format_money(currency, monthly_price(key, currency, period) * 100) }}<small>/ month</small></div>
+      <div class="bl-billed">{% if period == 'year' %}{{ format_money(currency, charge_amount(key, currency, period)) }} billed once a year{% else %}paid one month at a time{% endif %}</div>
+    {% else %}
+      <div class="bl-price">Free</div><div class="bl-billed">forever</div>
+    {% endif %}
+    <ul>{% for b in p.bullets %}<li><i class="fas fa-check"></i><span>{{ b }}</span></li>{% endfor %}</ul>
+
+    {% if key not in prices %}
+      <button class="btn btn-outline-secondary" disabled>{{ 'Current plan' if is_current else 'Included' }}</button>
+    {% elif not can_buy(key) %}
+      <button class="btn btn-outline-secondary" disabled title="Available once your current plan ends">Lower than your plan</button>
+    {% else %}
+      <button class="btn {{ 'btn-primary' if not is_current else 'btn-outline-primary' }}" data-buy="{{ key }}" data-period="{{ period }}" data-currency="{{ currency }}" {% if not payments_on %}disabled{% endif %}>
+        {% if is_current %}Extend · pay {{ format_money(currency, charge_amount(key, currency, period)) }}{% else %}Upgrade · pay {{ format_money(currency, charge_amount(key, currency, period)) }}{% endif %}
+      </button>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+<p class="bl-note">Prices exclude tax. Paying for the plan you already have adds the time to its end date; upgrading starts the new plan straight away.
+  Payments are processed securely by Razorpay (cards, UPI, net banking and wallets).</p>
+
+{% if payments %}
+<div class="card">
+  <div class="card-header"><h5 class="mb-0">Payment history</h5></div>
+  <div class="table-responsive">
+    <table class="table table-stack">
+      <thead><tr><th>Date</th><th>Plan</th><th>Amount</th><th>Covers</th><th>Payment ID</th></tr></thead>
+      <tbody>
+      {% for pay in payments %}
+        <tr>
+          <td class="stack-title mono">{{ pay.paid_at.strftime('%d %b %Y') }}</td>
+          <td>{{ plans[pay.plan].name }} · {{ '1 month' if pay.period == 'month' else '1 year' }}</td>
+          <td class="mono">{{ format_money(pay.currency, pay.amount) }}</td>
+          <td class="mono">{{ pay.plan_starts_at.strftime('%d %b %Y') }} → {{ pay.plan_ends_at.strftime('%d %b %Y') }}</td>
+          <td class="mono text-muted">{{ pay.razorpay_payment_id or '—' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="https://checkout.razorpay.com/v1/checkout.js" defer></script>
+<script>
+(() => {
+  const csrf = '{{ csrf_token() }}';
+  const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+                                           body: JSON.stringify(body), credentials: 'same-origin' })
+    .then(r => r.json().then(j => ({ ok: r.ok, j })));
+  document.querySelectorAll('[data-buy]').forEach(btn => btn.addEventListener('click', async () => {
+    const label = btn.innerHTML;
+    btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Starting payment…';
+    const reset = () => { btn.disabled = false; btn.innerHTML = label; };
+    try {
+      if (!window.Razorpay) throw new Error('The payment window could not load. Check your connection and try again.');
+      const { ok, j } = await post('{{ url_for("billing.checkout") }}', { plan: btn.dataset.buy, period: btn.dataset.period, currency: btn.dataset.currency });
+      if (!ok) throw new Error(j.error || 'Could not start the payment.');
+      const rzp = new Razorpay({
+        key: j.key, order_id: j.order_id, amount: j.amount, currency: j.currency,
+        name: j.name, description: j.description, prefill: j.prefill, theme: { color: '#0E6B66' },
+        handler: async resp => {
+          btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Unlocking your plan…';
+          const v = await post('{{ url_for("billing.verify") }}', resp);
+          if (v.ok) { location.href = v.j.redirect; }
+          else { alert(v.j.error || 'We could not confirm the payment yet. It will apply automatically in a few minutes.'); location.reload(); }
+        },
+        modal: { ondismiss: reset },
+      });
+      rzp.on('payment.failed', e => { alert('Payment failed: ' + ((e.error && e.error.description) || 'please try again.')); reset(); });
+      rzp.open();
+    } catch (e) { alert(e.message); reset(); }
+  }));
+})();
+</script>
+{% endblock %}

@@ -42,6 +42,8 @@ Render's blueprint generates `SECRET_KEY` and the salt for you.
 | `MAIL_SENDER_NAME`, `MAIL_REPLY_TO` | no | Display name (default "Cell Vault") and Reply-To |
 | `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USE_TLS`, `MAIL_USE_SSL` | SMTP only | Used only without `RESEND_API_KEY`. Render's free plan blocks SMTP ports |
 | `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP only | For Gmail use an App Password |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | for payments | Razorpay → Account & Settings → API Keys. Without them the pay buttons are off |
+| `RAZORPAY_WEBHOOK_SECRET` | for payments | The secret of the webhook described under "Plans and payments" |
 | `UPLOAD_FOLDER` | no | Where photos and documents are written (see "Uploaded files") |
 | `APP_BASE_URL` | no | Public URL, used for links in emails sent outside a request |
 
@@ -81,6 +83,39 @@ Both hosts give the app a temporary disk:
   On a paid plan, uncomment the `disk:` block and `UPLOAD_FOLDER` in `render.yaml` to keep them on a persistent disk.
 
 Records in the database are never affected, only the uploaded files themselves.
+
+## Plans and payments (Razorpay)
+
+There are three plans. Prices and limits are in `core/plans.py`.
+
+| | Bench (free) | Lab | Core facility |
+|---|---|---|---|
+| Cell lines | 2 | unlimited | unlimited |
+| Freezer map, storage, usage logs, CSV import/export, analytics | ✓ | ✓ | ✓ |
+| Team workspace (add/invite members, roles) | | ✓ | ✓ |
+| Cultures, document vault, activity log | | ✓ | ✓ |
+| Per-member permissions, custom roles | | | ✓ |
+
+- A plan is bought for 1 month or 1 year at a time, in INR or USD (USD needs international payments
+  switched on in your Razorpay account). Paying again extends it; upgrading starts the new plan at once.
+- Members of a workspace get the workspace owner's plan.
+- When a plan runs out, nothing is deleted: the extra features lock again until it is renewed.
+
+**Set up**
+1. Add `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` (start with the *test* keys).
+2. In Razorpay → **Webhooks** → **Add new webhook**: URL `https://<your-app>/billing/webhook`, choose a secret,
+   tick `payment.captured`, `order.paid` and `payment.failed`. Put the secret in `RAZORPAY_WEBHOOK_SECRET`.
+   The webhook unlocks the plan even if the customer closes the tab right after paying.
+3. Pay once on **Plan & billing** with a [test card](https://razorpay.com/docs/payments/payments/test-card-details/),
+   check the plan unlocks, then switch to the live keys.
+
+**Giving a plan by hand** (existing customers, offline payments, demos), from the Render **Shell**:
+
+```
+flask --app app set-plan someone@lab.org lab --days 365
+flask --app app set-plan someone@lab.org core --days 0      # 0 = no end date
+flask --app app set-plan someone@lab.org bench              # back to free
+```
 
 ## Checking email
 

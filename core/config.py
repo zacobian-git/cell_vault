@@ -106,4 +106,11 @@ class Config:
                     or (('https://' + os.environ['VERCEL_URL']) if os.environ.get('VERCEL_URL') else '')).rstrip('/') or None
 
 
+    # ---- Payments (Razorpay) ----------------------------------------------
+    # Dashboard > Account & Settings > API Keys. Test keys start rzp_test_, live keys rzp_live_.
+    RAZORPAY_KEY_ID = (os.environ.get('RAZORPAY_KEY_ID') or '').strip() or None
+    RAZORPAY_KEY_SECRET = (os.environ.get('RAZORPAY_KEY_SECRET') or '').strip() or None
+    # Dashboard > Webhooks: the secret you type when adding https://<your-app>/billing/webhook
+    RAZORPAY_WEBHOOK_SECRET = (os.environ.get('RAZORPAY_WEBHOOK_SECRET') or '').strip() or None
+
     DEBUG = os.environ.get('FLASK_ENV') == 'development' and not IS_PRODUCTION

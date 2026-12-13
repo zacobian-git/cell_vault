@@ -892,3 +892,19 @@ dl.spec-list dd { margin: 0; border-bottom: 1px dotted var(--rule); padding-bott
 @media (min-width: 641px) and (max-width: 1199px) {
   .table > :not(caption) > * > * { padding-left: 9px; padding-right: 9px; }
 }
+
+/* ---- Plans: locked nav items and the plan chip --------------------------- */
+.sidebar-nav a.is-locked { color: #8A9098; }
+.sidebar-nav .nav-lock { margin-left: auto; font-size: .66rem; color: #6A7178; }
+.sidebar-user .who .plan-chip { display: inline-block; margin-top: 4px; padding: 1px 7px; border-radius: 99px; font-size: .58rem;
+  background: #262B33; color: #9AA0A6; }
+.sidebar-user .who .plan-chip.plan-lab { background: rgba(124,201,191,.16); color: #9FDCD3; }
+.sidebar-user .who .plan-chip.plan-core { background: rgba(224,83,47,.18); color: #F2A48F; }
+.perm-upsell { margin: 12px 0 0; padding: 10px 12px; background: var(--paper); border-radius: 6px; font-size: .84rem; color: var(--ink-2); }
+.perm-upsell i { color: var(--ink-3); margin-right: 4px; }
+.quota-note { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 14px; margin: -10px 0 22px;
+  border: 1px solid var(--rule); border-left: 3px solid var(--teal); background: var(--card); border-radius: 6px; font-size: .88rem; }
+.quota-note > span { flex: 1; min-width: 200px; }
+.quota-note > i { color: var(--teal); }
+.quota-note.full { border-left-color: var(--tape); }
+.quota-note.full > i { color: var(--tape); }

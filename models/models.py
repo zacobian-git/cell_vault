@@ -506,3 +506,47 @@ class TeamNotification(db.Model):
 
     def __repr__(self):
         return f"<TeamNotification user={self.user_id} read={self.is_read}>"
+
+
+# ---------------------------------------------------------------------------
+# Plans and payments
+# ---------------------------------------------------------------------------
+
+class Subscription(db.Model):
+    """The paid plan of one account. No row (or an expired one) means the free Bench plan."""
+    __tablename__ = 'subscription'
+
+    id         = db.Column(db.Integer, primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), unique=True, nullable=False)
+    plan       = db.Column(db.String(20), nullable=False, default='bench')   # 'bench' | 'lab' | 'core'
+    expires_at = db.Column(db.DateTime, nullable=True)                       # None = never expires
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    user = db.relationship('User', backref=db.backref('subscription', uselist=False, cascade='all, delete-orphan'))
+
+    def __repr__(self):
+        return f"<Subscription user={self.user_id} plan={self.plan} until={self.expires_at}>"
+
+
+class Payment(db.Model):
+    """One Razorpay order and, once paid, the payment that settled it."""
+    __tablename__ = 'payment'
+
+    id                  = db.Column(db.Integer, primary_key=True)
+    user_id             = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    plan                = db.Column(db.String(20), nullable=False)
+    period              = db.Column(db.String(10), nullable=False)          # 'month' | 'year'
+    currency            = db.Column(db.String(3),  nullable=False)          # 'INR' | 'USD'
+    amount              = db.Column(db.Integer,    nullable=False)          # smallest unit: paise / cents
+    status              = db.Column(db.String(20), nullable=False, default='created')   # created | paid | failed
+    razorpay_order_id   = db.Column(db.String(64), unique=True, nullable=False)
+    razorpay_payment_id = db.Column(db.String(64), unique=True, nullable=True)
+    created_at          = db.Column(db.DateTime, default=datetime.utcnow)
+    paid_at             = db.Column(db.DateTime, nullable=True)
+    plan_starts_at      = db.Column(db.DateTime, nullable=True)
+    plan_ends_at        = db.Column(db.DateTime, nullable=True)
+
+    user = db.relationship('User', backref=db.backref('payments', lazy=True, cascade='all, delete-orphan'))
+
+    def __repr__(self):
+        return f"<Payment {self.razorpay_order_id} {self.plan}/{self.period} {self.status}>"

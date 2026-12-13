@@ -10,6 +10,7 @@ from wtforms import StringField, SelectField, SubmitField, EmailField, BooleanFi
 from wtforms.validators import DataRequired, Email, ValidationError
 import uuid
 from functools import wraps
+from core.plans import requires_workspace_feature, requires_own_feature, workspace_has
 
 # Initialize blueprint
 team_bp = Blueprint('team', __name__, url_prefix='/team')
@@ -639,6 +640,7 @@ def ensure_own_workspace(user):
 
 @team_bp.route('/members/new')
 @login_required
+@requires_own_feature('team')
 def add_new_member():
     """Sidebar shortcut: add someone to your lab's workspace (created on first use)."""
     ws = ensure_own_workspace(current_user)
@@ -715,6 +717,7 @@ def workspace_detail(workspace_id):
 @team_bp.route('/workspace/<int:workspace_id>/invite', methods=['GET', 'POST'])
 @login_required
 @require_permission('invite_users')
+@requires_workspace_feature('team')
 def invite_user(workspace_id):
     """Invite a user to the workspace with enhanced permission controls"""
     workspace = validate_workspace_access(workspace_id)
@@ -737,7 +740,8 @@ def invite_user(workspace_id):
 
     if form.validate_on_submit():
         role = db.session.get(Role, form.role.data)
-        chosen = chosen_permissions(request.form) if request.form.get('perm_grid') else role_defaults.get(role.id, [])
+        custom = request.form.get('perm_grid') and workspace_has(workspace_id, 'permissions')
+        chosen = chosen_permissions(request.form) if custom else role_defaults.get(role.id, [])
         invitation = Invitation(
             email=form.email.data.strip().lower(),
             workspace_id=workspace_id,
@@ -761,11 +765,13 @@ def invite_user(workspace_id):
 
     selected = set(chosen_permissions(request.form)) if request.method == 'POST' else set(role_defaults.get(form.role.data, []))
     return render_template('team/invite_user.html', form=form, workspace=workspace, roles=roles,
-                           groups=PERMISSION_GROUPS, selected=selected, role_defaults=role_defaults)
+                           groups=PERMISSION_GROUPS, selected=selected, role_defaults=role_defaults,
+                           custom_permissions=workspace_has(workspace_id, 'permissions'))
 
 
 @team_bp.route('/workspace/<int:workspace_id>/members/lookup')
 @login_required
+@requires_workspace_feature('team')
 def lookup_member(workspace_id):
     """Tell the Add member form whether an email already has an account (admins only)."""
     validate_workspace_access(workspace_id)
@@ -783,6 +789,7 @@ def lookup_member(workspace_id):
 
 @team_bp.route('/workspace/<int:workspace_id>/members/add', methods=['GET', 'POST'])
 @login_required
+@requires_workspace_feature('team')
 def add_member(workspace_id):
     """Add someone to the workspace straight away - an existing account, or a new one created here."""
     workspace = validate_workspace_access(workspace_id)
@@ -845,6 +852,8 @@ def add_member(workspace_id):
                 db.session.flush()
             db.session.add(WorkspaceMember(workspace_id=workspace_id, user_id=user.id, role_id=role.id))
             db.session.flush()
+            if not workspace_has(workspace_id, 'permissions'):     # Lab plan: role defaults only
+                selected = set(role_defaults.get(role.id, []))
             granted = set_member_permissions(user.id, workspace_id, selected)
             # a pending invitation for the same address is no longer needed
             for inv in Invitation.query.filter_by(workspace_id=workspace_id, is_accepted=False).all():
@@ -869,7 +878,8 @@ def add_member(workspace_id):
             return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
 
     return render_template('team/add_member.html', workspace=workspace, roles=roles, groups=PERMISSION_GROUPS,
-                           selected=selected, role_defaults=role_defaults, values=values, errors=errors)
+                           selected=selected, role_defaults=role_defaults, values=values, errors=errors,
+                           custom_permissions=workspace_has(workspace_id, 'permissions'))
 
 
 @team_bp.route('/invitation/<token>', methods=['GET', 'POST'])
@@ -1110,6 +1120,7 @@ def mark_single_notification_read(notification_id):
 
 @team_bp.route('/workspace/<int:workspace_id>/activity')
 @login_required
+@requires_workspace_feature('activity')
 def workspace_activity(workspace_id):
     """View activity log for a workspace"""
     workspace = validate_workspace_access(workspace_id)
@@ -1216,6 +1227,7 @@ def remove_workspace_member(workspace_id, user_id):
 
 @team_bp.route('/workspace/<int:workspace_id>/member/<int:user_id>/permissions', methods=['GET', 'POST'])
 @login_required
+@requires_workspace_feature('permissions')
 def manage_user_permissions(workspace_id, user_id):
     """Choose exactly what one member may do in this workspace."""
     workspace = validate_workspace_access(workspace_id)
@@ -1286,6 +1298,7 @@ def cancel_invitation(token):
 @team_bp.route('/workspace/<int:workspace_id>/permissions', methods=['GET', 'POST'])
 @login_required
 @require_permission('manage_permissions')
+@requires_workspace_feature('permissions')
 def workspace_permission_manager(workspace_id):
     """Manage permissions for a workspace"""
     workspace = Workspace.query.get_or_404(workspace_id)
@@ -1311,6 +1324,7 @@ def workspace_permission_manager(workspace_id):
 
 @team_bp.route('/workspace/<int:workspace_id>/role/<int:role_id>/edit', methods=['GET', 'POST'])
 @login_required
+@requires_workspace_feature('permissions')
 def edit_role(workspace_id, role_id):
     """Edit a role and its permissions"""
     workspace = Workspace.query.get_or_404(workspace_id)
@@ -1387,6 +1401,7 @@ def edit_role(workspace_id, role_id):
 
 @team_bp.route('/workspace/<int:workspace_id>/role/<int:role_id>/permissions', methods=['POST'])
 @login_required
+@requires_workspace_feature('permissions')
 def update_role_permissions(workspace_id, role_id):
     """Update permissions for a specific role"""
     workspace = Workspace.query.get_or_404(workspace_id)
