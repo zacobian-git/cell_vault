@@ -14,7 +14,7 @@ from werkzeug.utils import secure_filename
 
 from core.db import db
 from core.helpers import (normalize_position, box_key, box_sizes, clean_box_size, row_labels, remember_places,
-                          DEFAULT_BOX, MAX_BOX_ROWS, MAX_BOX_COLS)
+                          DEFAULT_BOX, MAX_BOX_ROWS, MAX_BOX_COLS, document_path)
 from models import StorageLocation, StorageBox, Batch, Document
 
 DOC_EXTENSIONS = {'pdf', 'png', 'jpg', 'jpeg', 'doc', 'docx'}
@@ -322,7 +322,7 @@ def apply_inventory(cell_line, plan, user_id, upload_folder):
     places = {box_key(*x[:3]): x[:3] for x in plan.get('box_add', []) + plan['pos_add'] + [t for _, t in plan.get('pos_move', [])]}
     for room, freezer, rsb in places.values():
         remember_places(owner, room, freezer, rsb)
-    remove_later = [os.path.join(upload_folder, d.file_path) for d in plan['doc_delete'] if d.file_path]
+    remove_later = [document_path(d.file_path) for d in plan['doc_delete'] if d.file_path]
     for d in plan['doc_delete']:
         db.session.delete(d)
     saved = None

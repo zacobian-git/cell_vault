@@ -1,3 +1,4 @@
+import hashlib
 from datetime import datetime, timedelta
 from flask_login import UserMixin
 from core.db import db
@@ -96,6 +97,13 @@ class User(db.Model, UserMixin):
     targeted_activity = db.relationship('ActivityLog', foreign_keys='ActivityLog.target_user_id', backref='target_user', lazy=True)
     shared_cell_lines = db.relationship('SharedCellLineData', foreign_keys='SharedCellLineData.admin_id',  backref='admin',  lazy=True)
     received_cell_lines = db.relationship('SharedCellLineData', foreign_keys='SharedCellLineData.member_id', backref='member', lazy=True)
+
+    def session_stamp(self):
+        """Changes whenever the password changes, so old sessions and remember-me cookies stop working."""
+        return hashlib.sha256((self.password or '').encode()).hexdigest()[:16]
+
+    def get_id(self):
+        return f'{self.id}:{self.session_stamp()}'
 
     def is_workspace_admin(self, workspace_id):
         if self.is_admin:
@@ -467,6 +475,7 @@ class OTPVerification(db.Model):
     purpose    = db.Column(db.String(20),  nullable=False)  # 'verification' or 'reset_password'
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     expires_at = db.Column(db.DateTime, nullable=False)
+    attempts   = db.Column(db.Integer, default=0, nullable=False, server_default='0')   # wrong guesses on this code
 
     def __repr__(self):
         return f"<OTPVerification {self.email} {self.purpose}>"

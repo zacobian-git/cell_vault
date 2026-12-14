@@ -74,6 +74,16 @@ def has_culture_access(culture):
     return db.session.query(WorkspaceMember.id).join(Workspace, Workspace.id == WorkspaceMember.workspace_id) \
         .filter(WorkspaceMember.user_id == current_user.id, Workspace.owner_id == culture.user_id).first() is not None
 
+def can_work_on_culture(culture, *permissions):
+    """Writing to a culture: its owner, or a workspace member granted one of these permissions on its cell line.
+    Seeing a culture (has_culture_access) is not enough: viewers must not change records."""
+    if culture.user_id == current_user.id:
+        return True
+    from core.helpers import has_workspace_permission_on
+    cell_line = culture.cell_line
+    return cell_line is not None and any(has_workspace_permission_on(cell_line, p) for p in permissions)
+
+
 # Routes
 @culture_bp.route('/')
 @login_required
@@ -146,6 +156,8 @@ def culture_detail(culture_id):
                            observations=observations, 
                            passaging_logs=passaging_logs, 
                            cryo_thaw_logs=cryo_thaw_logs,
+                           can_log=can_work_on_culture(culture, 'create_usage_log', 'edit_cell_line'),
+                           can_passage=can_work_on_culture(culture, 'edit_cell_line'),
                            now=datetime.utcnow())
 
 @culture_bp.route('/<int:culture_id>/observation/new', methods=['GET', 'POST'])
@@ -154,9 +166,9 @@ def new_observation(culture_id):
     culture = Culture.query.get_or_404(culture_id)
     
     # Check if user has access
-    if not has_culture_access(culture):
+    if not can_work_on_culture(culture, 'create_usage_log', 'edit_cell_line'):
         flash('You do not have permission to add observations to this culture.', 'danger')
-        return redirect(url_for('culture.cultures'))
+        return redirect(url_for('culture.culture_detail', culture_id=culture_id) if has_culture_access(culture) else url_for('culture.cultures'))
     
     form = ObservationForm()
     if request.method == 'GET':
@@ -190,9 +202,10 @@ def new_passaging(culture_id):
     culture = Culture.query.get_or_404(culture_id)
     
     # Check if user has access
-    if not has_culture_access(culture):
+    # Passaging also changes the cell line's passage number, so it needs the right to edit the line
+    if not can_work_on_culture(culture, 'edit_cell_line'):
         flash('You do not have permission to add passaging logs to this culture.', 'danger')
-        return redirect(url_for('culture.cultures'))
+        return redirect(url_for('culture.culture_detail', culture_id=culture_id) if has_culture_access(culture) else url_for('culture.cultures'))
     
     form = PassagingForm()
     cell_line = culture.cell_line
@@ -228,9 +241,9 @@ def new_cryothaw(culture_id):
     culture = Culture.query.get_or_404(culture_id)
     
     # Check if user has access
-    if not has_culture_access(culture):
+    if not can_work_on_culture(culture, 'create_usage_log', 'edit_cell_line'):
         flash('You do not have permission to add cryo/thaw logs to this culture.', 'danger')
-        return redirect(url_for('culture.cultures'))
+        return redirect(url_for('culture.culture_detail', culture_id=culture_id) if has_culture_access(culture) else url_for('culture.cultures'))
     
     form = CryoThawForm()
     if request.method == 'GET':

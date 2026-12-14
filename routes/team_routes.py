@@ -11,6 +11,7 @@ from wtforms.validators import DataRequired, Email, ValidationError
 import uuid
 from functools import wraps
 from core.plans import requires_workspace_feature, requires_own_feature, workspace_has
+from core.ratelimit import too_many
 
 # Initialize blueprint
 team_bp = Blueprint('team', __name__, url_prefix='/team')
@@ -66,7 +67,8 @@ class InviteUserForm(FlaskForm):
     def validate_email(self, email):
         # Check if user is already a member of the workspace
         workspace_id = request.view_args.get('workspace_id')
-        user = User.query.filter_by(email=email.data).first()
+        email.data = (email.data or '').strip().lower()
+        user = User.query.filter(db.func.lower(User.email) == email.data).first()
         
         if user:
             member = WorkspaceMember.query.filter_by(
@@ -78,10 +80,10 @@ class InviteUserForm(FlaskForm):
                 raise ValidationError('This user is already a member of this workspace.')
         
         # Check if there's already a pending invitation
-        invitation = Invitation.query.filter_by(
-            email=email.data,
-            workspace_id=workspace_id,
-            is_accepted=False
+        invitation = Invitation.query.filter(
+            db.func.lower(Invitation.email) == email.data,
+            Invitation.workspace_id == workspace_id,
+            Invitation.is_accepted.is_(False)
         ).first()
         
         if invitation and not invitation.is_expired:
@@ -330,6 +332,36 @@ def can_manage_members(workspace_id):
 
 def can_add_members(workspace_id):
     return is_workspace_admin(workspace_id) or has_permission(current_user.id, workspace_id, 'invite_users')
+
+
+def is_workspace_owner(workspace_id):
+    ws = db.session.get(Workspace, workspace_id)
+    return bool(current_user.is_admin or (ws and ws.owner_id == current_user.id))
+
+
+def assignable_roles(workspace_id):
+    """Roles the current user may give. Only owners and admins can make someone an admin."""
+    roles = Role.query.order_by(Role.id).all()
+    return roles if is_workspace_admin(workspace_id) else [r for r in roles if r.name != 'admin']
+
+
+def grantable_permissions(workspace_id):
+    """Permissions the current user may grant: everything for owners/admins, otherwise only their own."""
+    if is_workspace_admin(workspace_id):
+        return set(PERMISSION_NAMES)
+    return member_permission_names(current_user.id, workspace_id)
+
+
+def can_manage_target(workspace_id, user_id):
+    """Whether the current user may change or remove this member. Nobody changes the owner or themselves
+    here; only the owner (or a site admin) changes another admin."""
+    ws = db.session.get(Workspace, workspace_id)
+    if ws is None or user_id == ws.owner_id or user_id == current_user.id:
+        return False
+    target = WorkspaceMember.query.filter_by(workspace_id=workspace_id, user_id=user_id).first()
+    if target and target.role and target.role.name == 'admin':
+        return is_workspace_owner(workspace_id)
+    return True
 
 
 def generate_temp_password(length=12):
@@ -726,8 +758,9 @@ def invite_user(workspace_id):
         flash('Only workspace administrators can invite people.', 'danger')
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
 
-    roles = Role.query.order_by(Role.id).all()
+    roles = assignable_roles(workspace_id)
     role_defaults = role_default_permissions()
+    grantable = grantable_permissions(workspace_id)
 
     form = InviteUserForm()
     form.role.choices = [(role.id, role.name.capitalize()) for role in roles]
@@ -742,6 +775,7 @@ def invite_user(workspace_id):
         role = db.session.get(Role, form.role.data)
         custom = request.form.get('perm_grid') and workspace_has(workspace_id, 'permissions')
         chosen = chosen_permissions(request.form) if custom else role_defaults.get(role.id, [])
+        chosen = set(chosen) & grantable          # nobody hands out rights they don't have themselves
         invitation = Invitation(
             email=form.email.data.strip().lower(),
             workspace_id=workspace_id,
@@ -777,6 +811,8 @@ def lookup_member(workspace_id):
     validate_workspace_access(workspace_id)
     if not can_add_members(workspace_id):
         abort(403)
+    if too_many('member-lookup', str(current_user.id), 60, 3600):
+        return jsonify(found=False)
     email = (request.args.get('email') or '').strip().lower()
     if '@' not in email:
         return jsonify(found=False)
@@ -784,7 +820,8 @@ def lookup_member(workspace_id):
     if not user:
         return jsonify(found=False)
     already = WorkspaceMember.query.filter_by(workspace_id=workspace_id, user_id=user.id).first() is not None
-    return jsonify(found=True, member=already, username=user.username, name=user.full_name or user.username)
+    # Only whether to ask for a username: never the person's name, so this can't be used to look people up
+    return jsonify(found=True, member=already)
 
 
 @team_bp.route('/workspace/<int:workspace_id>/members/add', methods=['GET', 'POST'])
@@ -798,8 +835,9 @@ def add_member(workspace_id):
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
 
     from core.forms import password_problem
-    roles = Role.query.order_by(Role.id).all()
+    roles = assignable_roles(workspace_id)
     role_defaults = role_default_permissions()
+    grantable = grantable_permissions(workspace_id)
     default_role = next((r for r in roles if r.name == 'member'), roles[0] if roles else None)
     errors = {}
     values = {'email': '', 'username': '', 'full_name': '', 'role_id': default_role.id if default_role else None,
@@ -813,9 +851,9 @@ def add_member(workspace_id):
                       role_id=request.form.get('role_id', type=int),
                       password_mode=request.form.get('password_mode') or 'generate',
                       notify=bool(request.form.get('notify')))
-        selected = set(chosen_permissions(request.form))
+        selected = set(chosen_permissions(request.form)) & grantable
         role = db.session.get(Role, values['role_id']) if values['role_id'] else None
-        if not role:
+        if not role or role.id not in {r.id for r in roles}:
             errors['role_id'] = 'Choose a role.'
 
         import re as _re
@@ -823,7 +861,7 @@ def add_member(workspace_id):
             errors['email'] = 'Enter a valid email address.'
         user = User.query.filter(db.func.lower(User.email) == email).first() if 'email' not in errors else None
         if user and WorkspaceMember.query.filter_by(workspace_id=workspace_id, user_id=user.id).first():
-            errors['email'] = f'{user.username} is already a member of this workspace.'
+            errors['email'] = 'That person is already a member of this workspace.'
 
         temp_password = None
         if not user and 'email' not in errors:
@@ -841,6 +879,27 @@ def add_member(workspace_id):
             else:
                 temp_password = generate_temp_password()
 
+        if not errors and user is not None:
+            # An existing account is never added without its owner agreeing: it gets an invitation to accept.
+            if not workspace_has(workspace_id, 'permissions'):
+                selected = set(role_defaults.get(role.id, [])) & grantable
+            for inv in Invitation.query.filter_by(workspace_id=workspace_id, is_accepted=False).all():
+                if inv.email.lower() == email:
+                    db.session.delete(inv)
+            invitation = Invitation(email=email, workspace_id=workspace_id, role_id=role.id, inviter_id=current_user.id,
+                                    custom_permissions='names:' + ','.join(sorted(selected)))
+            db.session.add(invitation)
+            db.session.commit()
+            log_activity(workspace_id=workspace_id, action='invited_user',
+                         details=f"Invited {email} as {role.name} ({len(selected)} permissions)")
+            if send_invitation_email(invitation):
+                flash(f'{email} already has a Cell Vault account, so we sent them an invitation. '
+                      'They join once they accept it.', 'success')
+            else:
+                flash('Invitation created, but the email could not be sent. Share this link with them: '
+                      + url_for('team.accept_invitation', token=invitation.token, _external=True), 'warning')
+            return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
+
         if not errors:
             created = user is None
             if created:
@@ -853,7 +912,7 @@ def add_member(workspace_id):
             db.session.add(WorkspaceMember(workspace_id=workspace_id, user_id=user.id, role_id=role.id))
             db.session.flush()
             if not workspace_has(workspace_id, 'permissions'):     # Lab plan: role defaults only
-                selected = set(role_defaults.get(role.id, []))
+                selected = set(role_defaults.get(role.id, [])) & grantable
             granted = set_member_permissions(user.id, workspace_id, selected)
             # a pending invitation for the same address is no longer needed
             for inv in Invitation.query.filter_by(workspace_id=workspace_id, is_accepted=False).all():
@@ -896,7 +955,7 @@ def accept_invitation(token):
         flash('This invitation has already been accepted.', 'info')
         return redirect(url_for('team.workspaces'))
 
-    if invitation.email != current_user.email:
+    if (invitation.email or '').strip().lower() != (current_user.email or '').strip().lower():
         flash('This invitation was sent to a different email address.', 'danger')
         return redirect(url_for('index'))
 
@@ -982,9 +1041,10 @@ def register_from_invitation(token):
         # Create user
         hashed_password = generate_password_hash(form.password.data)
         user = User(
-            username=form.username.data,
-            email=form.email.data,
+            username=form.username.data.strip(),
+            email=(invitation.email or '').strip().lower(),
             password=hashed_password,
+            workspace_id=str(uuid.uuid4()),
             is_email_verified=True,  # Auto-verify since they clicked the email link
             email_verified_at=datetime.utcnow()
         )
@@ -1143,14 +1203,12 @@ def update_member_role(workspace_id, user_id):
     """Update a member's role in the workspace"""
     workspace = validate_workspace_access(workspace_id)
     
-    # Ensure user is not the workspace owner
-    if workspace.owner_id == user_id:
-        flash('Cannot change the role of the workspace owner.', 'danger')
+    if not can_manage_target(workspace_id, user_id):
+        flash("You can't change this member's role.", 'danger')
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-    
-    # Get the new role ID from the form
+
     new_role_id = request.form.get('role_id', type=int)
-    if not new_role_id or not db.session.get(Role, new_role_id):
+    if not new_role_id or new_role_id not in {r.id for r in assignable_roles(workspace_id)}:
         flash('No role selected.', 'danger')
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
     
@@ -1168,7 +1226,7 @@ def update_member_role(workspace_id, user_id):
     member.role_id = new_role_id
     
     # A role change resets the member to that role's default permissions
-    set_member_permissions(user_id, workspace_id, {p.name for p in new_role.permissions})
+    set_member_permissions(user_id, workspace_id, {p.name for p in new_role.permissions} & grantable_permissions(workspace_id))
     db.session.commit()
 
     # Log the role change (log_activity also notifies the target user)
@@ -1190,9 +1248,8 @@ def remove_workspace_member(workspace_id, user_id):
     """Remove a member from the workspace"""
     workspace = validate_workspace_access(workspace_id)
     
-    # Ensure user is not the workspace owner
-    if workspace.owner_id == user_id:
-        flash('Cannot remove the workspace owner.', 'danger')
+    if not can_manage_target(workspace_id, user_id):
+        flash("You can't remove this member." if workspace.owner_id != user_id else 'Cannot remove the workspace owner.', 'danger')
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
     
     # Get the member
@@ -1242,9 +1299,13 @@ def manage_user_permissions(workspace_id, user_id):
     if user_id == current_user.id:
         flash("You can't change your own permissions - ask another administrator.", 'warning')
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
+    if not can_manage_target(workspace_id, user_id):
+        flash("Only the workspace owner can change another administrator's access.", 'danger')
+        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
 
-    roles = Role.query.order_by(Role.id).all()
+    roles = assignable_roles(workspace_id)
     role_defaults = role_default_permissions()
+    grantable = grantable_permissions(workspace_id)
 
     if request.method == 'POST':
         from flask_wtf import FlaskForm as _CsrfOnly
@@ -1252,10 +1313,15 @@ def manage_user_permissions(workspace_id, user_id):
             flash('Your session expired - please try again.', 'danger')
             return redirect(request.url)
         new_role = db.session.get(Role, request.form.get('role_id', type=int) or member.role_id)
+        if new_role is None or (new_role.id != member.role_id and new_role.id not in {r.id for r in roles}):
+            flash('You cannot give that role.', 'danger')
+            return redirect(request.url)
         old_role = member.role
         before = member_permission_names(user_id, workspace_id)
         member.role_id = new_role.id
-        granted = set_member_permissions(user_id, workspace_id, chosen_permissions(request.form))
+        # Rights the editor doesn't hold themselves are left exactly as they were
+        wanted = (set(chosen_permissions(request.form)) & grantable) | (before - grantable)
+        granted = set_member_permissions(user_id, workspace_id, wanted)
         db.session.commit()
         added, removed = granted - before, before - granted
         parts = []
@@ -1407,10 +1473,10 @@ def update_role_permissions(workspace_id, role_id):
     workspace = Workspace.query.get_or_404(workspace_id)
     role = Role.query.get_or_404(role_id)
 
-    if not is_workspace_admin(workspace_id):
+    if not is_workspace_admin(workspace_id) or (role.name == 'admin' and not is_workspace_owner(workspace_id)):
         flash('You do not have permission to manage permissions.', 'danger')
         return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-    
+
     permissions = Permission.query.filter_by(role_id=role_id).all()
     members = WorkspaceMember.query.filter_by(workspace_id=workspace_id, role_id=role_id).all()
 

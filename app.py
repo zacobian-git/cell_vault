@@ -13,7 +13,8 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 from datetime import datetime, timedelta
 from core.forms import ResetPasswordForm, password_strength, password_problem
-from core.email_utils import generate_otp, send_otp_email, save_otp, verify_otp
+from core.email_utils import generate_otp, send_otp_email, save_otp, verify_otp, otp_cooldown_left
+from core.ratelimit import too_many, client_ip
 from core.db import db
 from core.config import Config
 from core.growth import growth_summary, chart_data, format_cells
@@ -27,8 +28,10 @@ from core.helpers import (is_safe_redirect, workspace_user_ids_for, can_view_cel
                           position_taken, attention_items, can_act, can_delete_cell_line, cell_line_permissions, LOW_STOCK_THRESHOLD,
                           cell_line_health, boxes_for, BOX_ROWS, last_myco_tests, BOX_PRESETS, DEFAULT_BOX, MAX_BOX_ROWS, MAX_BOX_COLS,
                           box_sizes, box_size_of, find_box, clean_box_size, row_labels,
-                          storage_tree, remember_places, place_in_use, split_rsb, PLACE_LIMITS)
+                          storage_tree, remember_places, place_in_use, split_rsb, PLACE_LIMITS,
+                          documents_folder, document_path)
 import json
+import secrets
 import uuid
 import click
 
@@ -94,21 +97,84 @@ with app.app_context():
         app.logger.warning('db.create_all() skipped: %s', e)
         db.session.rollback()
 
+
+def _add_missing_columns():
+    """create_all() never alters existing tables: add columns introduced after a table was first made."""
+    wanted = {'otp_verification': [('attempts', 'INTEGER NOT NULL DEFAULT 0')]}
+    try:
+        inspector = db.inspect(db.engine)
+        for table, columns in wanted.items():
+            if not inspector.has_table(table):
+                continue
+            have = {c['name'] for c in inspector.get_columns(table)}
+            for name, ddl in columns:
+                if name not in have:
+                    with db.engine.begin() as conn:
+                        conn.execute(db.text(f'ALTER TABLE {table} ADD COLUMN {name} {ddl}'))
+                    app.logger.info('Added column %s.%s', table, name)
+    except Exception as e:  # another worker added it first, or the DB is not reachable yet
+        app.logger.warning('Column check skipped: %s', e)
+
+
+with app.app_context():
+    _add_missing_columns()
+
 # Custom Jinja2 filter
 @app.template_filter('json_loads')
 def json_loads_filter(value):
     return json.loads(value)
 
 # Error handler
+def _wants_json():
+    return (request.path.startswith(('/api/', '/billing/checkout', '/billing/verify', '/billing/webhook', '/storage/places'))
+            or request.accept_mimetypes.best == 'application/json' or request.headers.get('X-Requested-With') == 'fetch')
+
+
 @app.errorhandler(500)
 def handle_error(e):
-    app.logger.error(f'Error during request: {str(e)}')
+    app.logger.exception('Error during request %s', request.path)
     db.session.rollback()
-    return jsonify({'error': 'Internal server error'}), 500
+    if _wants_json():
+        return jsonify({'error': 'Internal server error'}), 500
+    return render_template('errors/500.html'), 500
+
+
+@app.errorhandler(429)
+def handle_too_many(e):
+    if _wants_json():
+        return jsonify({'error': 'Too many attempts. Please wait a few minutes and try again.'}), 429
+    flash('Too many attempts. Please wait a few minutes and try again.', 'danger')
+    return redirect(url_for('login'))
+
+
+@app.after_request
+def security_headers(response):
+    response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
+    response.headers.setdefault('Content-Security-Policy', "frame-ancestors 'self'")
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+    if app.config.get('SESSION_COOKIE_SECURE'):
+        response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+    return response
+
 
 @login_manager.user_loader
 def load_user(user_id):
-    return db.session.get(User, int(user_id))
+    """Session ids are 'id:stamp'; the stamp changes with the password, so a password change or reset
+    signs out every other session and remember-me cookie."""
+    uid, _, stamp = str(user_id).partition(':')
+    if not uid.isdigit() or not stamp:
+        return None
+    user = db.session.get(User, int(uid))
+    return user if user and secrets.compare_digest(user.session_stamp(), stamp) else None
+
+
+def _norm_email(value):
+    return (value or '').strip().lower()
+
+
+def _user_by_email(email):
+    return User.query.filter(db.func.lower(User.email) == _norm_email(email)).first()
 
 
 # Forms
@@ -120,13 +186,12 @@ class RegistrationForm(FlaskForm):
     submit = SubmitField('Create account')
     
     def validate_username(self, username):
-        user = User.query.filter_by(username=username.data).first()
+        user = User.query.filter(db.func.lower(User.username) == (username.data or '').strip().lower()).first()
         if user:
             raise ValidationError('Username is already taken. Please choose a different one.')
             
     def validate_email(self, email):
-        user = User.query.filter_by(email=email.data).first()
-        if user:
+        if _user_by_email(email.data):
             raise ValidationError('Email is already registered. Please use a different one.')
 
 class LoginForm(FlaskForm):
@@ -262,10 +327,12 @@ def complete_profile():
     
     if request.method == 'POST':
         # Update user profile information
-        current_user.full_name = request.form.get('full_name')
-        current_user.company = request.form.get('company')
-        current_user.designation = request.form.get('designation')
-        current_user.address = request.form.get('address')
+        def clean(name, limit):
+            return (request.form.get(name) or '').strip()[:limit] or None
+        current_user.full_name = clean('full_name', 100)
+        current_user.company = clean('company', 100)
+        current_user.designation = clean('designation', 100)
+        current_user.address = clean('address', 2000)
         
         db.session.commit()
         
@@ -384,7 +451,8 @@ def change_password():
     else:
         current_user.password = generate_password_hash(new_password)
         db.session.commit()
-        flash('Password changed successfully!', 'success')
+        login_user(current_user)        # new session id for this browser; every other session is signed out
+        flash('Password changed. Any other devices signed in to your account have been signed out.', 'success')
     return redirect(url_for('profile'))
 
 # Routes
@@ -406,9 +474,10 @@ def register():
         return redirect(url_for('dashboard'))
 
     form = RegistrationForm()
+    if request.method == 'POST' and too_many('register', client_ip(), 10, 3600):
+        abort(429)
     if form.validate_on_submit():
         try:
-            print(f"Registration form submitted for: {form.email.data}")
             # Someone who signs up creates their own lab, so they administer it.
             # Roles for other people are chosen by that admin when adding them to a workspace.
             role_obj = Role.query.filter_by(name='admin').first()
@@ -418,7 +487,8 @@ def register():
                 db.session.commit()
 
             hashed_password = generate_password_hash(form.password.data)
-            user = User(username=form.username.data, email=form.email.data, password=hashed_password, role='admin', role_id=role_obj.id)
+            user = User(username=form.username.data.strip(), email=_norm_email(form.email.data), password=hashed_password,
+                        role='admin', role_id=role_obj.id)
 
             # Create user workspace
             user.workspace_id = str(uuid.uuid4())
@@ -427,7 +497,7 @@ def register():
             db.session.commit()
         except Exception as e:
             db.session.rollback()
-            print(f"Error creating user: {e}")
+            app.logger.exception('Creating an account failed')
             flash('An error occurred during registration. Please try again.', 'danger')
             return render_template('register.html', form=form)
 
@@ -444,8 +514,8 @@ def register():
             else:
                 flash('Your account has been created, but we could not send the verification email. You can still log in and verify later.', 'warning')
                 return redirect(url_for('login'))
-        except Exception as e:
-            print(f"Error during email send: {e}")
+        except Exception:
+            app.logger.exception('Sending the verification email failed')
             flash('Your account has been created! You can now log in.', 'success')
             return redirect(url_for('login'))
 
@@ -466,11 +536,16 @@ def login():
     
     form = LoginForm()
     if form.validate_on_submit():
-        user = User.query.filter_by(email=form.email.data).first()
+        if too_many('login-ip', client_ip(), 30, 900) or too_many('login-email', _norm_email(form.email.data), 10, 900):
+            abort(429)
+        user = _user_by_email(form.email.data)
         if user and check_password_hash(user.password, form.password.data):
             # Check if email is verified
             if not user.is_email_verified:
-                # Generate and send new OTP for verification
+                session['email_for_verification'] = user.email
+                if otp_cooldown_left(user.email, 'verification'):
+                    flash('Please verify your email first. Use the code we sent you a moment ago.', 'warning')
+                    return redirect(url_for('verify_email'))
                 otp = generate_otp()
                 if send_otp_email(user.email, otp, 'verification'):
                     save_otp(user.email, otp, 'verification')
@@ -494,7 +569,7 @@ def login():
             flash('Login unsuccessful. Please check email and password.', 'danger')
     return render_template('login.html', title='Login', form=form)
 
-@app.route('/logout')
+@app.route('/logout', methods=['POST'])
 def logout():
     logout_user()
     for key in list(session.keys()):
@@ -516,9 +591,11 @@ def verify_email():
     if form.validate_on_submit():
         email = session['email_for_verification']
         otp = form.otp.data
+        if too_many('otp-ip', client_ip(), 30, 900):
+            abort(429)
 
         if verify_otp(email, otp, 'verification'):
-            user = User.query.filter_by(email=email).first()
+            user = _user_by_email(email)
             if user:
                 user.is_email_verified = True
                 user.email_verified_at = datetime.utcnow()
@@ -538,15 +615,21 @@ def verify_email():
 
     return render_template('verify_email.html', title='Verify Email', form=form)
 
-@app.route('/resend-verification')
+@app.route('/resend-verification', methods=['POST'])
 def resend_verification():
     if 'email_for_verification' not in session:
         flash('No email to verify. Please register or login first.', 'warning')
         return redirect(url_for('login'))
     
     email = session['email_for_verification']
+    wait = otp_cooldown_left(email, 'verification')
+    if wait:
+        flash(f'Please wait {wait} seconds before asking for another code.', 'warning')
+        return redirect(url_for('verify_email'))
+    if too_many('otp-send', email, 5, 3600):
+        abort(429)
     otp = generate_otp()
-    
+
     if send_otp_email(email, otp, 'verification'):
         save_otp(email, otp, 'verification')
         flash('A new verification code has been sent to your email.', 'success')
@@ -562,20 +645,20 @@ def forgot_password():
     
     form = ForgotPasswordForm()
     if form.validate_on_submit():
-        user = User.query.filter_by(email=form.email.data).first()
-        if user:
-            # Generate and send OTP for password reset
+        email = _norm_email(form.email.data)
+        if too_many('forgot-ip', client_ip(), 10, 3600):
+            abort(429)
+        user = _user_by_email(email)
+        # The same answer whether or not the address has an account, so the page can't be used to find accounts
+        if user and not otp_cooldown_left(user.email, 'reset_password') and not too_many('otp-send', user.email, 5, 3600):
             otp = generate_otp()
             if send_otp_email(user.email, otp, 'reset_password'):
                 save_otp(user.email, otp, 'reset_password')
-                session['email_for_reset'] = user.email
-                flash('A password reset code has been sent to your email.', 'success')
-                return redirect(url_for('reset_password'))
             else:
-                flash('There was an issue sending the reset email. Please try again.', 'danger')
-        else:
-            # Don't reveal that the email doesn't exist for security reasons
-            flash('If your email is registered, you will receive a password reset code.', 'info')
+                app.logger.error('Could not send the password reset email')
+        session['email_for_reset'] = email
+        flash('If that email has an account, a reset code is on its way. It expires in 10 minutes.', 'info')
+        return redirect(url_for('reset_password'))
     
     return render_template('forgot_password.html', title='Forgot Password', form=form)
 
@@ -593,10 +676,12 @@ def reset_password():
     if form.validate_on_submit():
         email = session['email_for_reset']
         otp = form.otp.data
-        
+        if too_many('otp-ip', client_ip(), 30, 900):
+            abort(429)
+
         if verify_otp(email, otp, 'reset_password'):
             # Update user's password
-            user = User.query.filter_by(email=email).first()
+            user = _user_by_email(email)
             if user:
                 hashed_password = generate_password_hash(form.password.data)
                 user.password = hashed_password
@@ -692,9 +777,9 @@ def dashboard():
 
     # Freezer space: positions filled vs positions in every box (each box at its own size)
     box_info = {}                                   # (owner, box key) -> [room, freezer, rows, cols, vials]
-    for b in StorageBox.query.filter(StorageBox.user_id.in_(user_ids)).all():
+    for b in StorageBox.query.filter(StorageBox.user_id == current_user.id).all():
         box_info[(b.user_id, box_key(b.room_number, b.freezer_name, b.rack_shelf_box))] = [b.room_number, b.freezer_name, b.rows, b.cols, 0]
-    for uid, room, freezer, rsb in StorageLocation.query.filter(StorageLocation.user_id.in_(user_ids)).with_entities(
+    for uid, room, freezer, rsb in StorageLocation.query.filter(StorageLocation.user_id == current_user.id).with_entities(
             StorageLocation.user_id, StorageLocation.room_number, StorageLocation.freezer_name, StorageLocation.rack_shelf_box).all():
         info = box_info.setdefault((uid, box_key(room, freezer, rsb)), [room, freezer, *DEFAULT_BOX, 0])
         info[4] += 1
@@ -772,7 +857,7 @@ def _save_cell_line(form, cell_line, plan, success_message):
     """Commit the line and its inventory plan together; clean up files only once the commit is final."""
     saved = None
     try:
-        saved, remove_later = apply_inventory(cell_line, plan, current_user.id, app.config['UPLOAD_FOLDER'])
+        saved, remove_later = apply_inventory(cell_line, plan, current_user.id, documents_folder())
         db.session.commit()
     except Exception:
         db.session.rollback()
@@ -914,7 +999,7 @@ CELL_LINE_FIELDS = ('name', 'source', 'species', 'cell_type', 'passage_number', 
 
 def _purge_cell_line(cell_line):
     """Delete a line and everything hanging off it. Returns file paths to remove after the commit."""
-    files = [os.path.join(app.config['UPLOAD_FOLDER'], d.file_path) for d in cell_line.documents if d.file_path]
+    files = [document_path(d.file_path) for d in cell_line.documents if d.file_path]
     # storage, batches, usage logs and documents go via the ORM cascade; cultures and shares do not
     for culture in cell_line.cultures:
         db.session.delete(culture)
@@ -923,6 +1008,19 @@ def _purge_cell_line(cell_line):
     remove_links_for(cell_line)      # its children stay, as lines of unknown origin
     db.session.delete(cell_line)
     return files
+
+
+def _return_vials(cell_line, count):
+    """Put vials back into stock: on the most recent batch, or a new 'Returned' batch if none is left."""
+    if count <= 0:
+        return
+    batch = Batch.query.filter_by(cell_line_id=cell_line.id) \
+        .order_by(Batch.cryopreservation_date.desc().nullslast(), Batch.date_added.desc(), Batch.id.desc()).first()
+    if batch:
+        batch.vial_count = (batch.vial_count or 0) + count
+    else:
+        db.session.add(Batch(batch_number='Returned', vial_count=count, cell_line_id=cell_line.id, user_id=cell_line.user_id,
+                             expansion_details='Vials returned from a corrected or deleted usage entry'))
 
 
 def _remove_files(paths):
@@ -1143,8 +1241,8 @@ def delete_batch(batch_id):
 
 @app.before_request
 def block_public_uploads():
-    """Documents are stored in static/uploads (next to profile pictures), but a document must only be served
-    through the permission-checked /uploads/ route, never as a public static file."""
+    """New documents are stored in UPLOAD_FOLDER/documents, which this public route cannot reach. Documents
+    uploaded before that still sit next to the profile photos, so refuse any file that belongs to a document."""
     path = request.path.replace('\\', '/')
     if path.lower().startswith('/static/uploads/'):
         name = path.rsplit('/', 1)[-1]
@@ -1155,8 +1253,12 @@ def block_public_uploads():
 @app.route('/static/uploads/<path:filename>')
 def public_upload(filename):
     """Profile photos. Served from UPLOAD_FOLDER, which in production may be outside static/
-    (e.g. /tmp on Vercel or a mounted disk on Render). Documents are refused by block_public_uploads."""
-    return send_from_directory(app.config['UPLOAD_FOLDER'], os.path.basename(filename), max_age=86400)
+    (e.g. /tmp on Vercel or a mounted disk on Render). Documents are refused by block_public_uploads.
+    Only image files are served here, so a stray document file is never public."""
+    name = os.path.basename(filename)
+    if name.rsplit('.', 1)[-1].lower() not in IMAGE_EXTENSIONS | {'webp'}:
+        abort(404)
+    return send_from_directory(app.config['UPLOAD_FOLDER'], name, max_age=86400)
 
 
 @app.route('/uploads/<filename>')
@@ -1167,8 +1269,8 @@ def uploaded_file(filename):
     if document.user_id != current_user.id and not can_view_cell_line(document.cell_line):
         flash('You do not have permission to access this file.', 'danger')
         return redirect(url_for('dashboard'))
-    
-    return send_from_directory(app.config['UPLOAD_FOLDER'], filename)
+    path = document_path(document.file_path)
+    return send_from_directory(os.path.dirname(path), os.path.basename(path))
 
 @app.route('/cell_line/<int:cell_line_id>/usage/new', methods=['GET', 'POST'])
 @login_required
@@ -1275,10 +1377,7 @@ def edit_usage_log(usage_id):
                 deduct_vials(usage_log.cell_line_id, vial_difference)
             # If using fewer vials, add back to the most recent batch
             elif vial_difference < 0:
-                most_recent_batch = Batch.query.filter_by(cell_line_id=usage_log.cell_line_id) \
-                    .order_by(Batch.cryopreservation_date.desc().nullslast(), Batch.date_added.desc(), Batch.id.desc()).first()
-                if most_recent_batch:
-                    most_recent_batch.vial_count += abs(vial_difference)
+                _return_vials(usage_log.cell_line, -vial_difference)
         
         db.session.commit()
         flash('Usage log has been updated!', 'success')
@@ -1296,11 +1395,7 @@ def delete_usage_log(usage_id):
     
     cell_line_id = usage_log.cell_line_id
     
-    # Return vials to the most recent batch
-    most_recent_batch = Batch.query.filter_by(cell_line_id=cell_line_id) \
-        .order_by(Batch.cryopreservation_date.desc().nullslast(), Batch.date_added.desc(), Batch.id.desc()).first()
-    if most_recent_batch:
-        most_recent_batch.vial_count += usage_log.vials_used
+    _return_vials(usage_log.cell_line, usage_log.vials_used or 0)
 
     # Put the tubes back where they were, unless something else has taken the slot since
     owner_id = usage_log.cell_line.user_id
@@ -1337,8 +1432,7 @@ def new_document(cell_line_id):
         if form.file.data:
             filename = secure_filename(form.file.data.filename) or 'upload'
             unique_filename = f"{uuid.uuid4().hex}_{filename}"
-            file_path = os.path.join(app.config['UPLOAD_FOLDER'], unique_filename)
-            form.file.data.save(file_path)
+            form.file.data.save(os.path.join(documents_folder(), unique_filename))
         else:
             unique_filename = None
             
@@ -1640,8 +1734,7 @@ def freezer_map():
 @app.route('/analytics')
 @login_required
 def analytics():
-    # Get analytics data for the current user
-    cell_lines = CellLine.query.filter_by(user_id=current_user.id).all()
+    cell_lines = CellLine.query.filter(CellLine.user_id.in_(workspace_user_ids_for(current_user))).all()
     
     ids = [cl.id for cl in cell_lines]
     usage, stock = usage_totals(ids), vial_totals(ids)
@@ -1663,7 +1756,7 @@ def analytics():
 @app.route('/export/analytics/csv')
 @login_required
 def export_analytics_csv():
-    cell_lines = CellLine.query.filter_by(user_id=current_user.id).all()
+    cell_lines = CellLine.query.filter(CellLine.user_id.in_(workspace_user_ids_for(current_user))).all()
     ids = [cl.id for cl in cell_lines]
     usage, stock = usage_totals(ids), vial_totals(ids)
     rows = [['Cell Line', 'Vials Used', 'Current Stock', 'Contamination Status']]
@@ -1673,7 +1766,7 @@ def export_analytics_csv():
 @app.route('/export/csv')
 @login_required
 def export_csv():
-    cell_lines = CellLine.query.filter_by(user_id=current_user.id).all()
+    cell_lines = CellLine.query.filter(CellLine.user_id.in_(workspace_user_ids_for(current_user))).all()
     ids = [cl.id for cl in cell_lines]
     usage, stock = usage_totals(ids), vial_totals(ids)
     rows = [['Name', 'Species', 'Cell Type', 'Passage', 'Vials Used', 'Total Stock', 'Contamination Status']]
@@ -1702,10 +1795,11 @@ def search():
         return render_template('search_results.html', title='Search Results', results=[])
     
     pattern = f"%{query}%"
+    user_ids = workspace_user_ids_for(current_user)
 
     # Search in cell lines
     cell_lines = CellLine.query.filter(
-        CellLine.user_id == current_user.id,
+        CellLine.user_id.in_(user_ids),
         (CellLine.name.ilike(pattern) |
          CellLine.source.ilike(pattern) |
          CellLine.species.ilike(pattern) |
@@ -1715,7 +1809,7 @@ def search():
     
     # Search in storage locations
     storage_locations = StorageLocation.query.filter(
-        StorageLocation.user_id == current_user.id,
+        StorageLocation.user_id.in_(user_ids),
         (StorageLocation.room_number.ilike(pattern) |
          StorageLocation.freezer_name.ilike(pattern) |
          StorageLocation.rack_shelf_box.ilike(pattern) |
@@ -1753,7 +1847,7 @@ def health_check():
 @app.route('/api/cell_lines')
 @login_required
 def api_cell_lines():
-    cell_lines = CellLine.query.filter_by(user_id=current_user.id).all()
+    cell_lines = CellLine.query.filter(CellLine.user_id.in_(workspace_user_ids_for(current_user))).all()
     return jsonify([{
         'id': cell_line.id,
         'name': cell_line.name,
@@ -1764,7 +1858,7 @@ def api_cell_lines():
 @app.route('/api/storage_locations')
 @login_required
 def api_storage_locations():
-    storage_locations = StorageLocation.query.filter_by(user_id=current_user.id).all()
+    storage_locations = StorageLocation.query.filter(StorageLocation.user_id.in_(workspace_user_ids_for(current_user))).all()
     return jsonify([{
         'id': location.id,
         'room_number': location.room_number,

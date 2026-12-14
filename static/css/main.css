@@ -148,7 +148,7 @@ hr { border-color: var(--rule); opacity: 1; }
 .sidebar-user .who { min-width: 0; }
 .sidebar-user .who b { display: block; font-weight: 500; font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
 .sidebar-user .who span { font-family: var(--mono); font-size: .66rem; color: #7E858D; text-transform: uppercase; letter-spacing: .08em; }
-.sidebar-signout { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 6px; color: #FFB79F; font-size: .84rem; margin-top: 2px; }
+.sidebar-signout { width: 100%; border: 0; background: none; text-align: left; font: inherit; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 6px; color: #FFB79F; font-size: .84rem; margin-top: 2px; }
 .sidebar-signout:hover { background: rgba(224,83,47,.12); color: #FFCDBE; }
 
 /* ── Content area ─────────────────────────────────────────── */

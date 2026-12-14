@@ -117,10 +117,10 @@
       .then(function (d) {
         if (email.value.trim().toLowerCase() !== v) return;
         if (d.found && d.member) {
-          show('member', '<i class="fa-solid fa-circle-exclamation"></i><span><b>' + esc(d.name) + '</b> is already in this workspace. Change their access from the member list.</span>');
+          show('member', '<i class="fa-solid fa-circle-exclamation"></i><span>This person is already in this workspace. Change their access from the member list.</span>');
           newBox.hidden = true; submit.disabled = true;
         } else if (d.found) {
-          show('found', '<i class="fa-solid fa-circle-check"></i><span>Existing account: <b>' + esc(d.name) + '</b> (@' + esc(d.username) + '). They’ll be added straight away.</span>');
+          show('found', '<i class="fa-solid fa-envelope"></i><span>This address already has a Cell Vault account. We’ll email them an invitation, and they join once they accept it.</span>');
           newBox.hidden = true; submit.disabled = false;
         } else {
           show('new', '<i class="fa-solid fa-user-plus"></i><span>No account uses this address yet. One will be created for them.</span>');
