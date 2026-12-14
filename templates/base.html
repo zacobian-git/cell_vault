@@ -92,7 +92,10 @@
           <span class="plan-chip plan-{{ current_plan }}">{% if trial_ends_at %}{{ current_plan_name }} trial · {{ [(trial_ends_at - trial_ends_at.utcnow()).days, 0]|max }} d left{% else %}{{ current_plan_name }} plan{% endif %}</span>
         </div>
       </a>
-      <a href="{{ url_for('logout') }}" class="sidebar-signout"><i class="fas fa-arrow-right-from-bracket"></i> Sign out</a>
+      <form method="post" action="{{ url_for('logout') }}" class="m-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="sidebar-signout"><i class="fas fa-arrow-right-from-bracket"></i> Sign out</button>
+      </form>
     </div>
   </nav>
   {% endif %}

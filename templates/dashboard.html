@@ -26,9 +26,8 @@
 .kpi.c-teal { --c: var(--teal); } .kpi.c-moss { --c: var(--moss); } .kpi.c-tape { --c: var(--tape); } .kpi.c-violet { --c: var(--violet); } .kpi.c-idle { --c: var(--ink-3); }
 
 /* panels */
-.db-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-.db-side { display: flex; flex-direction: column; gap: 16px; }
-.db-panel { background: var(--card); border: 1px solid var(--rule); border-radius: 4px; }
+.db-panel { background: var(--card); border: 1px solid var(--rule); border-radius: 4px; display: flex; flex-direction: column; min-width: 0; }
+.db-panel > .grow { flex: 1; }
 .db-panel > header { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-bottom: 1px solid var(--rule); }
 .db-panel > header h2 { font-family: var(--serif); font-weight: 500; font-size: 1.05rem; margin: 0; }
 .db-panel > header .meta { margin-left: auto; font-family: var(--mono); font-size: .68rem; color: var(--ink-3); }
@@ -42,7 +41,7 @@
 .db-list .what { font-size: .82rem; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .db-list .when { font-family: var(--mono); font-size: .7rem; color: var(--ink-3); white-space: nowrap; }
 .db-list .go { color: var(--ink-3); font-size: .7rem; }
-.db-side .db-list a.row-link { grid-template-columns: 10px minmax(60px, 96px) minmax(0, 1fr) auto; gap: 8px; padding: 8px 14px; }
+.db-panel.compact .db-list a.row-link { grid-template-columns: 10px minmax(60px, 96px) minmax(0, 1fr) auto; gap: 8px; padding: 8px 14px; }
 .db-list a.row-link:hover .go { color: var(--ink); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--ink-3)); }
 .dot.bad { --c: var(--tape); } .dot.warn { --c: var(--amber); } .dot.ok { --c: var(--moss); } .dot.idle { --c: var(--ink-3); }
@@ -65,14 +64,18 @@
 .db-actions .btn-ghost-sm i { font-size: .74rem; color: var(--ink-3); }
 
 .db-row { display: grid; gap: 16px; margin-bottom: 16px; align-items: stretch; }
-.db-row.r-wide { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
-.db-row.r-half { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-top: 16px; margin-bottom: 0; }
+.db-row:last-child { margin-bottom: 0; }
+.db-row.r-wide { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+.db-row.r-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .db-panel .pad { padding: 12px 16px 14px; }
 .db-stat { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
 .db-stat .v { font-size: 1.6rem; font-weight: 600; letter-spacing: -.02em; line-height: 1; }
 .db-stat .u { font-size: .82rem; color: var(--ink-2); }
 .db-stat .d { font-size: .78rem; color: var(--ink-2); }
 .db-stat .d i { font-size: .62rem; margin-right: 2px; }
+
+/* freezer alerts sit side by side instead of full-width strips */
+.db-freezers { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
 
 /* usage columns */
 .uchart { position: relative; }
@@ -128,12 +131,13 @@
 .db-totals div:last-child { border-right: 0; }
 .db-totals b { display: block; font-size: 1.15rem; font-weight: 600; letter-spacing: -.01em; }
 .db-totals span { font-size: .74rem; color: var(--ink-3); }
-.db-row.r-half .db-panel { display: flex; flex-direction: column; }
 .db-foot { padding: 8px 16px; border-top: 1px solid var(--rule); font-size: .8rem; }
 .db-foot a { font-weight: 600; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-@media (max-width: 1100px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .db-grid, .db-row.r-wide, .db-row.r-half { grid-template-columns: 1fr; } }
+@media (max-width: 1200px) { .db-row.r-three { grid-template-columns: repeat(2, minmax(0, 1fr)); } .db-row.r-three > :last-child { grid-column: 1 / -1; } }
+@media (max-width: 1100px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .db-row.r-wide { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .db-row.r-three { grid-template-columns: 1fr; } }
 @media (max-width: 560px) { .kpis { gap: 8px; } .kpi { padding: 10px 12px 9px; } .kpi .n { font-size: 1.6rem; } .kpi .ic { width: 26px; height: 26px; } .db-head { flex-direction: column; align-items: flex-start; } }
 </style>
 {% endblock %}
@@ -189,10 +193,10 @@
     <span class="t">Cell lines</span>
     <span class="s">{% if kpi.positive %}<b>{{ kpi.positive }} mycoplasma positive</b>{% else %}none mycoplasma positive{% endif %}</span>
   </a>
-  <a class="kpi c-moss" href="{{ url_for('freezer_map') }}">
+  <a class="kpi c-moss" href="{{ url_for('inventory.cell_lines', sort='stock') }}">
     <span class="n" data-target="{{ kpi.vials }}">{{ kpi.vials }}</span><span class="ic"><i class="fas fa-snowflake"></i></span>
     <span class="t">Vials in stock</span>
-    <span class="s">across {{ kpi.boxes }} freezer box{{ 'es' if kpi.boxes != 1 }}</span>
+    <span class="s">{% if team_view %}across the workspace{% else %}across {{ kpi.boxes }} freezer box{{ 'es' if kpi.boxes != 1 }}{% endif %}</span>
   </a>
   <a class="kpi {{ 'c-tape' if kpi.low or kpi.out else 'c-idle' }}" href="{{ url_for('inventory.cell_lines', stock='out' if kpi.out and not kpi.low else 'low') }}">
     <span class="n" data-target="{{ kpi.low + kpi.out }}">{{ kpi.low + kpi.out }}</span><span class="ic"><i class="fas fa-triangle-exclamation"></i></span>
@@ -205,6 +209,58 @@
     <span class="s">{% if kpi.due %}<b>{{ kpi.due }} check{{ 's' if kpi.due != 1 }} due</b>{% else %}no checks due today{% endif %}</span>
   </a>
 </section>
+
+<!-- ── What to do today ── -->
+<div class="db-row r-wide">
+  <!-- ── Needs attention ── -->
+  <section class="db-panel">
+    <header>
+      {% if attention %}<span class="pulse-dot"></span>{% endif %}
+      <h2>Needs attention</h2>
+      <span class="meta">stock &lt; 3 · myco every 90 d · passage &gt; 30</span>
+    </header>
+    {% if attention %}
+    {% macro att_row(item) %}
+      <li><a class="row-link" href="{{ url_for('cell_line_detail', cell_line_id=item.cell_line.id) }}">
+        <span class="dot {{ item.level }}"></span>
+        <span class="name">{{ item.cell_line.name }}</span>
+        <span class="what" title="{{ item.text }}">{{ item.text }}</span>
+        <i class="fas fa-chevron-right go"></i>
+      </a></li>
+    {% endmacro %}
+    <ul class="db-list">{% for item in attention[:7] %}{{ att_row(item) }}{% endfor %}</ul>
+    {% if attention|length > 7 %}
+    <details class="db-more"><summary>Show {{ attention|length - 7 }} more</summary>
+      <ul class="db-list">{% for item in attention[7:] %}{{ att_row(item) }}{% endfor %}</ul>
+    </details>
+    {% endif %}
+    {% else %}
+    <div class="db-all-clear">
+      <div class="glyph"><i class="fas fa-check"></i></div>
+      <div><h3>All clear</h3><p>Every line is stocked, tested within 90 days and below passage 30.</p></div>
+    </div>
+    {% endif %}
+  </section>
+
+  <!-- ── Coming up: culture checks ── -->
+  <section class="db-panel compact">
+    <header><h2>Coming up</h2><span class="meta"><a href="{{ url_for('culture.cultures') }}">all cultures</a></span></header>
+    {% if tasks %}
+    <ul class="db-list">
+      {% for t in tasks %}
+      <li><a class="row-link" href="{{ url_for('culture.culture_detail', culture_id=t.culture.id) }}">
+        <span class="dot {{ t.state }}"></span>
+        <span class="name">{{ t.culture.cell_line.name }}</span>
+        <span class="what">{% if not t.due %}never checked{% elif t.state == 'bad' %}check overdue{% else %}next check{% endif %} · {{ t.culture.flask_type }}</span>
+        <span class="when">{% if t.due %}{{ 'today ' ~ t.due.strftime('%H:%M') if t.due.date() == now.date() else t.due.strftime('%d %b') }}{% else %}—{% endif %}</span>
+      </a></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="db-empty">{{ 'No culture checks scheduled.' if kpi.cultures else 'No cultures growing.' }}</div>
+    {% endif %}
+  </section>
+</div>
 
 <!-- ── Use over time · mycoplasma split ── -->
 <div class="db-row r-wide">
@@ -251,83 +307,11 @@
   </section>
 </div>
 
-<div class="db-grid">
-  <!-- ── Needs attention ── -->
-  <section class="db-panel">
-    <header>
-      {% if attention %}<span class="pulse-dot"></span>{% endif %}
-      <h2>Needs attention</h2>
-      <span class="meta">stock &lt; 3 · myco every 90 d · passage &gt; 30</span>
-    </header>
-    {% if attention %}
-    {% macro att_row(item) %}
-      <li><a class="row-link" href="{{ url_for('cell_line_detail', cell_line_id=item.cell_line.id) }}">
-        <span class="dot {{ item.level }}"></span>
-        <span class="name">{{ item.cell_line.name }}</span>
-        <span class="what" title="{{ item.text }}">{{ item.text }}</span>
-        <i class="fas fa-chevron-right go"></i>
-      </a></li>
-    {% endmacro %}
-    <ul class="db-list">{% for item in attention[:7] %}{{ att_row(item) }}{% endfor %}</ul>
-    {% if attention|length > 7 %}
-    <details class="db-more"><summary>Show {{ attention|length - 7 }} more</summary>
-      <ul class="db-list">{% for item in attention[7:] %}{{ att_row(item) }}{% endfor %}</ul>
-    </details>
-    {% endif %}
-    {% else %}
-    <div class="db-all-clear">
-      <div class="glyph"><i class="fas fa-check"></i></div>
-      <div><h3>All clear</h3><p>Every line is stocked, tested within 90 days and below passage 30.</p></div>
-    </div>
-    {% endif %}
-  </section>
-
-  <div class="db-side">
-    <!-- ── Coming up: culture checks ── -->
-    <section class="db-panel">
-      <header><h2>Coming up</h2><span class="meta"><a href="{{ url_for('culture.cultures') }}">all cultures</a></span></header>
-      {% if tasks %}
-      <ul class="db-list">
-        {% for t in tasks %}
-        <li><a class="row-link" href="{{ url_for('culture.culture_detail', culture_id=t.culture.id) }}">
-          <span class="dot {{ t.state }}"></span>
-          <span class="name">{{ t.culture.cell_line.name }}</span>
-          <span class="what">{% if not t.due %}never checked{% elif t.state == 'bad' %}check overdue{% else %}next check{% endif %} · {{ t.culture.flask_type }}</span>
-          <span class="when">{% if t.due %}{{ 'today ' ~ t.due.strftime('%H:%M') if t.due.date() == now.date() else t.due.strftime('%d %b') }}{% else %}—{% endif %}</span>
-        </a></li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      <div class="db-empty">{{ 'No culture checks scheduled.' if kpi.cultures else 'No cultures growing.' }}</div>
-      {% endif %}
-    </section>
-
-    <!-- ── Recent activity ── -->
-    <section class="db-panel">
-      <header><h2>Recent activity</h2><span class="meta">last 14 days</span></header>
-      {% if recent_logs %}
-      <ul class="db-list">
-        {% for log in recent_logs %}
-        <li><a class="row-link" href="{{ url_for('cell_line_detail', cell_line_id=log.cell_line_id) }}#usage">
-          <span class="dot idle"></span>
-          <span class="name">{{ log.cell_line.name }}</span>
-          <span class="what" title="{{ log.purpose }}">−{{ log.vials_used }} · {{ log.purpose }}</span>
-          <span class="when">{{ 'you' if log.user_id == current_user.id else log.user.username }} · {{ log.date.strftime('%d %b') }}</span>
-        </a></li>
-        {% endfor %}
-      </ul>
-      {% else %}
-      <div class="db-empty">No vials taken in the last two weeks.</div>
-      {% endif %}
-    </section>
-  </div>
-</div>
-
-<!-- ── Stock per line · freezer space ── -->
-<div class="db-row r-half">
+<!-- ── Stock per line · freezer space · recent activity ── -->
+<div class="db-row r-three">
   <section class="db-panel">
     <header><h2>Stock by line</h2><span class="meta">lowest first · <a href="{{ url_for('inventory.cell_lines', sort='stock') }}">all lines</a></span></header>
-    <ul class="meters">
+    <ul class="meters grow">
       {% for r in stock_rows %}
       <li><a href="{{ url_for('cell_line_detail', cell_line_id=r.cl.id) }}#inventory">
         <span class="nm" title="{{ r.cl.name }}">{{ r.cl.name }}<small>P{{ r.cl.passage_number }} · {{ r.cl.species }}</small></span>
@@ -341,9 +325,9 @@
   </section>
 
   <section class="db-panel">
-    <header><h2>Freezer space</h2><span class="meta">positions filled · <a href="{{ url_for('freezer_map') }}">freezer map</a></span></header>
+    <header><h2>{{ 'Your freezer space' if team_view else 'Freezer space' }}</h2><span class="meta">positions filled · <a href="{{ url_for('freezer_map') }}">freezer map</a></span></header>
     {% if freezers %}
-    <ul class="meters">
+    <ul class="meters grow">
       {% for f in freezers %}
       <li><a href="{{ url_for('freezer_map', freezer=f.freezer) }}">
         <span class="nm" title="{{ f.freezer }}">{{ f.freezer }}<small>{{ f.room }} · {{ f.boxes }} box{{ 'es' if f.boxes != 1 }}</small></span>
@@ -361,6 +345,25 @@
     </div>
     {% else %}
     <div class="db-empty">No boxes yet. <a href="{{ url_for('freezer_map') }}#new-box">Set up your first box</a> to see how full each freezer is.</div>
+    {% endif %}
+  </section>
+
+  <!-- ── Recent activity ── -->
+  <section class="db-panel compact">
+    <header><h2>Recent activity</h2><span class="meta">last 14 days</span></header>
+    {% if recent_logs %}
+    <ul class="db-list">
+      {% for log in recent_logs %}
+      <li><a class="row-link" href="{{ url_for('cell_line_detail', cell_line_id=log.cell_line_id) }}#usage">
+        <span class="dot idle"></span>
+        <span class="name">{{ log.cell_line.name }}</span>
+        <span class="what" title="{{ log.purpose }}">−{{ log.vials_used }} · {{ log.purpose }}</span>
+        <span class="when">{{ 'you' if log.user_id == current_user.id else log.user.username }} · {{ log.date.strftime('%d %b') }}</span>
+      </a></li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="db-empty">No vials taken in the last two weeks.</div>
     {% endif %}
   </section>
 </div>

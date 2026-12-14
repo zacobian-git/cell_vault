@@ -1,11 +1,12 @@
 """Shared helpers: access checks, stock maths, parsing and CSV responses."""
 import csv
 import io
+import os
 import re
 from datetime import datetime, timedelta
 from urllib.parse import urlparse
 
-from flask import make_response
+from flask import current_app, make_response
 from flask_login import current_user
 
 from core.db import db
@@ -28,6 +29,22 @@ def is_safe_redirect(target):
         return False
     parsed = urlparse(target)
     return not parsed.scheme and not parsed.netloc and target.startswith('/') and not target.startswith('//')
+
+
+def documents_folder():
+    """Documents live in their own sub-folder, apart from the public profile photos."""
+    folder = os.path.join(current_app.config['UPLOAD_FOLDER'], 'documents')
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+
+def document_path(name):
+    """Where a stored document file is: the documents folder, or the shared upload folder for
+    files uploaded before documents had their own folder."""
+    name = os.path.basename(name or '')
+    new = os.path.join(documents_folder(), name)
+    legacy = os.path.join(current_app.config['UPLOAD_FOLDER'], name)
+    return legacy if not os.path.exists(new) and os.path.exists(legacy) else new
 
 
 def workspace_user_ids_for(user):
@@ -134,9 +151,16 @@ def parse_rack_box(rack_shelf_box):
     return rack, box
 
 
+def csv_safe(value):
+    """Stop spreadsheet apps from running text that starts like a formula (CSV injection)."""
+    if isinstance(value, str) and value[:1] in ('=', '+', '-', '@', '\t', '\r'):
+        return "'" + value
+    return value
+
+
 def csv_response(rows, filename):
     buf = io.StringIO()
-    csv.writer(buf).writerows(rows)
+    csv.writer(buf).writerows([[csv_safe(v) for v in row] for row in rows])
     response = make_response(buf.getvalue())
     response.headers['Content-Disposition'] = f'attachment; filename={filename}'
     response.headers['Content-Type'] = 'text/csv; charset=utf-8'

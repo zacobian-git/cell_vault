@@ -34,7 +34,10 @@
                 </div>
             </form>
             <div class="text-center">
-                <p>Didn't receive the code? <a href="{{ url_for('resend_verification') }}">Resend verification code</a></p>
+                <form method="post" action="{{ url_for('resend_verification') }}" class="m-0">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <p>Didn't receive the code? <button type="submit" class="btn btn-link p-0 align-baseline">Resend verification code</button></p>
+                </form>
             </div>
         </div>
         <div class="auth-footer">

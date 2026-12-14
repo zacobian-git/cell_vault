@@ -9,7 +9,6 @@ import string
 from flask import url_for, current_app
 from markupsafe import escape
 from flask_mail import Mail, Message
-from itsdangerous import URLSafeTimedSerializer
 from datetime import datetime, timedelta
 from models import User, OTPVerification
 from core.db import db
@@ -170,82 +169,63 @@ def send_otp_email(user_email, otp, purpose='verification'):
         code=otp, footer='If you did not ask to reset your password, you can ignore this email - your password has not changed.')
 
 
-# Function to save OTP to database
+OTP_TTL_MINUTES = 10
+OTP_MAX_ATTEMPTS = 5          # wrong guesses before the code is thrown away
+OTP_RESEND_SECONDS = 60       # a new code at most once a minute per address
+
+
+def _otp_record(email, purpose):
+    return OTPVerification.query.filter(db.func.lower(OTPVerification.email) == (email or '').strip().lower(),
+                                        OTPVerification.purpose == purpose).first()
+
+
+def otp_cooldown_left(email, purpose='verification'):
+    """Seconds until another code may be sent to this address (0 = now)."""
+    rec = _otp_record(email, purpose)
+    if not rec or not rec.created_at:
+        return 0
+    left = OTP_RESEND_SECONDS - (datetime.utcnow() - rec.created_at).total_seconds()
+    return max(0, int(left))
+
+
 def save_otp(email, otp, purpose='verification'):
-    """Save OTP to database with expiration time"""
-    # Check if there's an existing OTP for this email and purpose
-    existing_otp = OTPVerification.query.filter_by(email=email, purpose=purpose).first()
-    
-    if existing_otp:
-        # Update existing OTP
-        existing_otp.otp = otp
-        existing_otp.created_at = datetime.utcnow()
-        existing_otp.expires_at = datetime.utcnow() + timedelta(minutes=10)
-    else:
-        # Create new OTP record
-        new_otp = OTPVerification(
-            email=email,
-            otp=otp,
-            purpose=purpose,
-            expires_at=datetime.utcnow() + timedelta(minutes=10)
-        )
-        db.session.add(new_otp)
-    
+    """Store a fresh code for this address (replacing any older one) with a clean attempt count."""
+    email = (email or '').strip().lower()
+    rec = _otp_record(email, purpose)
+    if rec is None:
+        rec = OTPVerification(email=email, purpose=purpose)
+        db.session.add(rec)
+    rec.otp = otp
+    rec.created_at = datetime.utcnow()
+    rec.expires_at = datetime.utcnow() + timedelta(minutes=OTP_TTL_MINUTES)
+    rec.attempts = 0
     db.session.commit()
     return True
 
-# Function to verify OTP
+
 def verify_otp(email, otp, purpose='verification'):
-    """Verify if OTP is valid and not expired"""
-    # Strip whitespace to handle accidental spaces from copy-paste or form input
-    otp = otp.strip() if otp else otp
-
-    otp_record = OTPVerification.query.filter_by(
-        email=email,
-        purpose=purpose
-    ).first()
-
-    if not otp_record:
+    """True if the code is right and still valid. Each wrong guess counts; after
+    OTP_MAX_ATTEMPTS the code is deleted and a new one has to be requested."""
+    otp = (otp or '').strip()
+    rec = _otp_record(email, purpose)
+    if not rec:
         return False
-
-    # Compare OTP value separately (case-insensitive strip for safety)
-    if not otp or not secrets.compare_digest(otp_record.otp.strip(), otp):
-        return False
-
-    # Parse expires_at to datetime if SQLite returned it as a string
-    expires_at = otp_record.expires_at
-    if isinstance(expires_at, str):
+    expires_at = rec.expires_at
+    if isinstance(expires_at, str):          # SQLite can hand back strings
         try:
             expires_at = datetime.strptime(expires_at, '%Y-%m-%d %H:%M:%S.%f')
         except ValueError:
             expires_at = datetime.strptime(expires_at, '%Y-%m-%d %H:%M:%S')
-
-    # Check if OTP is expired
-    if datetime.utcnow() > expires_at:
+    if datetime.utcnow() > expires_at or (rec.attempts or 0) >= OTP_MAX_ATTEMPTS:
+        db.session.delete(rec)
+        db.session.commit()
         return False
-
-    # If verification successful, delete the OTP record
-    db.session.delete(otp_record)
+    if not otp or not secrets.compare_digest(rec.otp.strip(), otp):
+        rec.attempts = (rec.attempts or 0) + 1
+        if rec.attempts >= OTP_MAX_ATTEMPTS:
+            db.session.delete(rec)
+        db.session.commit()
+        return False
+    db.session.delete(rec)
     db.session.commit()
-
     return True
-
-# Function to generate token for email verification
-def generate_confirmation_token(email):
-    """Generate a secure token for email verification"""
-    serializer = URLSafeTimedSerializer(os.environ.get('SECRET_KEY', 'dev_key_for_cell_vault'))
-    return serializer.dumps(email, salt=os.environ.get('SECURITY_PASSWORD_SALT', 'email-confirm-salt'))
-
-# Function to confirm token for email verification
-def confirm_token(token, expiration=3600):
-    """Confirm the token for email verification"""
-    serializer = URLSafeTimedSerializer(os.environ.get('SECRET_KEY', 'dev_key_for_cell_vault'))
-    try:
-        email = serializer.loads(
-            token,
-            salt=os.environ.get('SECURITY_PASSWORD_SALT', 'email-confirm-salt'),
-            max_age=expiration
-        )
-        return email
-    except Exception:
-        return False
