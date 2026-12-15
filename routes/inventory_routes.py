@@ -15,7 +15,7 @@ from core.helpers import (is_safe_redirect, workspace_user_ids_for, can_view_cel
                           normalize_position, position_taken, box_size_of, remember_places, csv_response, can_act, can_delete_cell_line, LOW_STOCK_THRESHOLD, HIGH_PASSAGE,
                           document_path)
 from models import CellLine, StorageLocation, Batch, Document, User
-from core.plans import requires_feature, cell_lines_left, cell_line_limit, effective_plan, PLANS
+from core.plans import requires_feature, cell_lines_left, cell_line_limit, has_feature, redirect_to_upgrade
 
 inventory_bp = Blueprint('inventory', __name__)
 
@@ -92,6 +92,8 @@ def cell_lines():
     rows.sort(key=SORTS[sort], reverse=desc)
 
     if request.args.get('format') == 'csv':
+        if not has_feature(current_user, 'export'):
+            return redirect_to_upgrade('export')
         out = [['Name', 'Owner', 'Species', 'Cell type', 'Source', 'Passage', 'Vials in stock', 'Vials used',
                 'Positions', 'Mycoplasma status', 'Last mycoplasma test']]
         out += [[r['cl'].name, r['owner'], r['cl'].species, r['cl'].cell_type, r['cl'].source, r['cl'].passage_number,
@@ -147,8 +149,8 @@ def _import_rows(reader):
 
         cl = existing.get(name.lower())
         if cl is None and lines_left is not None and lines_left <= 0:
-            errors.append((n, f'{name}: not imported. The {PLANS[effective_plan(current_user)]["name"]} plan allows '
-                              f'{cell_line_limit(current_user)} cell lines; upgrade to Lab for unlimited lines.'))
+            errors.append((n, f'{name}: not imported. Your account includes up to '
+                              f'{cell_line_limit(current_user)} cell lines; upgrade your plan or contact us for more.'))
             continue
         if cl is None:
             if lines_left is not None:
@@ -222,6 +224,7 @@ def _import_rows(reader):
 
 @inventory_bp.route('/cell-lines/import', methods=['GET', 'POST'])
 @login_required
+@requires_feature('import')
 def import_cell_lines():
     result = None
     if request.method == 'POST':

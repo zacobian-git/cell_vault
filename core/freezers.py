@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from core.db import db
 from core.helpers import workspace_user_ids_for
-from core.plans import PLANS, own_plan
+from core.plans import account_features, feature_blocked
 from models import FreezerReading, FreezerUnit, StorageLocation, StoragePlace, User, Workspace, WorkspaceMember
 
 # kind: (label, default "too warm" limit in °C, default lowest LN2 level in %)
@@ -55,12 +55,14 @@ def fmt_ln2(v, unit):
 # ---------------------------------------------------------------------------
 
 def _lab_has_monitoring(owner):
-    return 'monitoring' in PLANS[own_plan(owner)]['features']
+    return 'monitoring' in account_features(owner)
 
 
 def labs_for(user):
     """Lab owners whose freezers `user` may see and log: their own lab and the workspaces they belong to,
     each only while that lab's plan includes freezer logs."""
+    if feature_blocked(user, 'monitoring'):
+        return []
     owners = [user]
     rows = db.session.query(Workspace.owner_id).join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id) \
         .filter(WorkspaceMember.user_id == user.id, Workspace.owner_id != user.id).distinct()

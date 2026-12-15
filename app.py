@@ -15,6 +15,10 @@ from datetime import datetime, timedelta
 from core.forms import ResetPasswordForm, password_strength, password_problem
 from core.email_utils import generate_otp, send_otp_email, save_otp, verify_otp, otp_cooldown_left
 from core.ratelimit import too_many, client_ip
+from core import totp
+from core.superadmin import (ActionError, IMPERSONATOR_KEY, audit, block_reason, create_super_admin,
+                             stop_impersonation)
+from core.enforcement import enforce_account_state, clear_auth_session, PASSWORD_RESET_MESSAGE
 from core.db import db
 from core.config import Config
 from core.growth import growth_summary, chart_data, format_cells
@@ -22,7 +26,8 @@ from core.freezers import alerts_for as freezer_alerts
 from core.lineage import (RELATIONS, RELATION_SHORT, parent_choices, current_parent, read_parent_form, apply_parent,
                           remove_links_for, family)
 from core.plans import (requires_feature, cell_lines_left, cell_line_limit, effective_plan, has_feature, PLANS,
-                         plan_context, grant_plan, own_plan, PLAN_ORDER)
+                         plan_context, platform_context, grant_plan, own_plan, PLAN_ORDER)
+from core.platform_settings import setting
 from core.helpers import (is_safe_redirect, workspace_user_ids_for, can_view_cell_line, has_workspace_permission_on,
                           vial_totals, usage_totals, deduct_vials, parse_rack_box, csv_response, normalize_position,
                           position_taken, attention_items, can_act, can_delete_cell_line, cell_line_permissions, LOW_STOCK_THRESHOLD,
@@ -66,11 +71,13 @@ from routes.freezer_routes import freezers_bp
 from routes.billing_routes import billing_bp, razorpay_webhook
 app.register_blueprint(billing_bp)
 app.register_blueprint(freezers_bp)
+from routes.superadmin_routes import superadmin_bp, impersonation_context
+app.register_blueprint(superadmin_bp)
 csrf.exempt(razorpay_webhook)          # Razorpay signs its webhooks instead
+app.context_processor(impersonation_context)
 app.context_processor(plan_context)
 app.add_template_filter(format_cells, 'cells')
-app.jinja_env.globals.update(PLAN_PRICES=__import__('core.plans', fromlist=['PRICES']).PRICES,
-                             PLAN_INFO=PLANS)
+app.context_processor(platform_context)          # PLAN_PRICES, PLAN_INFO, announcement, ...
 app.context_processor(inject_notification_data)
 
 try:
@@ -100,7 +107,24 @@ with app.app_context():
 
 def _add_missing_columns():
     """create_all() never alters existing tables: add columns introduced after a table was first made."""
-    wanted = {'otp_verification': [('attempts', 'INTEGER NOT NULL DEFAULT 0')]}
+    # Keep in step with migrations/2026_12_superadmin.sql and 2026_12_platform_controls.sql
+    false, true = ('FALSE', 'TRUE') if db.engine.dialect.name == 'postgresql' else ('0', '1')
+    wanted = {
+        'otp_verification': [('attempts', 'INTEGER NOT NULL DEFAULT 0')],
+        'user': [('is_banned', f'BOOLEAN NOT NULL DEFAULT {false}'),
+                 ('banned_reason', 'VARCHAR(255)'),
+                 ('last_login_at', 'TIMESTAMP'),
+                 ('must_reset_password', f'BOOLEAN NOT NULL DEFAULT {false}'),
+                 ('totp_secret', 'VARCHAR(64)'),
+                 ('cell_line_limit', 'INTEGER')],
+        'workspace': [('is_active', f'BOOLEAN NOT NULL DEFAULT {true}'),
+                      ('suspended_reason', 'VARCHAR(255)'),
+                      ('deleted_at', 'TIMESTAMP')],
+        'subscription': [('status', "VARCHAR(20) NOT NULL DEFAULT 'active'"),
+                         ('cancelled_at', 'TIMESTAMP')],
+        'payment': [('offer_id', 'INTEGER REFERENCES offer(id) ON DELETE SET NULL')],
+        'auto_renewal': [('offer_id', 'INTEGER REFERENCES offer(id) ON DELETE SET NULL')],
+    }
     try:
         inspector = db.inspect(db.engine)
         for table, columns in wanted.items():
@@ -110,7 +134,7 @@ def _add_missing_columns():
             for name, ddl in columns:
                 if name not in have:
                     with db.engine.begin() as conn:
-                        conn.execute(db.text(f'ALTER TABLE {table} ADD COLUMN {name} {ddl}'))
+                        conn.execute(db.text(f'ALTER TABLE "{table}" ADD COLUMN {name} {ddl}'))   # "user" is reserved in Postgres
                     app.logger.info('Added column %s.%s', table, name)
     except Exception as e:  # another worker added it first, or the DB is not reachable yet
         app.logger.warning('Column check skipped: %s', e)
@@ -145,6 +169,10 @@ def handle_too_many(e):
         return jsonify({'error': 'Too many attempts. Please wait a few minutes and try again.'}), 429
     flash('Too many attempts. Please wait a few minutes and try again.', 'danger')
     return redirect(url_for('login'))
+
+
+# Banned users, suspended organizations, super admins kept in their console (core/enforcement.py)
+app.before_request(enforce_account_state)
 
 
 @app.after_request
@@ -472,6 +500,9 @@ def register():
     """User registration"""
     if current_user.is_authenticated:
         return redirect(url_for('dashboard'))
+    if not setting('signups_open'):        # people invited to a workspace can still join (team.register_from_invitation)
+        flash('New sign-ups are closed at the moment. If your lab invited you, use the link in the invitation email.', 'info')
+        return redirect(url_for('login'))
 
     form = RegistrationForm()
     if request.method == 'POST' and too_many('register', client_ip(), 10, 3600):
@@ -539,7 +570,14 @@ def login():
         if too_many('login-ip', client_ip(), 30, 900) or too_many('login-email', _norm_email(form.email.data), 10, 900):
             abort(429)
         user = _user_by_email(form.email.data)
+        if user and user.must_reset_password:
+            flash(PASSWORD_RESET_MESSAGE, 'warning')
+            return redirect(url_for('forgot_password'))
         if user and check_password_hash(user.password, form.password.data):
+            blocked = block_reason(user)
+            if blocked:
+                flash(blocked, 'danger')
+                return render_template('login.html', title='Login', form=form)
             # Check if email is verified
             if not user.is_email_verified:
                 session['email_for_verification'] = user.email
@@ -556,22 +594,70 @@ def login():
                     flash('There was an issue sending the verification email. Please try again.', 'danger')
                     return redirect(url_for('login'))
             
+            next_page = request.args.get('next')
+            if user.is_super_admin:
+                if user.totp_secret:
+                    session['pending_2fa'] = {'uid': user.id, 'stamp': user.session_stamp(),
+                                              'remember': bool(form.remember.data),
+                                              'at': datetime.utcnow().timestamp()}
+                    return redirect(url_for('login_2fa'))
+                return _finish_super_admin_login(user, remember=form.remember.data, with_2fa=False)
+
+            session.pop(IMPERSONATOR_KEY, None)
             login_user(user, remember=form.remember.data)
+            user.last_login_at = datetime.utcnow()
+            db.session.commit()
             
             # Check if profile is complete
             if not user.full_name or not user.company or not user.designation:
                 flash('Please complete your profile to continue.', 'info')
                 return redirect(url_for('complete_profile'))
             
-            next_page = request.args.get('next')
             return redirect(next_page if is_safe_redirect(next_page) else url_for('dashboard'))
         else:
             flash('Login unsuccessful. Please check email and password.', 'danger')
     return render_template('login.html', title='Login', form=form)
 
+
+PENDING_2FA_SECONDS = 300
+
+
+def _finish_super_admin_login(user, remember, with_2fa):
+    clear_auth_session()
+    login_user(user, remember=remember)
+    user.last_login_at = datetime.utcnow()
+    audit('superadmin_login', 'user', user.id, actor=user, two_factor=with_2fa)
+    db.session.commit()
+    return redirect(url_for('superadmin.dashboard'))
+
+
+@app.route('/login/2fa', methods=['GET', 'POST'])
+def login_2fa():
+    """Second step for super admins with two-factor authentication on."""
+    pending = session.get('pending_2fa') or {}
+    user = db.session.get(User, pending.get('uid')) if pending.get('uid') else None
+    expired = datetime.utcnow().timestamp() - pending.get('at', 0) > PENDING_2FA_SECONDS
+    if (user is None or expired or not user.totp_secret or not user.is_super_admin
+            or not secrets.compare_digest(user.session_stamp(), pending.get('stamp', ''))):
+        session.pop('pending_2fa', None)
+        flash('Please sign in again.', 'warning')
+        return redirect(url_for('login'))
+    if request.method == 'POST':
+        if too_many('2fa-user', str(user.id), 5, 300) or too_many('2fa-ip', client_ip(), 20, 900):
+            session.pop('pending_2fa', None)
+            abort(429)
+        if totp.verify(user.totp_secret, request.form.get('code')):
+            return _finish_super_admin_login(user, remember=pending.get('remember', False), with_2fa=True)
+        flash('That code is not right. Use the newest code from your authenticator app.', 'danger')
+    return render_template('login_2fa.html', title='Two-factor authentication')
+
 @app.route('/logout', methods=['POST'])
 def logout():
+    if session.get(IMPERSONATOR_KEY) and stop_impersonation() is not None:
+        flash('Back to your super admin account.', 'success')
+        return redirect(url_for('superadmin.dashboard'))
     logout_user()
+    clear_auth_session()
     for key in list(session.keys()):
         if key == 'email_for_verification':
             session.pop(key)
@@ -685,6 +771,7 @@ def reset_password():
             if user:
                 hashed_password = generate_password_hash(form.password.data)
                 user.password = hashed_password
+                user.must_reset_password = False
                 db.session.commit()
                 
                 # Clear the session
@@ -875,8 +962,8 @@ def _save_cell_line(form, cell_line, plan, success_message):
 @login_required
 def new_cell_line():
     if cell_lines_left(current_user) == 0:
-        flash(f'The {PLANS[effective_plan(current_user)]["name"]} plan includes up to {cell_line_limit(current_user)} cell lines. '
-              'Upgrade to Lab to register more.', 'warning')
+        flash(f'Your account includes up to {cell_line_limit(current_user)} cell lines. '
+              'Upgrade your plan or contact us to register more.', 'warning')
         return redirect(url_for('billing.billing', need='lab'))
     form = CellLineForm()
     if request.method == 'POST':
@@ -1733,6 +1820,7 @@ def freezer_map():
 
 @app.route('/analytics')
 @login_required
+@requires_feature('analytics')
 def analytics():
     cell_lines = CellLine.query.filter(CellLine.user_id.in_(workspace_user_ids_for(current_user))).all()
     
@@ -1755,6 +1843,7 @@ def analytics():
 
 @app.route('/export/analytics/csv')
 @login_required
+@requires_feature('export')
 def export_analytics_csv():
     cell_lines = CellLine.query.filter(CellLine.user_id.in_(workspace_user_ids_for(current_user))).all()
     ids = [cl.id for cl in cell_lines]
@@ -1765,6 +1854,7 @@ def export_analytics_csv():
 
 @app.route('/export/csv')
 @login_required
+@requires_feature('export')
 def export_csv():
     cell_lines = CellLine.query.filter(CellLine.user_id.in_(workspace_user_ids_for(current_user))).all()
     ids = [cl.id for cl in cell_lines]
@@ -1890,6 +1980,24 @@ def send_test_email_command(to):
     print('Sent - check the inbox (and spam folder).' if ok else 'FAILED - see the error above.')
 
 
+@app.cli.command('create-superadmin')
+@click.argument('email')
+def create_superadmin_command(email):
+    """Create a platform super admin (prompts for the password):  flask --app app create-superadmin you@company.com
+
+    This is the only way to create one; registration and every web form refuse to."""
+    password = click.prompt('Password', hide_input=True, confirmation_prompt=True)
+    problem = password_problem(password) or (None if len(password) >= 12 else 'Use at least 12 characters for a super admin.')
+    if problem:
+        raise click.ClickException(problem)
+    try:
+        user = create_super_admin(email, password)
+    except ActionError as e:
+        raise click.ClickException(str(e))
+    click.echo(f'Super admin {user.email} created (username {user.username}). Sign in at /login, then open '
+               f'/superadmin/security to turn on two-factor authentication.')
+
+
 @app.cli.command('set-plan')
 @click.argument('email')
 @click.argument('plan', type=click.Choice(PLAN_ORDER))
@@ -1899,10 +2007,13 @@ def set_plan_command(email, plan, days):
     user = User.query.filter(db.func.lower(User.email) == email.strip().lower()).first()
     if not user:
         raise click.ClickException(f'No account with email {email}')
+    if user.is_super_admin:
+        raise click.ClickException('Super admin accounts have no plan.')
     sub = user.subscription or Subscription(user_id=user.id)
     db.session.add(sub)
     sub.plan = plan
     sub.expires_at = None if plan == 'bench' or days == 0 else datetime.utcnow() + timedelta(days=days)
+    sub.status, sub.cancelled_at = 'active', None
     db.session.commit()
     until = 'no end date' if sub.expires_at is None else f'until {sub.expires_at:%d %b %Y}'
     print(f'{user.email}: {PLANS[plan]["name"]} plan, {until}')

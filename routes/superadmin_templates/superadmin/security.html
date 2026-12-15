@@ -1,0 +1,35 @@
+{% extends 'superadmin/base.html' %}
+{% from 'superadmin/_macros.html' import csrf %}
+{% block title %}Security{% endblock %}
+{% block content %}
+<span class="eyebrow">Your account</span>
+<h1>Two-factor authentication</h1>
+<p class="sub">A code from an authenticator app (Google Authenticator, 1Password, Authy…) on top of your password.</p>
+
+<section class="panel" style="max-width:640px">
+  {% if enabled %}
+    <p><span class="chip ok">On</span> You are asked for a code every time you sign in.</p>
+    <form method="post" action="{{ url_for('superadmin.security_disable') }}" class="filters"
+          data-confirm="Turn off two-factor authentication? Your account will be protected by the password alone.">
+      {{ csrf() }}
+      <label>Current code<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
+      <button class="btn ghost-danger" type="submit">Turn off 2FA</button>
+    </form>
+  {% else %}
+    <p><span class="chip warn">Off</span> Strongly recommended for super admin accounts.</p>
+    <ol style="padding-left:18px">
+      <li>Scan this code with your authenticator app.</li>
+      <li>Enter the 6-digit code it shows to confirm.</li>
+    </ol>
+    <div style="display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin:14px 0">
+      <div style="width:180px;height:180px;background:#fff;padding:8px;border:1px solid var(--rule);border-radius:8px">{{ qr }}</div>
+      <div><div class="muted">Or type this key</div><div class="mono" style="word-break:break-all;max-width:300px">{{ secret }}</div></div>
+    </div>
+    <form method="post" class="filters">
+      {{ csrf() }}
+      <label>Code from the app<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required autofocus></label>
+      <button class="btn primary" type="submit">Turn on 2FA</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

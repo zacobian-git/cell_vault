@@ -1,0 +1,23 @@
+{% macro pager(page, endpoint) -%}
+  {% if page.pages > 1 %}
+  <div class="pager">
+    <span>Page {{ page.page }} of {{ page.pages }} · {{ page.total }} total</span>
+    <span>
+      {% set args = request.args.to_dict() %}
+      {% if page.has_prev %}{% set _ = args.update({'page': page.prev_num}) %}<a class="btn" href="{{ url_for(endpoint, **args) }}">← Previous</a>{% endif %}
+      {% if page.has_next %}{% set _ = args.update({'page': page.next_num}) %}<a class="btn" href="{{ url_for(endpoint, **args) }}">Next →</a>{% endif %}
+    </span>
+  </div>
+  {% elif page.total %}
+  <div class="pager"><span>{{ page.total }} total</span></div>
+  {% endif %}
+{%- endmacro %}
+
+{% macro sub_chip(status) -%}
+  {%- set cls = {'active': 'ok', 'past_due': 'warn', 'cancelled': 'bad', 'expired': 'warn'}.get(status, '') -%}
+  <span class="chip {{ cls }}">{{ {'none': 'free', 'past_due': 'past due'}.get(status, status) }}</span>
+{%- endmacro %}
+
+{% macro csrf() -%}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{%- endmacro %}
+
+{% macro when(dt) -%}{{ dt.strftime('%d %b %Y, %H:%M') if dt else '—' }}{%- endmacro %}

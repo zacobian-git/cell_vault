@@ -1,0 +1,41 @@
+{% extends 'superadmin/base.html' %}
+{% from 'superadmin/_macros.html' import csrf %}
+{% block title %}Pricing{% endblock %}
+{% block content %}
+<span class="eyebrow">Platform</span>
+<h1>Pricing</h1>
+<p class="sub">Used by the home page, the billing page and checkout as soon as you save.</p>
+
+<form method="post" data-confirm="Save these prices and limits? New checkouts use them immediately.">
+  {{ csrf() }}
+  <section class="panel">
+    <h2>Price per month</h2>
+    <p class="muted">Whole rupees and dollars, before GST. Yearly plans are charged 12 × the yearly price up front. Customers who already renew automatically keep paying the amount they agreed to.</p>
+    <table>
+      <thead><tr><th>Plan</th>{% for cur in currencies %}<th>{{ cur }}, paid monthly</th><th>{{ cur }}, paid yearly</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for plan, by_currency in current.items() %}
+        <tr><td><b>{{ PLANS[plan].name }}</b></td>
+        {% for cur in currencies %}{% for period in ('month', 'year') %}
+          <td><input type="number" name="{{ plan }}_{{ cur }}_{{ period }}" min="1" max="1000000" required value="{{ by_currency[cur][period] }}" style="width:110px"
+                     aria-label="{{ PLANS[plan].name }}, {{ cur }}, paid {{ period }}ly">
+            <div class="muted">default {{ defaults[plan][cur][period] }}</div></td>
+        {% endfor %}{% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Free trial and free plan</h2>
+    <div class="filters" style="margin:0">
+      <label>Free trial of Lab
+        <select name="trial_enabled"><option value="1" {{ 'selected' if trial_enabled }}>Available</option><option value="0" {{ 'selected' if not trial_enabled }}>Switched off</option></select></label>
+      <label>Trial length (days)<input type="number" name="trial_days" min="1" max="365" required value="{{ trial_days }}"></label>
+      <label>Cell lines on the free Bench plan<input type="number" name="bench_cell_lines" min="1" max="10000" required value="{{ bench_cell_lines }}"></label>
+    </div>
+    <p class="muted">Trials that are already running keep their end date. Lowering the Bench limit removes nothing; accounts over it just can't add more.</p>
+  </section>
+  <button class="btn primary" type="submit">Save pricing</button>
+</form>
+{% endblock %}

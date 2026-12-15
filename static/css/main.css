@@ -920,3 +920,12 @@ dl.spec-list dd { margin: 0; border-bottom: 1px dotted var(--rule); padding-bott
 .db-fz span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .db-fz .go { opacity: .6; font-size: .75rem; }
 .db-fz.more { justify-content: center; background: transparent; border-style: dashed; }
+
+/* Super admin "log in as" banner (templates/base.html) */
+.impersonation-bar { position: sticky; top: 0; z-index: 1050; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 10px 24px; background: var(--tape); color: #fff; font-size: .9rem; }
+.impersonation-bar span { flex: 1; min-width: 220px; }
+.impersonation-bar button { background: #fff; color: var(--tape-2); border: 0; border-radius: 6px; padding: 6px 14px;
+  font: inherit; font-weight: 600; cursor: pointer; }
+.impersonation-bar button:hover { background: var(--tape-soft); }
+.plan-status-bar { display: flex; gap: 10px; align-items: flex-start; }

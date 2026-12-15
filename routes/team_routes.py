@@ -69,6 +69,8 @@ class InviteUserForm(FlaskForm):
         workspace_id = request.view_args.get('workspace_id')
         email.data = (email.data or '').strip().lower()
         user = User.query.filter(db.func.lower(User.email) == email.data).first()
+        if user and user.is_super_admin:
+            raise ValidationError('This address can\'t be invited to a workspace.')
         
         if user:
             member = WorkspaceMember.query.filter_by(
@@ -860,7 +862,9 @@ def add_member(workspace_id):
         if not _re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', email):
             errors['email'] = 'Enter a valid email address.'
         user = User.query.filter(db.func.lower(User.email) == email).first() if 'email' not in errors else None
-        if user and WorkspaceMember.query.filter_by(workspace_id=workspace_id, user_id=user.id).first():
+        if user and user.is_super_admin:
+            errors['email'] = "This address can't be added to a workspace."
+        elif user and WorkspaceMember.query.filter_by(workspace_id=workspace_id, user_id=user.id).first():
             errors['email'] = 'That person is already a member of this workspace.'
 
         temp_password = None
@@ -988,7 +992,8 @@ def accept_invitation(token):
     user.role_id = invitation.role_id
 
     role = Role.query.get(invitation.role_id)
-    user.role = role.name
+    if not user.is_super_admin:              # a platform super admin keeps their role
+        user.role = role.name
 
     db.session.flush()
     set_member_permissions(current_user.id, invitation.workspace_id, invitation_permissions(invitation))
@@ -1069,7 +1074,8 @@ def register_from_invitation(token):
         
         # Get the role name and update user's role
         role = Role.query.get(invitation.role_id)
-        user.role = role.name
+        if not user.is_super_admin:
+            user.role = role.name
         
         set_member_permissions(user.id, invitation.workspace_id, invitation_permissions(invitation))
 

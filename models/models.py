@@ -4,6 +4,8 @@ from flask_login import UserMixin
 from core.db import db
 import uuid
 
+SUPER_ADMIN_ROLE = 'super_admin'
+
 
 # ---------------------------------------------------------------------------
 # Role & Permission
@@ -80,6 +82,13 @@ class User(db.Model, UserMixin):
     designation       = db.Column(db.String(100), nullable=True)
     address           = db.Column(db.Text, nullable=True)
     is_admin          = db.Column(db.Boolean, default=False)
+    # Platform control (super admin) - see core/superadmin.py
+    is_banned           = db.Column(db.Boolean, default=False, nullable=False, server_default='0')
+    banned_reason       = db.Column(db.String(255), nullable=True)
+    last_login_at       = db.Column(db.DateTime, nullable=True)
+    must_reset_password = db.Column(db.Boolean, default=False, nullable=False, server_default='0')
+    totp_secret         = db.Column(db.String(64), nullable=True)    # set = 2FA on (super admins only)
+    cell_line_limit     = db.Column(db.Integer, nullable=True)       # None = the plan's limit, 0 = unlimited
 
     # Relationships
     cell_lines        = db.relationship('CellLine',         backref='owner',  lazy=True, cascade='all, delete-orphan')
@@ -104,6 +113,11 @@ class User(db.Model, UserMixin):
 
     def get_id(self):
         return f'{self.id}:{self.session_stamp()}'
+
+    @property
+    def is_super_admin(self):
+        """Platform operator: belongs to no workspace and is created only by `flask create-superadmin`."""
+        return self.role == SUPER_ADMIN_ROLE
 
     def is_workspace_admin(self, workspace_id):
         if self.is_admin:
@@ -141,6 +155,10 @@ class Workspace(db.Model):
     owner_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
     created_at  = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at  = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    # Set by a super admin. A suspended workspace blocks its owner; a deleted one is hidden (soft delete).
+    is_active        = db.Column(db.Boolean, default=True, nullable=False, server_default='1')
+    suspended_reason = db.Column(db.String(255), nullable=True)
+    deleted_at       = db.Column(db.DateTime, nullable=True)
 
     members       = db.relationship('WorkspaceMember', backref='workspace', lazy=True, cascade='all, delete-orphan')
     invitations   = db.relationship('Invitation',      backref='workspace', lazy=True, cascade='all, delete-orphan')
@@ -530,6 +548,8 @@ class Subscription(db.Model):
     plan       = db.Column(db.String(20), nullable=False, default='bench')   # 'bench' | 'lab' | 'core'
     expires_at = db.Column(db.DateTime, nullable=True)                       # None = never expires
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    status       = db.Column(db.String(20), nullable=False, default='active', server_default='active')  # active | cancelled | past_due
+    cancelled_at = db.Column(db.DateTime, nullable=True)
 
     user = db.relationship('User', backref=db.backref('subscription', uselist=False, cascade='all, delete-orphan'))
 
@@ -559,7 +579,9 @@ class Payment(db.Model):
     razorpay_subscription_id = db.Column(db.String(64), nullable=True, index=True)   # set for auto-renew charges
     invoice_number      = db.Column(db.String(30), unique=True, nullable=True)
     invoice_data        = db.Column(db.Text, nullable=True)   # JSON snapshot of seller, buyer and tax split at issue
+    offer_id            = db.Column(db.Integer, db.ForeignKey('offer.id', ondelete='SET NULL'), nullable=True)
 
+    offer = db.relationship('Offer')
     user = db.relationship('User', backref=db.backref('payments', lazy=True, cascade='all, delete-orphan'))
 
     def __repr__(self):
@@ -676,6 +698,7 @@ class AutoRenewal(db.Model):
     status                   = db.Column(db.String(20), nullable=False, default='created')  # created|active|halted|cancelled|completed
     created_at               = db.Column(db.DateTime, default=datetime.utcnow)
     cancelled_at             = db.Column(db.DateTime, nullable=True)
+    offer_id                 = db.Column(db.Integer, db.ForeignKey('offer.id', ondelete='SET NULL'), nullable=True)
 
 
 class RazorpayPlanRef(db.Model):
@@ -690,6 +713,81 @@ class RazorpayPlanRef(db.Model):
     amount           = db.Column(db.Integer, nullable=False)
     razorpay_plan_id = db.Column(db.String(64), nullable=False)
     created_at       = db.Column(db.DateTime, default=datetime.utcnow)
+
+
+class PlatformSetting(db.Model):
+    """One platform-wide setting changed from the super admin console (see core/platform_settings.py)."""
+    __tablename__ = 'platform_setting'
+
+    key        = db.Column(db.String(50), primary_key=True)
+    value      = db.Column(db.Text, nullable=False)            # JSON
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class FeatureOverride(db.Model):
+    """A feature switched on or off for one account, whatever its plan says."""
+    __tablename__ = 'feature_override'
+    __table_args__ = (db.UniqueConstraint('user_id', 'feature', name='uq_feature_override'),)
+
+    id         = db.Column(db.Integer, primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    feature    = db.Column(db.String(30), nullable=False)
+    enabled    = db.Column(db.Boolean, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=True)         # None = until changed
+
+
+class Offer(db.Model):
+    """A percentage discount, for everyone or for chosen accounts. Applied automatically at checkout."""
+    __tablename__ = 'offer'
+
+    id         = db.Column(db.Integer, primary_key=True)
+    title      = db.Column(db.String(100), nullable=False)
+    percent    = db.Column(db.Integer, nullable=False)
+    plan       = db.Column(db.String(20), nullable=True)       # None = any paid plan
+    period     = db.Column(db.String(10), nullable=True)       # None = monthly and yearly
+    recurring  = db.Column(db.Boolean, nullable=False, default=False)   # False = one payment per account
+    everyone   = db.Column(db.Boolean, nullable=False, default=False)   # False = only the recipients
+    max_users  = db.Column(db.Integer, nullable=True)          # how many accounts may use it
+    ends_at    = db.Column(db.DateTime, nullable=True)
+    is_active  = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    recipients = db.relationship('OfferRecipient', backref='offer', cascade='all, delete-orphan')
+
+    @property
+    def last_day(self):
+        """ends_at is the midnight after the last day; this is the day to show."""
+        return self.ends_at - timedelta(days=1) if self.ends_at else None
+
+
+class OfferRecipient(db.Model):
+    __tablename__ = 'offer_recipient'
+    __table_args__ = (db.UniqueConstraint('offer_id', 'user_id', name='uq_offer_recipient'),)
+
+    id       = db.Column(db.Integer, primary_key=True)
+    offer_id = db.Column(db.Integer, db.ForeignKey('offer.id', ondelete='CASCADE'), nullable=False)
+    user_id  = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+
+    user = db.relationship('User')
+
+
+class AuditLog(db.Model):
+    """Every action a super admin takes. Rows are never edited or deleted by the app."""
+    __tablename__ = 'audit_log'
+
+    id          = db.Column(db.Integer, primary_key=True)
+    actor_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True, index=True)
+    action      = db.Column(db.String(50), nullable=False, index=True)
+    target_type = db.Column(db.String(30), nullable=True)      # 'user' | 'workspace' | 'subscription'
+    target_id   = db.Column(db.Integer, nullable=True)
+    details     = db.Column(db.Text, nullable=True)            # JSON
+    ip_address  = db.Column(db.String(45), nullable=True)
+    created_at  = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    actor = db.relationship('User', foreign_keys=[actor_id])
+
+    def __repr__(self):
+        return f"<AuditLog {self.action} {self.target_type}={self.target_id}>"
 
 
 class InvoiceCounter(db.Model):

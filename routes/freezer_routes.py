@@ -8,7 +8,7 @@ from core.db import db
 from core.freezers import (KINDS, LN2_RANGE, TEMP_RANGE, can_manage_unit, can_see_unit, check_reading, fmt_ln2, fmt_temp,
                            labs_for, parse_number, status, sync_units)
 from core.helpers import csv_response, is_safe_redirect
-from core.plans import has_feature, redirect_to_upgrade
+from core.plans import has_feature, redirect_to_upgrade, requires_feature
 from models import FreezerReading, FreezerUnit, User
 
 freezers_bp = Blueprint('freezers', __name__, url_prefix='/freezers')
@@ -241,6 +241,7 @@ def _cell(text):
 
 @freezers_bp.route('/<int:unit_id>/export.csv')
 @login_required
+@requires_feature('export')
 def export(unit_id):
     unit = _unit_or_404(unit_id)
     people = {u.id: (u.full_name or u.username) for u in User.query.filter(

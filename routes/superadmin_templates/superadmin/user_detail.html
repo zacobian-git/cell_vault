@@ -1,0 +1,144 @@
+{% extends 'superadmin/base.html' %}
+{% from 'superadmin/_macros.html' import sub_chip, csrf, when %}
+{% block title %}{{ user.email }}{% endblock %}
+{% block content %}
+<span class="eyebrow"><a href="{{ url_for('superadmin.users') }}">Users</a> / #{{ user.id }}</span>
+<h1>{{ user.full_name or user.username }}
+  {% if user.is_super_admin %}<span class="chip dark">super admin</span>{% endif %}
+  {% if user.is_banned %}<span class="chip bad">banned</span>{% endif %}</h1>
+<p class="sub">{{ user.email }}{% if user.company %} · {{ user.company }}{% endif %}{% if user.designation %} · {{ user.designation }}{% endif %}</p>
+
+{% if user.is_banned %}<div class="flash danger">Banned: {{ user.banned_reason }}</div>{% endif %}
+{% if user.must_reset_password %}<div class="flash warning">Must set a new password with "Forgot password" before signing in.</div>{% endif %}
+
+<div class="grid g2">
+  <div>
+    <section class="panel">
+      <h2>Account</h2>
+      <dl class="facts">
+        <dt>Username</dt><dd class="mono">{{ user.username }}</dd>
+        <dt>Role</dt><dd>{{ (user.role or 'member').replace('_', ' ') }}</dd>
+        <dt>Email verified</dt><dd>{{ 'Yes' if user.is_email_verified else 'No' }}</dd>
+        <dt>Joined</dt><dd>{{ when(user.date_joined) }}</dd>
+        <dt>Last sign-in</dt><dd>{{ when(user.last_login_at) }}</dd>
+        {% if not user.is_super_admin %}
+        <dt>Plan</dt><dd>{{ PLANS[plan].name }} {{ sub_chip(status) }}
+          {% if user.subscription and user.subscription.expires_at %}<span class="muted">until {{ user.subscription.expires_at.strftime('%d %b %Y') }}</span>{% endif %}</dd>
+        <dt>Owns</dt><dd>{{ counts.cell_lines }} cell lines · {{ counts.vials }} vial positions · {{ counts.documents }} documents</dd>
+        {% else %}
+        <dt>2FA</dt><dd>{{ 'On' if user.totp_secret else 'Off' }}</dd>
+        {% endif %}
+      </dl>
+    </section>
+
+    {% if not protected %}{% include 'superadmin/_user_controls.html' %}{% endif %}
+
+    <section class="panel">
+      <h2>Organizations</h2>
+      {% if workspaces %}
+      <table>
+        <thead><tr><th>Organization</th><th>Role</th><th>State</th></tr></thead>
+        <tbody>
+        {% for row in workspaces %}
+          <tr><td><a href="{{ url_for('superadmin.org_detail', workspace_id=row.ws.id) }}">{{ row.ws.name }}</a></td>
+              <td><span class="chip {{ 'dark' if row.role == 'owner' }}">{{ row.role }}</span></td>
+              <td>{% if row.ws.deleted_at %}<span class="chip bad">deleted</span>{% elif not row.ws.is_active %}<span class="chip bad">suspended</span>{% else %}<span class="chip ok">active</span>{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p class="empty">Not part of any organization (works on their own).</p>{% endif %}
+    </section>
+
+    {% if renewals %}
+    <section class="panel">
+      <h2>Auto-renewals</h2>
+      <table>
+        <thead><tr><th>Plan</th><th>Razorpay id</th><th>Status</th><th>Created</th></tr></thead>
+        <tbody>
+        {% for r in renewals %}
+          <tr><td>{{ PLANS[r.plan].name if r.plan in PLANS else r.plan }} / {{ r.period }}</td><td class="mono">{{ r.razorpay_subscription_id }}</td>
+              <td><span class="chip {{ 'ok' if r.status == 'active' else ('bad' if r.status == 'cancelled' else '') }}">{{ r.status }}</span></td>
+              <td class="muted">{{ when(r.created_at) }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endif %}
+
+    <section class="panel">
+      <h2>Console history</h2>
+      {% if history %}
+      <table>
+        <tbody>
+        {% for a in history %}
+          <tr><td>{{ AUDIT_ACTIONS.get(a.action, a.action) }}</td><td class="muted">{{ a.actor.email if a.actor else '—' }}</td><td class="muted">{{ when(a.created_at) }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}<p class="empty">No console actions on this account.</p>{% endif %}
+    </section>
+  </div>
+
+  <aside>
+    {% if protected %}
+    <section class="panel">
+      <h2>Actions</h2>
+      <p class="muted">{{ 'This is your account.' if user.id == current_user.id else 'Super admin accounts' }} can't be banned, reset or impersonated from the console.</p>
+    </section>
+    {% else %}
+    {% set back = url_for('superadmin.user_detail', user_id=user.id) %}
+    <section class="panel">
+      <h2>Account</h2>
+      <div class="actions">
+        <div class="action">
+          <b>Log in as this user</b><p class="hint">Opens the app as {{ user.email }} with a banner to come back. Start and end are logged.</p>
+          <form method="post" action="{{ url_for('superadmin.impersonate', user_id=user.id) }}" data-confirm="Sign in as {{ user.email }}?">
+            {{ csrf() }}<button class="btn" type="submit"{% if user.is_banned %} disabled title="Unban first"{% endif %}><i class="fas fa-user-secret"></i> Log in as</button></form>
+        </div>
+        <div class="action">
+          <b>Force password reset</b><p class="hint">Signs them out everywhere. They must choose a new password with "Forgot password".</p>
+          <form method="post" action="{{ url_for('superadmin.user_force_reset', user_id=user.id) }}"
+                data-confirm="Force {{ user.email }} to reset their password? They are signed out everywhere.">
+            {{ csrf() }}<button class="btn" type="submit">Force reset</button></form>
+        </div>
+        <div class="action">
+          <b>Send a message</b><p class="hint">Appears in their notifications in the app. No email is sent.</p>
+          <form method="post" action="{{ url_for('superadmin.user_message', user_id=user.id) }}" data-confirm="Send this message to {{ user.email }}?">
+            {{ csrf() }}<input type="text" name="message" required maxlength="500" placeholder="Message">
+            <button class="btn" type="submit">Send</button></form>
+        </div>
+        {% if not user.is_email_verified %}
+        <div class="action">
+          <b>Verify email</b><p class="hint">For someone who never got the code. Only if you know the address is theirs.</p>
+          <form method="post" action="{{ url_for('superadmin.user_verify_email', user_id=user.id) }}" data-confirm="Mark {{ user.email }} as verified?">
+            {{ csrf() }}<button class="btn" type="submit">Mark as verified</button></form>
+        </div>
+        {% endif %}
+        {% if user.is_banned %}
+        <div class="action">
+          <b>Unban</b>
+          <form method="post" action="{{ url_for('superadmin.user_unban', user_id=user.id) }}" data-confirm="Unban {{ user.email }}?">
+            {{ csrf() }}<button class="btn primary" type="submit">Unban</button></form>
+        </div>
+        {% else %}
+        <div class="action">
+          <b>Ban</b><p class="hint">Signs them out now and blocks sign-in. Their data is kept.</p>
+          <form method="post" action="{{ url_for('superadmin.user_ban', user_id=user.id) }}"
+                data-confirm="Ban {{ user.email }}? They are signed out immediately.">
+            {{ csrf() }}<input type="text" name="reason" required maxlength="255" placeholder="Reason (shown to the user)">
+            <button class="btn danger" type="submit">Ban</button></form>
+        </div>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Subscription</h2>
+      <div class="actions">
+        {% with target=user %}{% include 'superadmin/_subscription_actions.html' %}{% endwith %}
+      </div>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

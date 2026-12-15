@@ -530,7 +530,7 @@ footer{border-top:1px solid var(--ink);padding:56px 0 40px;font-size:14.5px;colo
           <div class="billing" id="billing" role="group" aria-label="Billing period">
             <span class="pill"></span>
             <button type="button" class="on" data-period="month" aria-pressed="true">Monthly</button>
-            <button type="button" data-period="year" aria-pressed="false">Yearly <span class="save">−20%</span></button>
+            <button type="button" data-period="year" aria-pressed="false">Yearly{% if YEARLY_SAVING %} <span class="save">−{{ YEARLY_SAVING }}%</span>{% endif %}</button>
           </div>
           <div class="billing currency" id="currency" role="group" aria-label="Currency">
             <span class="pill"></span>
@@ -561,8 +561,8 @@ footer{border-top:1px solid var(--ink);padding:56px 0 40px;font-size:14.5px;colo
         <ul>
           <li>Unlimited cell lines &amp; boxes</li><li>Workspaces with admin, member &amp; viewer roles</li><li>Culture, passaging &amp; cryo/thaw logs</li><li>Growth curves &amp; doubling time per line</li><li>Freezer temperature &amp; LN2 logs with alerts</li><li>Document vault for STR &amp; mycoplasma</li><li>Activity log &amp; notifications</li>
         </ul>
-        <a href="{{ url_for('billing.billing', need='lab') if current_user.is_authenticated else url_for('register') }}" class="btn btn-ink">Try Lab free for 30 days <span class="arrow">→</span></a>
-        <div class="price-alt" style="margin-top:8px">No card needed. Prices + 18% GST in India.</div>
+        <a href="{{ url_for('billing.billing', need='lab') if current_user.is_authenticated else url_for('register') }}" class="btn btn-ink">{% if TRIAL_DAYS %}Try Lab free for {{ TRIAL_DAYS }} days{% else %}Choose Lab{% endif %} <span class="arrow">→</span></a>
+        <div class="price-alt" style="margin-top:8px">{% if TRIAL_DAYS %}No card needed. {% endif %}Prices + 18% GST in India.</div>
       </div>
       <div class="plan reveal d2">
         <h3>Core facility</h3>

@@ -1,0 +1,43 @@
+{# Features, limits and offers of one account. Needs: user, overrides, has, user_offers, now #}
+{% from 'superadmin/_macros.html' import csrf %}
+<section class="panel">
+  <h2>Features and limits</h2>
+  <p class="muted">"Plan default" follows their plan. Switching a feature on or off for a lab owner also does so for everyone in their workspace. The date is the last day (UTC); leave it empty for no end.</p>
+  <form method="post" action="{{ url_for('superadmin.user_features', user_id=user.id) }}" data-confirm="Change the features of {{ user.email }}?">
+    {{ csrf() }}
+    <table>
+      <thead><tr><th>Feature</th><th>Now</th><th>Setting</th><th>Until</th></tr></thead>
+      <tbody>
+      {% for key, label in FEATURE_LABELS.items() %}
+        {% set o = overrides.get(key) %}
+        {% set live = o and (not o.expires_at or o.expires_at > now) %}
+        <tr><td>{{ label }}{% if key in features_off %} <span class="chip bad">off for everyone</span>{% endif %}</td>
+            <td><span class="chip {{ 'ok' if key in has }}">{{ 'on' if key in has else 'off' }}</span></td>
+            <td><select name="feature_{{ key }}" aria-label="{{ label }}">
+              <option value="">Plan default</option>
+              <option value="on" {{ 'selected' if live and o.enabled }}>On</option>
+              <option value="off" {{ 'selected' if live and not o.enabled }}>Off</option></select></td>
+            <td><input type="date" name="until_{{ key }}" aria-label="{{ label }}: last day" value="{{ last_day(o.expires_at) if live and o.expires_at else '' }}"></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="filters" style="margin:14px 0 0">
+      <label>Cell line limit (empty = plan default, 0 = unlimited)
+        <input type="number" name="cell_line_limit" min="0" max="1000000" value="{{ '' if user.cell_line_limit is none else user.cell_line_limit }}"></label>
+      <button class="btn primary" type="submit">Save features</button>
+    </div>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>Offers</h2>
+  {% if user_offers %}
+  <table><tbody>
+    {% for row in user_offers %}
+    <tr><td><b>{{ row.offer.title }}</b></td><td>{{ row.offer.percent }}% off {{ PLANS[row.offer.plan].name if row.offer.plan else 'any plan' }}</td>
+        <td><span class="chip {{ 'ok' if row.state == 'live' }}">{{ row.state }}</span></td></tr>
+    {% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No offers made to this account only.</p>{% endif %}
+  <p style="margin:12px 0 0"><a class="btn" href="{{ url_for('superadmin.offers', email=user.email) }}#new">Give an offer</a></p>
+</section>

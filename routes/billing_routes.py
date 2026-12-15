@@ -19,9 +19,11 @@ from sqlalchemy.exc import IntegrityError
 from core import razorpay
 from core.db import db
 from core.invoices import GSTIN_PATTERN, STATES, issue_invoice, render_pdf
-from core.plans import (CURRENCIES, GST_RATE, PERIODS, PLAN_ORDER, PLANS, PRICES, TRIAL_DAYS, TRIAL_PLAN, can_buy,
-                        can_start_trial, charge_amount, effective_plan, format_money, grant_plan, monthly_price, on_trial,
-                        own_plan, plan_rank, price_breakdown, start_trial)
+from core.offers import best_offer, usable_offers
+from core.plans import (CURRENCIES, GST_RATE, PERIODS, PLAN_ORDER, PLANS, PRICES, TRIAL_PLAN, can_buy,
+                        can_start_trial, effective_plan, format_money, grant_plan, monthly_price, on_trial,
+                        own_plan, plan_info, plan_rank, price_breakdown, start_trial, yearly_saving)
+from core.platform_settings import setting
 from models import AutoRenewal, BillingProfile, Payment, RazorpayPlanRef, User
 
 billing_bp = Blueprint('billing', __name__, url_prefix='/billing')
@@ -46,16 +48,18 @@ def billing():
     if currency not in CURRENCIES:
         currency = 'INR'
     period = request.args.get('period') if request.args.get('period') in PERIODS else 'month'
+    usable = usable_offers(current_user)
     return render_template(
         'billing/index.html',
-        plans=PLANS, plan_order=PLAN_ORDER, prices=PRICES, currency=currency, period=period,
+        offers={p: best_offer(current_user, p, period, usable) for p in PRICES}, yearly_saving=yearly_saving(currency),
+        plans=plan_info(), plan_order=PLAN_ORDER, prices=PRICES, currency=currency, period=period,
         own=mine, effective=effective_plan(current_user),
         expires_at=sub.expires_at if sub and mine != 'bench' else None,
         need=request.args.get('need'), payments=payments, format_money=format_money,
-        charge_amount=charge_amount, monthly_price=monthly_price, price_breakdown=price_breakdown, plan_rank=plan_rank,
+        monthly_price=monthly_price, price_breakdown=price_breakdown, plan_rank=plan_rank,
         gst_rate=GST_RATE, can_buy=lambda p: can_buy(current_user, p),
         trial_available=can_start_trial(current_user), trial_ends_at=on_trial(current_user),
-        trial_plan=TRIAL_PLAN, trial_days=TRIAL_DAYS,
+        trial_plan=TRIAL_PLAN, trial_days=setting('trial_days'),
         renewal=_active_renewal(current_user.id),
         profile=BillingProfile.query.filter_by(user_id=current_user.id).first(), states=STATES,
         payments_on=razorpay.configured(), key_id=current_app.config.get('RAZORPAY_KEY_ID'))
@@ -138,8 +142,12 @@ def checkout():
     if not razorpay.configured():
         return jsonify(error='Payments are not set up yet. Please contact us to upgrade.'), 503
 
-    subtotal, tax, amount = price_breakdown(plan, currency, period)
-    description = f'{PLANS[plan]["name"]} plan · 1 {period}' + (f' incl. {GST_RATE}% GST' if tax else '')
+    offer = best_offer(current_user, plan, period)
+    subtotal, tax, amount = price_breakdown(plan, currency, period, offer)
+    if offer and not offer.recurring:
+        auto_renew = False          # a renewal would repeat the discounted amount every period
+    description = f'{PLANS[plan]["name"]} plan · 1 {period}' + (f' incl. {GST_RATE}% GST' if tax else '') \
+        + (f' · {offer.percent}% off' if offer else '')
     common = dict(key=current_app.config['RAZORPAY_KEY_ID'], amount=amount, currency=currency, name='Cell Vault',
                   prefill={'name': current_user.full_name or current_user.username, 'email': current_user.email})
 
@@ -155,9 +163,18 @@ def checkout():
             current_app.logger.error('Razorpay subscription failed for user %s: %s', current_user.id, e)
             return jsonify(error=f'Could not set up automatic renewal: {e}. You can pay once instead.'), 502
         db.session.add(AutoRenewal(user_id=current_user.id, plan=plan, period=period, currency=currency, subtotal=subtotal,
-                                   tax=tax, amount=amount, razorpay_subscription_id=created['id']))
+                                   tax=tax, amount=amount, razorpay_subscription_id=created['id'],
+                                   offer_id=offer.id if offer else None))
         db.session.commit()
         return jsonify(subscription_id=created['id'], description=description + ' · renews automatically', **common)
+
+    if offer and not offer.recurring:
+        # Reopen the unpaid order instead of making another, so a one-time discount isn't collected several times
+        again = (Payment.query.filter_by(user_id=current_user.id, offer_id=offer.id, plan=plan, period=period,
+                                         currency=currency, amount=amount)
+                 .filter(Payment.status != 'paid').order_by(Payment.id.desc()).first())
+        if again:
+            return jsonify(order_id=again.razorpay_order_id, description=description, **common)
 
     receipt = f'cv-{current_user.id}-{uuid.uuid4().hex[:12]}'
     try:
@@ -168,7 +185,8 @@ def checkout():
         return jsonify(error=f'Could not start the payment: {e}'), 502
 
     db.session.add(Payment(user_id=current_user.id, plan=plan, period=period, currency=currency,
-                           amount=amount, subtotal=subtotal, tax=tax, razorpay_order_id=order['id']))
+                           amount=amount, subtotal=subtotal, tax=tax, razorpay_order_id=order['id'],
+                           offer_id=offer.id if offer else None))
     db.session.commit()
     return jsonify(order_id=order['id'], description=description, **common)
 
@@ -285,6 +303,9 @@ def _subscription_event(kind, sub, pay):
         db.session.commit()
     elif kind in ('subscription.halted', 'subscription.paused', 'subscription.pending'):
         renewal.status = kind.split('.')[1]
+        sub = renewal_owner_subscription(renewal)
+        if kind == 'subscription.halted' and sub is not None and sub.status == 'active':
+            sub.status = 'past_due'          # Razorpay gave up retrying the card; shown in the super admin console
         db.session.commit()
     elif kind in ('subscription.cancelled', 'subscription.completed'):
         renewal.status = kind.split('.')[1]
@@ -293,6 +314,11 @@ def _subscription_event(kind, sub, pay):
     else:
         db.session.commit()
     return jsonify(ok=True)
+
+
+def renewal_owner_subscription(renewal):
+    user = db.session.get(User, renewal.user_id)
+    return user.subscription if user else None
 
 
 # ---------------------------------------------------------------------------
@@ -313,7 +339,7 @@ def record_renewal_charge(renewal, payment_id, order_id=None):
     payment = Payment(user_id=renewal.user_id, plan=renewal.plan, period=renewal.period, currency=renewal.currency,
                       amount=renewal.amount, subtotal=renewal.subtotal, tax=renewal.tax,
                       razorpay_order_id=order_id or f'sub_{payment_id}', razorpay_payment_id=payment_id,
-                      razorpay_subscription_id=renewal.razorpay_subscription_id)
+                      razorpay_subscription_id=renewal.razorpay_subscription_id, offer_id=renewal.offer_id)
     db.session.add(payment)
     try:
         db.session.flush()

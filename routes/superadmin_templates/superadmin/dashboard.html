@@ -1,0 +1,132 @@
+{% extends 'superadmin/base.html' %}
+{% from 'superadmin/_macros.html' import when %}
+{% from 'superadmin/_charts.html' import bars, chart_panel, chart_styles %}
+{% block title %}Overview{% endblock %}
+{% block styles %}{{ chart_styles() }}{% endblock %}
+{% block content %}
+<span class="eyebrow">Platform</span>
+<h1>Overview</h1>
+<p class="sub">Every lab and account on Cell Vault.</p>
+
+{% if not current_user.totp_secret %}
+<div class="flash warning">Two-factor authentication is off for your account. <a href="{{ url_for('superadmin.security') }}">Turn it on</a>.</div>
+{% endif %}
+
+<nav class="range" aria-label="Date range">
+  {% for key, label in RANGES.items() %}<a href="{{ url_for('superadmin.dashboard', range=key) }}"{% if key == data.range %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+
+<div class="kpis">
+  {% for label, n, change in data.headline %}
+  <div class="kpi"><span class="eyebrow">{{ label }}</span><div class="n">{{ n }}</div>
+    <div class="s {{ change.way }}">{{ change.text }}</div></div>
+  {% endfor %}
+</div>
+
+<div class="grid g2e">
+  {% for c in data.charts %}{{ chart_panel(c, data.titles) }}{% endfor %}
+  <section class="panel">
+    <h2>Records added</h2>
+    <p class="note">What customers put into the app in this period</p>
+    {{ bars(data.records) }}
+  </section>
+  <section class="panel">
+    <h2>Most active accounts</h2>
+    <p class="note">Lab records added in this period</p>
+    {% if data.busiest %}
+    <table>
+      <thead><tr><th>Account</th><th class="num">Records</th></tr></thead>
+      <tbody>{% for u, n in data.busiest %}<tr><td><a href="{{ url_for('superadmin.user_detail', user_id=u.id) }}">{{ u.email }}</a></td>
+        <td class="num">{{ '{:,}'.format(n) }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% else %}<p class="empty">Nothing in this period yet.</p>{% endif %}
+  </section>
+  <section class="panel">
+    <h2>What new accounts do</h2>
+    <p class="note">Accounts created in this period. Each step is counted on its own.</p>
+    {{ bars(data.progress) }}
+  </section>
+  <section class="panel">
+    <h2>Checkouts</h2>
+    <p class="note">Payments started in this period, by result</p>
+    {{ bars(data.checkouts) }}
+  </section>
+</div>
+
+<h2 class="section">Right now</h2>
+<div class="kpis">
+  <a class="kpi" href="{{ url_for('superadmin.orgs') }}" style="color:inherit;text-decoration:none">
+    <span class="eyebrow">Organizations</span><div class="n">{{ stats.orgs }}</div>
+    <div class="s">{{ stats.orgs_suspended }} suspended</div></a>
+  <a class="kpi" href="{{ url_for('superadmin.users') }}" style="color:inherit;text-decoration:none">
+    <span class="eyebrow">Users</span><div class="n">{{ stats.users }}</div>
+    <div class="s">{{ stats.users_banned }} banned</div></a>
+  <div class="kpi"><span class="eyebrow">Active subscriptions</span><div class="n">{{ stats.subs_active }}</div>
+    <div class="s">{{ stats.subs_past_due }} past due · {{ stats.trials_running }} trials running</div></div>
+  <div class="kpi"><span class="eyebrow">Cancelled subscriptions</span><div class="n">{{ stats.subs_cancelled }}</div>
+    <div class="s">Cancelled from this console</div></div>
+</div>
+
+<div class="grid g2e">
+  <section class="panel">
+    <h2>Accounts by plan</h2>
+    <p class="note">The plan each account is on today</p>
+    {{ bars(data.plans, 'No accounts yet.') }}
+  </section>
+  <section class="panel">
+    <h2>Last sign-in</h2>
+    <p class="note">How recently each account signed in</p>
+    {{ bars(data.last_seen, 'No accounts yet.') }}
+  </section>
+</div>
+
+<section class="panel">
+  <h2>Ending soon</h2>
+  <p class="note">Plans and trials that end within {{ ENDING_SOON_DAYS }} days and won't renew by themselves{% if data.ending.total > data.ending.rows|length %}. First {{ data.ending.rows|length }} of {{ data.ending.total }}{% endif %}</p>
+  {% if data.ending.rows %}
+  <table>
+    <thead><tr><th>Account</th><th>Plan</th><th>Ends</th></tr></thead>
+    <tbody>{% for r in data.ending.rows %}<tr><td><a href="{{ url_for('superadmin.user_detail', user_id=r.user.id) }}">{{ r.user.email }}</a></td>
+      <td>{{ r.plan }}{% if r.trial %} <span class="chip">trial</span>{% endif %}</td><td class="muted">{{ when(r.ends) }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="empty">Nothing ends in the next {{ ENDING_SOON_DAYS }} days.</p>{% endif %}
+</section>
+
+<div class="grid g2e">
+  <section class="panel">
+    <h2>Newest accounts</h2>
+    {% if newest %}
+    <table>
+      <thead><tr><th>Account</th><th>Joined</th></tr></thead>
+      <tbody>
+      {% for u in newest %}
+        <tr><td><a href="{{ url_for('superadmin.user_detail', user_id=u.id) }}">{{ u.email }}</a>
+              <div class="muted">{{ u.full_name or u.username }}{% if u.company %} · {{ u.company }}{% endif %}</div></td>
+            <td class="muted">{{ when(u.date_joined) }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="empty">No accounts yet.</p>{% endif %}
+  </section>
+
+  <section class="panel">
+    <h2>Recent console activity</h2>
+    {% if recent %}
+    <table>
+      <thead><tr><th>Action</th><th>By</th><th>When</th></tr></thead>
+      <tbody>
+      {% for a in recent %}
+        <tr><td>{{ AUDIT_ACTIONS.get(a.action, a.action) }}{% if a.target_type %} <span class="muted">{{ a.target_type }} #{{ a.target_id }}</span>{% endif %}</td>
+            <td class="muted">{{ a.actor.email if a.actor else '—' }}</td>
+            <td class="muted">{{ when(a.created_at) }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <p style="margin:12px 0 0"><a href="{{ url_for('superadmin.audit_log') }}">Full audit log →</a></p>
+    {% else %}<p class="empty">Nothing yet.</p>{% endif %}
+  </section>
+</div>
+
+<script type="application/json" id="chart-data">{{ {'titles': data.titles, 'labels': data.labels, 'charts': data.charts}|tojson }}</script>
+<script src="{{ url_for('static', filename='js/console_charts.js') }}"></script>
+{% endblock %}
