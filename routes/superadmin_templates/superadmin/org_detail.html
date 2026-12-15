@@ -1,0 +1,104 @@
+{% extends 'superadmin/base.html' %}
+{% from 'superadmin/_macros.html' import sub_chip, csrf, when %}
+{% block title %}{{ ws.name }}{% endblock %}
+{% block content %}
+<span class="eyebrow"><a href="{{ url_for('superadmin.orgs') }}">Organizations</a> / #{{ ws.id }}</span>
+<h1>{{ ws.name }}
+  {% if ws.deleted_at %}<span class="chip bad">deleted</span>{% elif not ws.is_active %}<span class="chip bad">suspended</span>{% else %}<span class="chip ok">active</span>{% endif %}</h1>
+<p class="sub">{{ ws.description or 'No description' }}</p>
+
+{% if not ws.is_active and ws.suspended_reason %}
+<div class="flash danger">{{ 'Deleted' if ws.deleted_at else 'Suspended' }}: {{ ws.suspended_reason }}</div>
+{% endif %}
+
+<div class="kpis">
+  <div class="kpi"><span class="eyebrow">Users</span><div class="n">{{ members|length }}</div></div>
+  <div class="kpi"><span class="eyebrow">Cell lines</span><div class="n">{{ counts.cell_lines }}</div></div>
+  <div class="kpi"><span class="eyebrow">Vial positions</span><div class="n">{{ counts.vials }}</div></div>
+  <div class="kpi"><span class="eyebrow">Batches</span><div class="n">{{ counts.batches }}</div></div>
+  <div class="kpi"><span class="eyebrow">Documents</span><div class="n">{{ counts.documents }}</div></div>
+  <div class="kpi"><span class="eyebrow">Cultures</span><div class="n">{{ counts.cultures }}</div></div>
+</div>
+
+<div class="grid g2">
+  <div>
+    <section class="panel">
+      <h2>Details</h2>
+      <dl class="facts">
+        <dt>Owner</dt><dd>{% if owner %}<a href="{{ url_for('superadmin.user_detail', user_id=owner.id) }}">{{ owner.email }}</a>{% else %}—{% endif %}</dd>
+        <dt>Plan</dt><dd>{{ PLANS[plan].name }}</dd>
+        <dt>Subscription</dt><dd>{{ sub_chip(status) }}
+          {% if owner and owner.subscription and owner.subscription.expires_at %}<span class="muted">until {{ owner.subscription.expires_at.strftime('%d %b %Y') }}</span>{% endif %}</dd>
+        <dt>Created</dt><dd>{{ when(ws.created_at) }}</dd>
+        {% if ws.deleted_at %}<dt>Deleted</dt><dd>{{ when(ws.deleted_at) }}</dd>{% endif %}
+      </dl>
+    </section>
+
+    <section class="panel">
+      <h2>Users</h2>
+      <table>
+        <thead><tr><th>User</th><th>Role</th><th>Last sign-in</th><th></th></tr></thead>
+        <tbody>
+        {% for u in members %}
+          <tr>
+            <td><a href="{{ url_for('superadmin.user_detail', user_id=u.id) }}">{{ u.email }}</a>
+                <div class="muted">{{ u.full_name or u.username }}</div></td>
+            <td><span class="chip {{ 'dark' if roles.get(u.id) == 'owner' }}">{{ roles.get(u.id, 'member') }}</span></td>
+            <td class="muted">{{ when(u.last_login_at) }}</td>
+            <td>{% if u.is_banned %}<span class="chip bad">banned</span>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <p class="muted" style="margin:12px 0 0">Inventory counts add up everything these users own.</p>
+    </section>
+  </div>
+
+  <aside>
+    <section class="panel">
+      <h2>Organization</h2>
+      <div class="actions">
+        {% if ws.deleted_at %}
+        <div class="action">
+          <b>Restore</b><p class="hint">Makes it active again and lets the owner sign in.</p>
+          <form method="post" action="{{ url_for('superadmin.org_restore', workspace_id=ws.id) }}" data-confirm="Restore {{ ws.name }}?">
+            {{ csrf() }}<button class="btn primary" type="submit">Restore organization</button></form>
+        </div>
+        {% elif ws.is_active %}
+        <div class="action">
+          <b>Suspend</b><p class="hint">The owner is signed out and can't sign in. Members lose access to this workspace. Nothing is deleted.</p>
+          <form method="post" action="{{ url_for('superadmin.org_suspend', workspace_id=ws.id) }}"
+                data-confirm="Suspend {{ ws.name }}? Its owner is signed out immediately.">
+            {{ csrf() }}<input type="text" name="reason" required maxlength="255" placeholder="Reason (shown to the owner)">
+            <button class="btn danger" type="submit">Suspend</button></form>
+        </div>
+        {% else %}
+        <div class="action">
+          <b>Reactivate</b><p class="hint">Lifts the suspension.</p>
+          <form method="post" action="{{ url_for('superadmin.org_reactivate', workspace_id=ws.id) }}" data-confirm="Reactivate {{ ws.name }}?">
+            {{ csrf() }}<button class="btn primary" type="submit">Reactivate</button></form>
+        </div>
+        {% endif %}
+        {% if not ws.deleted_at %}
+        <div class="action">
+          <b>Delete</b><p class="hint">Soft delete: hidden and blocked, but every record is kept and it can be restored.</p>
+          <form method="post" action="{{ url_for('superadmin.org_delete', workspace_id=ws.id) }}"
+                data-confirm="Delete {{ ws.name }}? The owner is blocked; data is kept and can be restored.">
+            {{ csrf() }}<button class="btn ghost-danger" type="submit">Delete organization</button></form>
+        </div>
+        {% endif %}
+      </div>
+    </section>
+
+    {% if owner and not owner.is_super_admin %}
+    <section class="panel">
+      <h2>Subscription</h2>
+      <p class="muted" style="margin-top:-6px">Billed to the owner, {{ owner.email }}.</p>
+      <div class="actions">
+        {% with target=owner, back=url_for('superadmin.org_detail', workspace_id=ws.id) %}{% include 'superadmin/_subscription_actions.html' %}{% endwith %}
+      </div>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

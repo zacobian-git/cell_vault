@@ -51,7 +51,7 @@ def workspace_user_ids_for(user):
     """IDs of the user plus everyone in the user's personal workspace."""
     ids = {user.id}
     workspace_obj = Workspace.query.filter_by(uuid=user.workspace_id).first() if user.workspace_id else None
-    if workspace_obj:
+    if workspace_obj and workspace_obj.is_active:
         ids.update(uid for (uid,) in db.session.query(WorkspaceMember.user_id)
                    .filter(WorkspaceMember.workspace_id == workspace_obj.id))
     return list(ids)
@@ -63,12 +63,12 @@ def can_view_cell_line(cell_line):
         return True
     # Current user is a member of a workspace owned by the cell line's owner
     if db.session.query(WorkspaceMember.id).join(Workspace, Workspace.id == WorkspaceMember.workspace_id).filter(
-            Workspace.owner_id == cell_line.user_id,
+            Workspace.owner_id == cell_line.user_id, Workspace.is_active.is_(True),
             WorkspaceMember.user_id == current_user.id).first():
         return True
     # Cell line owner is a member of a workspace the current user owns
     return db.session.query(WorkspaceMember.id).join(Workspace, Workspace.id == WorkspaceMember.workspace_id).filter(
-        Workspace.owner_id == current_user.id,
+        Workspace.owner_id == current_user.id, Workspace.is_active.is_(True),
         WorkspaceMember.user_id == cell_line.user_id).first() is not None
 
 
@@ -84,6 +84,7 @@ def has_workspace_permission_on(cell_line, permission_name, roles=None):
         UserPermission.is_enabled.is_(True),
         Permission.name == permission_name,
         Workspace.owner_id == cell_line.user_id,
+        Workspace.is_active.is_(True),               # a suspended lab grants nothing
     )
     if roles:
         q = q.join(Role, Role.id == WorkspaceMember.role_id).filter(Role.name.in_(roles))

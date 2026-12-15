@@ -101,6 +101,16 @@
   {% endif %}
 
   <div class="content-container">
+    {% if impersonator %}
+    <div class="impersonation-bar" role="alert">
+      <i class="fas fa-user-secret"></i>
+      <span>You are signed in as <b>{{ current_user.email }}</b>. Everything you do here is recorded in the audit log.</span>
+      <form method="post" action="{{ url_for('superadmin.stop_impersonating') }}" class="m-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit">Return to super admin</button>
+      </form>
+    </div>
+    {% endif %}
     {% if current_user.is_authenticated %}
     <header class="content-header">
       <span class="header-title">{{ self.title() }}</span>
@@ -121,6 +131,17 @@
     {% endif %}
 
     <main class="content">
+      {% if announcement %}
+        <div class="alert alert-{{ announcement_level }} plan-status-bar" role="status"><i class="fas fa-bullhorn"></i><span>{{ announcement }}</span></div>
+      {% endif %}
+      {% if subscription_status == 'cancelled' %}
+        <div class="alert alert-warning plan-status-bar"><i class="fas fa-triangle-exclamation"></i>
+          <span>Your subscription has been cancelled, so your lab is on the free Bench plan. Your data is safe.
+            <a href="{{ url_for('billing.billing') }}">Choose a plan</a> to unlock team features again.</span></div>
+      {% elif subscription_status == 'past_due' %}
+        <div class="alert alert-warning plan-status-bar"><i class="fas fa-triangle-exclamation"></i>
+          <span>Your last renewal payment didn't go through. <a href="{{ url_for('billing.billing') }}">Update your plan</a> before it runs out.</span></div>
+      {% endif %}
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
           <div id="flash-container" aria-live="polite">

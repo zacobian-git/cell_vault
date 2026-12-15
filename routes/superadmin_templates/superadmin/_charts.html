@@ -1,0 +1,68 @@
+{# Graph pieces for the Overview. static/js/console_charts.js draws the [data-chart] boxes. #}
+
+{% macro chart_styles() -%}
+<style>
+  .range { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+  .range a { padding: 6px 13px; border: 1px solid var(--rule); border-radius: 7px; background: #fff; color: var(--ink-2); font-size: .86rem; text-decoration: none; }
+  .range a:hover { border-color: var(--ink-3); }
+  .range a[aria-current] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+  h2.section { margin: 30px 0 12px; }
+  .grid { margin-bottom: 20px; }
+  .grid > .panel { min-width: 0; margin-bottom: 0; }
+  .g2e > .panel:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .panel .note { color: var(--ink-3); font-size: .82rem; margin: -8px 0 14px; }
+  .kpi .s.up { color: #3B5220; } .kpi .s.down { color: var(--tape-2); }
+
+  .chart { position: relative; min-height: 210px; }
+  .chart svg { display: block; border-radius: 6px; outline: none; }
+  .chart svg:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+  .chart text { font: 11px var(--sans); fill: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .chart text.value { font-size: 12px; font-weight: 600; fill: var(--ink); }
+  .chart .grid-line { stroke: var(--rule-2); } .chart .base-line { stroke: var(--rule); } .chart .cursor { stroke: var(--ink-3); }
+  .chart .bar { fill: var(--teal); } .chart .bar.dim { opacity: .4; }
+  .chart .line { fill: none; stroke: var(--teal); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .chart .wash { fill: var(--teal); opacity: .1; }
+  .chart .dot { fill: var(--teal); stroke: var(--card); stroke-width: 2; }
+  .chart .empty { padding-top: 90px; margin: 0; }
+  .tip { position: absolute; z-index: 2; pointer-events: none; white-space: nowrap; padding: 7px 10px; border-radius: 7px; background: var(--ink); color: #C9CCD1; font-size: .78rem; }
+  .tip strong { display: block; font-size: .92rem; color: var(--paper); }
+  details.data { margin-top: 10px; font-size: .82rem; } details.data summary { color: var(--ink-3); cursor: pointer; }
+  details.data > div { max-height: 240px; overflow: auto; margin-top: 8px; }
+  details.data td, details.data th { padding: 5px 10px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  .bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+  .bars li { display: grid; grid-template-columns: 130px 1fr 90px; gap: 12px; align-items: center; font-size: .88rem; }
+  .bars .fill { height: 16px; background: var(--teal); border-radius: 0 4px 4px 0; }
+  .bars .track { border-left: 1px solid var(--rule); }
+  .bars .val { white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .bars .val span { font-weight: 400; color: var(--ink-3); }
+  @media (max-width: 480px) { .bars li { grid-template-columns: 96px 1fr 78px; gap: 8px; } }
+</style>
+{%- endmacro %}
+
+{% macro bars(rows, empty='Nothing in this period yet.') -%}
+  {% if rows|sum(attribute='n') %}
+  <ul class="bars">
+    {% for r in rows %}
+    <li><span>{{ r.label }}</span><div class="track"><div class="fill" style="width:{{ r.width }}%"></div></div>
+      <span class="val">{{ '{:,}'.format(r.n) }} <span>{{ r.percent }}%</span></span></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="empty">{{ empty }}</p>{% endif %}
+{%- endmacro %}
+
+{% macro chart_panel(c, titles) -%}
+  <section class="panel">
+    <h2>{{ c.title }}</h2>
+    <p class="note">{{ c.note }}</p>
+    <div class="chart" data-chart="{{ c.key }}"></div>
+    <details class="data"><summary>Show as table</summary>
+      <div><table>
+        <thead><tr><th>Period</th><th class="num">{{ c.title }}</th></tr></thead>
+        <tbody>{% for v in c['values'] %}<tr><td>{{ titles[loop.index0] }}</td>
+          <td class="num">{{ c.prefix ~ '{:,.2f}'.format(v) if c.prefix else '{:,}'.format(v) }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </details>
+  </section>
+{%- endmacro %}

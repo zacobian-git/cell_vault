@@ -1,0 +1,54 @@
+{% extends 'superadmin/base.html' %}
+{% from 'superadmin/_macros.html' import csrf, pager %}
+{% block title %}Offers{% endblock %}
+{% block content %}
+<span class="eyebrow">Platform</span>
+<h1>Offers</h1>
+<p class="sub">Discounts are applied automatically on the customer's billing page and at checkout. If several fit, the biggest one counts.</p>
+
+<section class="panel" id="new">
+  <h2>New offer</h2>
+  <form method="post" data-confirm="Create this offer? It is live immediately.">
+    {{ csrf() }}
+    <div class="filters">
+      <label>Name (customers see it)<input type="text" name="title" maxlength="100" required value="{{ form.get('title', '') }}" placeholder="Academic discount"></label>
+      <label>Discount %<input type="number" name="percent" min="1" max="90" required value="{{ form.get('percent', '20') }}"></label>
+      <label>Plan<select name="plan"><option value="">Any paid plan</option>{% for p in paid_plans %}<option value="{{ p }}" {{ 'selected' if form.get('plan') == p }}>{{ PLANS[p].name }}</option>{% endfor %}</select></label>
+      <label>Billing period<select name="period"><option value="">Monthly and yearly</option><option value="month" {{ 'selected' if form.get('period') == 'month' }}>Monthly only</option><option value="year" {{ 'selected' if form.get('period') == 'year' }}>Yearly only</option></select></label>
+      <label>Applies to<select name="recurring"><option value="0">One payment per account</option><option value="1" {{ 'selected' if form.get('recurring') == '1' }}>Every payment, renewals too</option></select></label>
+      <label>Last day (UTC, optional)<input type="date" name="ends_on" value="{{ form.get('ends_on', '') }}"></label>
+      <label>Max accounts (optional)<input type="number" name="max_users" min="1" value="{{ form.get('max_users', '') }}" style="width:120px"></label>
+    </div>
+    <div class="filters">
+      <label>Who gets it<select name="audience"><option value="users">Only these accounts</option><option value="everyone" {{ 'selected' if form.get('audience') == 'everyone' }}>Everyone</option></select></label>
+      <label style="flex:1;min-width:280px">Their email addresses, separated by commas or new lines
+        <textarea name="emails" rows="2" placeholder="pi@university.edu, lab@institute.org">{{ form.get('emails', '') }}</textarea></label>
+      <button class="btn primary" type="submit">Create offer</button>
+    </div>
+    <p class="muted">Chosen accounts get a notification in the app. "One payment" offers can't be combined with automatic renewal, because Razorpay would repeat the discounted amount every time. To give a plan for free, use "Change plan" on the user's page.</p>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>All offers</h2>
+  {% if rows %}
+  <table>
+    <thead><tr><th>Offer</th><th>Discount</th><th>For</th><th>Used by</th><th>Last day</th><th>State</th><th></th></tr></thead>
+    <tbody>
+    {% for row in rows %}{% set o = row.offer %}
+      <tr>
+        <td><b>{{ o.title }}</b><div class="muted">{{ 'Every payment' if o.recurring else 'One payment per account' }}</div></td>
+        <td>{{ o.percent }}%<div class="muted">{{ PLANS[o.plan].name if o.plan else 'Any plan' }}{% if o.period %}, {{ o.period }}ly{% endif %}</div></td>
+        <td>{% if o.everyone %}Everyone{% else %}{% for r in o.recipients[:5] %}<div><a href="{{ url_for('superadmin.user_detail', user_id=r.user_id) }}">{{ r.user.email }}</a></div>{% endfor %}{% if o.recipients|length > 5 %}<div class="muted">and {{ o.recipients|length - 5 }} more</div>{% endif %}{% endif %}</td>
+        <td>{{ row.used }}{% if o.max_users %} of {{ o.max_users }}{% endif %}</td>
+        <td class="muted">{{ o.last_day.strftime('%d %b %Y') if o.ends_at else '—' }}</td>
+        <td><span class="chip {{ 'ok' if row.state == 'live' }}">{{ row.state }}</span></td>
+        <td>{% if o.is_active %}<form method="post" action="{{ url_for('superadmin.offer_end', offer_id=o.id) }}" data-confirm="End this offer? Auto-renewals already started with it keep the discounted price.">{{ csrf() }}<button class="btn ghost-danger" type="submit">End</button></form>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {{ pager(page, 'superadmin.offers') }}
+  {% else %}<p class="empty">No offers yet.</p>{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends 'superadmin/base.html' %}
+{% from 'superadmin/_macros.html' import csrf %}
+{% block title %}Features{% endblock %}
+{% block content %}
+<span class="eyebrow">Platform</span>
+<h1>Features</h1>
+<p class="sub">Untick a feature to switch it off for <b>everyone</b>, whatever their plan. For one person, use the Features panel on their <a href="{{ url_for('superadmin.users') }}">user page</a>.</p>
+
+<form method="post" data-confirm="Save the feature switches? They apply to every account immediately.">
+  {{ csrf() }}
+  <section class="panel">
+    <table>
+      <thead><tr><th>On</th><th>Feature</th><th>Included in</th></tr></thead>
+      <tbody>
+      {% for key, label in labels.items() %}
+        <tr><td><input type="checkbox" name="enabled" value="{{ key }}" id="f_{{ key }}" {{ 'checked' if key not in off }}></td>
+            <td><label for="f_{{ key }}">{{ label }}</label>{% if key in off %} <span class="chip bad">off</span>{% endif %}</td>
+            <td class="muted">{% for p in PLAN_ORDER if key in PLANS[p].features %}{{ PLANS[p].name }}{{ ', ' if not loop.last }}{% endfor %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  <button class="btn primary" type="submit">Save features</button>
+</form>
+{% endblock %}

@@ -72,7 +72,8 @@ def issue_invoice(payment, user):
     data = dict(
         seller=seller, buyer=buyer, sac=cfg.get('GST_SAC') or '998315',
         item=f'Cell Vault {PLANS[payment.plan]["name"]} plan, 1 {payment.period}'
-             + (' (renews automatically)' if payment.razorpay_subscription_id else ''),
+             + (' (renews automatically)' if payment.razorpay_subscription_id else '')
+             + (f', {payment.offer.percent}% discount applied' if payment.offer else ''),
         service_from=payment.plan_starts_at.strftime('%d %b %Y') if payment.plan_starts_at else None,
         service_to=payment.plan_ends_at.strftime('%d %b %Y') if payment.plan_ends_at else None,
         currency=payment.currency, subtotal=subtotal, tax=payment.tax or 0, total=payment.amount,

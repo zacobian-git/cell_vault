@@ -24,6 +24,8 @@
 .bl-plan .tag { color: var(--ink-2); font-size: .86rem; min-height: 40px; margin: 4px 0 14px; }
 .bl-price { font-family: var(--serif); font-size: 2rem; line-height: 1; letter-spacing: -.02em; }
 .bl-price small { font-family: var(--sans); font-size: .8rem; color: var(--ink-3); letter-spacing: 0; margin-left: 4px; }
+.bl-price s { font-size: 1.1rem; color: var(--ink-3); letter-spacing: 0; }
+.bl-offer { margin-top: 8px; padding: 6px 10px; border-radius: 6px; background: var(--tape-soft); color: var(--tape-2); font-size: .8rem; }
 .bl-billed { font-size: .78rem; color: var(--ink-3); min-height: 1.2em; margin-top: 6px; }
 .bl-plan ul { list-style: none; padding: 0; margin: 16px 0 20px; display: flex; flex-direction: column; gap: 8px; font-size: .88rem; color: var(--ink-2); }
 .bl-plan li { display: grid; grid-template-columns: 16px 1fr; gap: 6px; }
@@ -101,7 +103,7 @@
 <div class="bl-controls">
   <div class="bl-seg" role="group" aria-label="Billing period">
     <a href="{{ url_for('billing.billing', currency=currency, period='month', need=need) }}" class="{{ 'on' if period == 'month' }}">Monthly</a>
-    <a href="{{ url_for('billing.billing', currency=currency, period='year', need=need) }}" class="{{ 'on' if period == 'year' }}">Yearly <span class="save">−20%</span></a>
+    <a href="{{ url_for('billing.billing', currency=currency, period='year', need=need) }}" class="{{ 'on' if period == 'year' }}">Yearly{% if yearly_saving %} <span class="save">−{{ yearly_saving }}%</span>{% endif %}</a>
   </div>
   <div class="bl-seg" role="group" aria-label="Currency">
     <a href="{{ url_for('billing.billing', currency='INR', period=period, need=need) }}" class="{{ 'on' if currency == 'INR' }}">₹ INR</a>
@@ -121,8 +123,11 @@
     <h2>{{ p.name }}</h2>
     <p class="tag">{{ p.tagline }}</p>
     {% if key in prices %}
-      <div class="bl-price">{{ format_money(currency, monthly_price(key, currency, period) * 100) }}<small>/ month</small></div>
-      {% set br = price_breakdown(key, currency, period) %}
+      {% set offer = offers[key] %}
+      {% set br = price_breakdown(key, currency, period, offer) %}
+      {% set full = format_money(currency, monthly_price(key, currency, period) * 100) %}
+      <div class="bl-price">{% if offer %}<s>{{ full }}</s> {{ format_money(currency, (br[0] / (12 if period == 'year' else 1))|round|int) }}{% else %}{{ full }}{% endif %}<small>/ month</small></div>
+      {% if offer %}<div class="bl-offer"><b>{{ offer.percent }}% off</b> · {{ offer.title }}{% if offer.ends_at %} · until {{ offer.last_day.strftime('%d %b %Y') }}{% endif %}{% if not offer.recurring %}<br>For one payment; it does not renew automatically.{% endif %}</div>{% endif %}
       <div class="bl-billed">{% if br[1] %}+ {{ gst_rate }}% GST · {% endif %}{{ format_money(currency, br[2]) }}{{ ' incl. GST' if br[1] }} {{ 'per year' if period == 'year' else 'per month' }}</div>
     {% else %}
       <div class="bl-price">Free</div><div class="bl-billed">forever</div>
@@ -135,7 +140,7 @@
       <button class="btn btn-outline-secondary" disabled title="Available once your current plan ends">Lower than your plan</button>
     {% else %}
       <button class="btn {{ 'btn-primary' if not is_current else 'btn-outline-primary' }}" data-buy="{{ key }}" data-period="{{ period }}" data-currency="{{ currency }}" {% if not payments_on %}disabled{% endif %}>
-        {% if is_current %}Extend · pay {{ format_money(currency, charge_amount(key, currency, period)) }}{% else %}Upgrade · pay {{ format_money(currency, charge_amount(key, currency, period)) }}{% endif %}
+        {% if is_current %}Extend · pay {{ format_money(currency, br[2]) }}{% else %}Upgrade · pay {{ format_money(currency, br[2]) }}{% endif %}
       </button>
     {% endif %}
   </div>

@@ -1,0 +1,45 @@
+{% extends 'superadmin/base.html' %}
+{% from 'superadmin/_macros.html' import pager, when %}
+{% block title %}Payments{% endblock %}
+{% block content %}
+<span class="eyebrow">Platform</span>
+<h1>Payments</h1>
+<p class="sub">Every Razorpay payment. Refunds are made in the Razorpay dashboard and are not subtracted here.</p>
+
+<div class="kpis">
+  {% for title, totals in (('Last 30 days', recent), ('All time', total)) %}
+    {% for cur, count, amount, tax in totals %}
+    <div class="kpi"><span class="eyebrow">{{ title }} · {{ cur }}</span><div class="n">{{ format_money(cur, amount) }}</div>
+      <div class="s">{{ count }} payment{{ '' if count == 1 else 's' }}{% if tax %} · incl. {{ format_money(cur, tax) }} GST{% endif %}</div></div>
+    {% else %}
+    <div class="kpi"><span class="eyebrow">{{ title }}</span><div class="n">0</div><div class="s">No payments</div></div>
+    {% endfor %}
+  {% endfor %}
+</div>
+
+<form class="filters" method="get">
+  <label>Search<input type="search" name="q" value="{{ q }}" placeholder="Email, invoice or payment id"></label>
+  <label>Status<select name="status"><option value="">Any</option>{% for s in ('paid', 'created', 'failed') %}<option value="{{ s }}" {{ 'selected' if status == s }}>{{ {'created': 'not completed'}.get(s, s) }}</option>{% endfor %}</select></label>
+  <button class="btn primary" type="submit">Filter</button>
+</form>
+
+<section class="panel">
+  {% if page.items %}
+  <table>
+    <thead><tr><th>Started</th><th>Account</th><th>Plan</th><th>Amount</th><th>Offer</th><th>Status</th><th>Invoice</th></tr></thead>
+    <tbody>
+    {% for p in page.items %}
+      <tr><td class="muted">{{ when(p.created_at) }}</td>
+          <td><a href="{{ url_for('superadmin.user_detail', user_id=p.user_id) }}">{{ p.user.email }}</a></td>
+          <td>{{ PLANS[p.plan].name if p.plan in PLANS else p.plan }} / {{ p.period }}</td>
+          <td>{{ format_money(p.currency, p.amount) }}</td>
+          <td class="muted">{{ p.offer.percent ~ '% · ' ~ p.offer.title if p.offer else '—' }}</td>
+          <td><span class="chip {{ {'paid': 'ok', 'failed': 'bad'}.get(p.status, '') }}">{{ {'created': 'not completed'}.get(p.status, p.status) }}</span></td>
+          <td class="mono">{{ p.invoice_number or '—' }}{% if p.razorpay_payment_id %}<div class="muted">{{ p.razorpay_payment_id }}</div>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {{ pager(page, 'superadmin.payments') }}
+  {% else %}<p class="empty">No payments match.</p>{% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,32 @@
+{% extends 'superadmin/base.html' %}
+{% from 'superadmin/_macros.html' import csrf %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<span class="eyebrow">Platform</span>
+<h1>Settings</h1>
+<p class="sub">Switches for the whole app. They apply as soon as you save.</p>
+
+<form method="post" data-confirm="Save these settings for the whole platform?">
+  {{ csrf() }}
+  <section class="panel actions">
+    <div class="action">
+      <b>New sign-ups</b>
+      <p class="hint">When closed, nobody can create an account on their own. People invited to a workspace can still join.</p>
+      <select name="signups_open" aria-label="New sign-ups"><option value="1" {{ 'selected' if signups_open }}>Open</option><option value="0" {{ 'selected' if not signups_open }}>Closed</option></select>
+    </div>
+    <div class="action">
+      <b>Maintenance mode</b>{% if maintenance %} <span class="chip bad">on</span>{% endif %}
+      <p class="hint">Everyone except super admins sees a "Back soon" page. Razorpay payments already under way still go through.</p>
+      <select name="maintenance" aria-label="Maintenance mode"><option value="0" {{ 'selected' if not maintenance }}>Off</option><option value="1" {{ 'selected' if maintenance }}>On</option></select>
+      <input type="text" name="maintenance_message" maxlength="300" value="{{ maintenance_message }}" placeholder="Message (optional)" aria-label="Maintenance message" style="width:min(520px,100%)">
+    </div>
+    <div class="action">
+      <b>Announcement</b>
+      <p class="hint">A bar at the top of every page in the app. Leave the text empty to remove it.</p>
+      <select name="announcement_level" aria-label="Style">{% for key, label in levels.items() %}<option value="{{ key }}" {{ 'selected' if announcement_level == key }}>{{ label }}</option>{% endfor %}</select>
+      <input type="text" name="announcement" maxlength="300" value="{{ announcement }}" placeholder="New: freezer logs now support LN2 levels" aria-label="Announcement text" style="width:min(520px,100%)">
+    </div>
+  </section>
+  <button class="btn primary" type="submit">Save settings</button>
+</form>
+{% endblock %}
