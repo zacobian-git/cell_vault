@@ -1,4 +1,5 @@
 import os
+import re
 
 
 def _bool_env(name, default=False):
@@ -63,10 +64,18 @@ def _upload_folder():
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'static', 'uploads')
 
 
+def _ga_measurement_id():
+    """Google Analytics 4 measurement id (G-XXXXXXX); anything else turns analytics off."""
+    value = (os.environ.get('GA_MEASUREMENT_ID') or '').strip().upper()
+    return value if re.fullmatch(r'G-[A-Z0-9]{4,20}', value) else ''
+
+
 class Config:
     SECRET_KEY = _secret_key()
     SQLALCHEMY_DATABASE_URI = _database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    # Google Analytics 4, loaded for signed-out visitors only. Empty = off.
+    GA_MEASUREMENT_ID = _ga_measurement_id()
     SQLALCHEMY_ENGINE_OPTIONS = _engine_options()
 
     UPLOAD_FOLDER = _upload_folder()
