@@ -74,6 +74,8 @@ class Config:
     SECRET_KEY = _secret_key()
     SQLALCHEMY_DATABASE_URI = _database_url()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    # Our other products, linked from the landing page's Tools menu. Empty = shown as "Coming soon".
+    LABCORE_URL = (os.environ.get('LABCORE_URL', 'https://labcore.co.in') or '').strip().rstrip('/')
     # Google Analytics 4, loaded for signed-out visitors only. Empty = off.
     GA_MEASUREMENT_ID = _ga_measurement_id()
     SQLALCHEMY_ENGINE_OPTIONS = _engine_options()
