@@ -1,3 +1,4 @@
+{% import "includes/tools_menu.html" as tools_menu with context %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -298,6 +299,33 @@ footer{border-top:1px solid var(--ink);padding:56px 0 40px;font-size:14.5px;colo
 .foot a:hover{color:var(--teal)}
 .foot-base{display:flex;justify-content:space-between;margin-top:56px;padding-top:22px;border-top:1px solid var(--rule);color:var(--ink-3)}
 
+/* ───────── Tools menu (our other products) ───────── */
+.tools{position:relative}
+.tools-toggle{display:flex;align-items:center;gap:6px;padding:8px 14px;font:inherit;font-size:15px;color:var(--ink-2);background:none;border:0;cursor:pointer;transition:color .2s}
+.tools-toggle:hover,.tools.open .tools-toggle{color:var(--ink)}
+.tools-caret{font-size:11px;transition:transform .25s var(--ease)}
+.tools.open .tools-caret{transform:rotate(180deg)}
+.tools-menu{display:none;position:absolute;top:calc(100% + 10px);right:0;z-index:60;width:340px;padding:8px;background:var(--card);border:1px solid var(--rule);border-radius:14px;box-shadow:0 22px 44px -22px rgba(21,25,30,.45)}
+.tools-menu::before{content:"";position:absolute;left:0;right:0;top:-12px;height:12px}
+.tools.open .tools-menu{display:block}
+.tools-head{margin:6px 10px 8px;font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
+.nav-links .tools-item,.tools-item{display:flex;align-items:center;gap:12px;padding:10px;border-radius:10px;color:var(--ink);font-size:15px}
+.nav-links .tools-item::after{display:none}
+a.tools-item:hover,a.tools-item:focus-visible{background:var(--teal-soft)}
+.tools-item.is-soon{opacity:.55;cursor:default}
+.tools-mark{flex:none;width:36px;height:36px;border-radius:9px;display:grid;place-items:center;font-family:var(--mono);font-size:12px;font-weight:500;background:var(--teal-soft);color:var(--teal)}
+.tools-text{flex:1;display:flex;flex-direction:column;min-width:0;line-height:1.35}
+.tools-text strong{font-weight:600}
+.tools-text small{font-size:13px;color:var(--ink-3)}
+.tools-badge{flex:none;font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;white-space:nowrap;padding:3px 8px;border-radius:999px;background:var(--paper-2);color:var(--ink-3)}
+.tools-badge.is-current{background:var(--teal-soft);color:var(--teal)}
+.tools-go{color:var(--teal)}
+.drawer{overflow-y:auto}
+.drawer-tools{margin-top:18px}
+.drawer-tools .tools-head{margin:0 0 6px}
+.drawer .drawer-tools a{font-family:inherit;font-size:16px;line-height:1.35;border-bottom:0;padding:10px 0;justify-content:flex-start}
+.drawer-tools .tools-item{padding:10px 0}
+
 /* ───────── Responsive ───────── */
 @media (max-width:1020px){
   .nav-links,.nav-cta{display:none}
@@ -354,6 +382,7 @@ footer{border-top:1px solid var(--ink);padding:56px 0 40px;font-size:14.5px;colo
       <li><a href="#pricing"><span class="num">03</span>Pricing</a></li>
       <li><a href="#faq"><span class="num">04</span>FAQ</a></li>
       <li><a href="#about"><span class="num">05</span>About</a></li>
+      {{ tools_menu.desktop() }}
     </ul>
     <div class="nav-cta">
       <a href="{{ url_for('login') }}" class="btn btn-ghost">Log in</a>
@@ -369,6 +398,7 @@ footer{border-top:1px solid var(--ink);padding:56px 0 40px;font-size:14.5px;colo
   <a href="#pricing">Pricing <span class="mono">03</span></a>
   <a href="#faq">FAQ <span class="mono">04</span></a>
   <a href="#about">About <span class="mono">05</span></a>
+  {{ tools_menu.mobile() }}
   <div class="drawer-cta">
     <a href="{{ url_for('login') }}" class="btn btn-line">Log in</a>
     <a href="{{ url_for('register') }}" class="btn btn-ink">Start free →</a>
@@ -707,6 +737,19 @@ footer{border-top:1px solid var(--ink);padding:56px 0 40px;font-size:14.5px;colo
   burger.addEventListener('click', () => setDrawer(burger.getAttribute('aria-expanded') !== 'true'));
   $$('a', drawer).forEach(a => a.addEventListener('click', () => setDrawer(false)));
   addEventListener('keydown', e => { if (e.key === 'Escape') setDrawer(false); });
+
+  /* ── Tools menu: hover (mouse) or click (touch, keyboard); Esc or a click outside closes it ── */
+  const tools = $('[data-tools]');
+  if (tools) {
+    const btn = $('.tools-toggle', tools), hover = matchMedia('(hover: hover)');
+    const set = open => { tools.classList.toggle('open', open); btn.setAttribute('aria-expanded', String(open)); };
+    btn.addEventListener('click', e => { e.stopPropagation(); set(hover.matches || !tools.classList.contains('open')); });
+    tools.addEventListener('mouseenter', () => { if (hover.matches) set(true); });
+    tools.addEventListener('mouseleave', () => { if (hover.matches) set(false); });
+    document.addEventListener('click', e => { if (!tools.contains(e.target)) set(false); });
+    tools.addEventListener('keydown', e => { if (e.key === 'Escape') { set(false); btn.focus(); } });
+    tools.addEventListener('focusout', e => { if (!tools.contains(e.relatedTarget)) set(false); });
+  }
 
   /* ── Scroll reveal + counters ── */
   const countUp = el => {

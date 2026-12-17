@@ -1,0 +1,42 @@
+{#- "Tools" menu on the landing page: our other products. Add a tool by adding an entry
+    below. An entry without a url and not marked current shows as "Coming soon". -#}
+{%- set _ref = '?utm_source=cellvault&utm_medium=nav' -%}
+{%- set lab_tools = [
+    {'name': 'Cell Vault', 'text': 'Cell lines, vials and freezer positions', 'mark': 'CV', 'current': true},
+    {'name': 'LABCORE', 'text': 'Lab inventory, purchasing and equipment', 'mark': 'LC',
+     'url': config.LABCORE_URL ~ _ref if config.LABCORE_URL else none},
+    {'name': 'More lab tools', 'text': 'New tools for your lab are on the way', 'mark': '+'},
+] -%}
+
+{% macro _item(tool) -%}
+  {%- if tool.url %}
+  <a class="tools-item" href="{{ tool.url }}">
+  {%- else %}
+  <span class="tools-item{{ ' is-soon' if not tool.current }}"{{ ' aria-disabled="true"'|safe if not tool.current }}>
+  {%- endif %}
+    <span class="tools-mark" aria-hidden="true">{{ tool.mark }}</span>
+    <span class="tools-text"><strong>{{ tool.name }}</strong><small>{{ tool.text }}</small></span>
+    {%- if tool.current %}<span class="tools-badge is-current">You're here</span>
+    {%- elif not tool.url %}<span class="tools-badge">Coming soon</span>
+    {%- else %}<span class="tools-go" aria-hidden="true">→</span>{% endif %}
+  {%- if tool.url %}</a>{% else %}</span>{% endif %}
+{%- endmacro %}
+
+{% macro desktop() -%}
+<li class="tools" data-tools>
+  <button type="button" class="tools-toggle" aria-expanded="false" aria-controls="toolsMenu">
+    Tools <span class="tools-caret" aria-hidden="true">▾</span>
+  </button>
+  <div class="tools-menu" id="toolsMenu">
+    <p class="tools-head">Our tools for research labs</p>
+    {% for tool in lab_tools %}{{ _item(tool) }}{% endfor %}
+  </div>
+</li>
+{%- endmacro %}
+
+{% macro mobile() -%}
+<div class="drawer-tools">
+  <p class="tools-head">Our tools</p>
+  {% for tool in lab_tools %}{{ _item(tool) }}{% endfor %}
+</div>
+{%- endmacro %}
