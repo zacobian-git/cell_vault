@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% from 'community/_macros.html' import csrf with context %}
+{% block title %}Ask the community{% endblock %}
+{% block crumb %}<b>§</b> <a href="{{ url_for('community.feed') }}">Community</a> / Ask{% endblock %}
+{% block styles %}{% include 'community/_style.html' %}{% endblock %}
+
+{% block content %}
+<div class="cm-wrap">
+  <div class="cm-grid">
+    <section class="cm-panel">
+      <span class="cm-eyebrow">Community</span>
+      <h1 style="font-family:var(--serif);font-weight:400;font-size:1.8rem;margin:2px 0 4px">Ask the community</h1>
+      <p style="color:var(--ink-2);margin:0">Other labs answer faster when they know the line, the passage, the medium and what you already tried.</p>
+      <form class="cm-form" method="post">{{ csrf() }}
+        <label for="ask-title">Question <span class="hint">· one line, {{ TITLE_MAX }} characters at most</span></label>
+        <input type="text" id="ask-title" name="title" value="{{ form.title }}" required minlength="10" maxlength="{{ TITLE_MAX }}"
+               placeholder="e.g. Why do my HEK293 detach unevenly after passaging?">
+        <div class="row2">
+          <div>
+            <label for="ask-line">Cell line <span class="hint">· optional</span></label>
+            <select id="ask-line" name="line">
+              <option value="">Not about one line</option>
+              {% for l in lines %}<option value="{{ l.slug }}" {{ 'selected' if form.line == l.slug }}>{{ l.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="ask-topic">Topic</label>
+            <select id="ask-topic" name="topic">
+              {% for key, name in COMMUNITY_TOPICS.items() %}<option value="{{ key }}" {{ 'selected' if form.topic == key }}>{{ name }}</option>{% endfor %}
+            </select>
+          </div>
+        </div>
+        <label for="ask-body">Details</label>
+        <textarea id="ask-body" name="body" required minlength="20" maxlength="{{ BODY_MAX }}" style="min-height:180px"
+                  placeholder="What happened, what you expected, and what you already tried.">{{ form.body }}</textarea>
+        <p class="help">**bold**, *italic*, `code`, - lists and 1. steps work. Links are allowed.</p>
+        <div class="foot">
+          <button class="cm-btn" type="submit">Post question</button>
+          <a class="cm-btn ghost" href="{{ url_for('community.feed') }}">Cancel</a>
+        </div>
+      </form>
+    </section>
+    <aside class="cm-side">
+      <section class="cm-panel">
+        <h3>Before you post</h3>
+        <ul style="font-size:.84rem;color:var(--ink-2)">
+          <li>Anyone signed in to Cell Vault can read it.</li>
+          <li>Leave out patient or identifiable donor data.</li>
+          <li>Nothing from your inventory is attached. Only what you type here is posted.</li>
+        </ul>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}

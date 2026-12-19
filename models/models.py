@@ -832,3 +832,97 @@ class Feedback(db.Model):
 
     def __repr__(self):
         return f"<Feedback {self.category} user={self.user_id} {self.status}>"
+
+
+# ---------------------------------------------------------------------------
+# Community (see docs/COMMUNITY_PLAN.md): public pages per cell line, tips, questions and answers.
+# Nothing here is generated from a lab's inventory; every row is something a person wrote on purpose.
+# ---------------------------------------------------------------------------
+
+class CommunityLine(db.Model):
+    """One public page per common cell line. Aliases let 'HEK-293', 'hek293' and 'HEK 293' land on the same page."""
+    __tablename__ = 'community_line'
+
+    id             = db.Column(db.Integer, primary_key=True)
+    slug           = db.Column(db.String(60), unique=True, nullable=False)
+    name           = db.Column(db.String(80), nullable=False)
+    aliases        = db.Column(db.Text, nullable=True)            # comma separated, as people write them
+    species        = db.Column(db.String(60), nullable=True)
+    tissue         = db.Column(db.String(120), nullable=True)
+    cellosaurus_id = db.Column(db.String(20), nullable=True)
+    created_at     = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    def __repr__(self):
+        return f"<CommunityLine {self.slug}>"
+
+
+class PublicProfile(db.Model):
+    """How a person appears in Community: their name and institution, or a handle they chose. Never their email."""
+    __tablename__ = 'public_profile'
+
+    user_id      = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), primary_key=True)
+    display_name = db.Column(db.String(60), nullable=False)
+    institution  = db.Column(db.String(100), nullable=True)
+    anonymous    = db.Column(db.Boolean, default=False, nullable=False)
+    verified     = db.Column(db.Boolean, default=False, nullable=False)   # "Verified lab" badge, stage 4
+    created_at   = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    user = db.relationship('User', backref=db.backref('public_profile', uselist=False, lazy=True,
+                                                      cascade='all, delete-orphan'))
+
+
+class CommunityPost(db.Model):
+    """A question, a tip or an answer. Hidden posts stay in the table so moderation can be undone."""
+    __tablename__ = 'community_post'
+
+    id                 = db.Column(db.Integer, primary_key=True)
+    kind               = db.Column(db.String(10), nullable=False, index=True)       # question | tip | answer
+    line_id            = db.Column(db.Integer, db.ForeignKey('community_line.id', ondelete='SET NULL'), nullable=True, index=True)
+    parent_id          = db.Column(db.Integer, db.ForeignKey('community_post.id', ondelete='CASCADE'), nullable=True, index=True)
+    author_id          = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    title              = db.Column(db.String(150), nullable=True)
+    body               = db.Column(db.Text, nullable=False)
+    topic              = db.Column(db.String(20), nullable=False, default='other')
+    score              = db.Column(db.Integer, nullable=False, default=0)
+    accepted_answer_id = db.Column(db.Integer, nullable=True)
+    hidden             = db.Column(db.Boolean, nullable=False, default=False, index=True)
+    hidden_reason      = db.Column(db.String(255), nullable=True)
+    created_at         = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+    updated_at         = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    line    = db.relationship('CommunityLine', backref=db.backref('posts', lazy='dynamic'))
+    author  = db.relationship('User', backref=db.backref('community_posts', lazy=True, cascade='all, delete-orphan'))
+    answers = db.relationship('CommunityPost', backref=db.backref('parent', remote_side=[id]), lazy='dynamic',
+                              cascade='all, delete-orphan')
+
+    def __repr__(self):
+        return f"<CommunityPost {self.kind} {self.id}>"
+
+
+class CommunityVote(db.Model):
+    __tablename__ = 'community_vote'
+    __table_args__ = (db.UniqueConstraint('user_id', 'post_id', name='uq_community_vote'),)
+
+    id         = db.Column(db.Integer, primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    post_id    = db.Column(db.Integer, db.ForeignKey('community_post.id', ondelete='CASCADE'), nullable=False, index=True)
+    value      = db.Column(db.Integer, nullable=False)          # +1 or -1
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    post = db.relationship('CommunityPost', backref=db.backref('votes', lazy=True, cascade='all, delete-orphan'))
+
+
+class CommunityReport(db.Model):
+    __tablename__ = 'community_report'
+
+    id          = db.Column(db.Integer, primary_key=True)
+    post_id     = db.Column(db.Integer, db.ForeignKey('community_post.id', ondelete='CASCADE'), nullable=False, index=True)
+    reporter_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    reason      = db.Column(db.String(500), nullable=False)
+    status      = db.Column(db.String(10), nullable=False, default='open', index=True)   # open | resolved
+    created_at  = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    resolved_by = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+    resolved_at = db.Column(db.DateTime, nullable=True)
+
+    post     = db.relationship('CommunityPost', backref=db.backref('reports', lazy=True, cascade='all, delete-orphan'))
+    reporter = db.relationship('User', foreign_keys=[reporter_id])

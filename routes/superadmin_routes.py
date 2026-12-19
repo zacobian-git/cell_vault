@@ -348,6 +348,79 @@ def feedback_update(feedback_id):
     return _back(url_for('superadmin.feedback_list'))
 
 
+# ---------------------------------------------------------------------------
+# Community moderation
+# ---------------------------------------------------------------------------
+
+@superadmin_bp.route('/community')
+@super_admin_required
+def community():
+    from core import community as cm
+    from models import CommunityLine, CommunityPost, CommunityReport
+    view = request.args.get('view', 'reported')
+    if view == 'hidden':
+        q = CommunityPost.query.filter(CommunityPost.hidden.is_(True))
+    elif view == 'all':
+        q = CommunityPost.query
+    else:
+        view = 'reported'
+        reported = db.session.query(CommunityReport.post_id).filter(CommunityReport.status == 'open')
+        q = CommunityPost.query.filter(CommunityPost.id.in_(reported))
+    page = q.order_by(CommunityPost.created_at.desc()).paginate(page=_int_arg('page') or 1, per_page=PER_PAGE, error_out=False)
+    counts = {
+        'reported': db.session.query(db.func.count(db.distinct(CommunityReport.post_id))).filter(CommunityReport.status == 'open').scalar(),
+        'hidden': CommunityPost.query.filter(CommunityPost.hidden.is_(True)).count(),
+        'all': CommunityPost.query.count(),
+        'lines': CommunityLine.query.count(),
+    }
+    return render_template('superadmin/community.html', page=page, view=view, counts=counts,
+                           profiles=cm.profiles_for(page.items), label=cm.author_label, TOPICS=cm.TOPICS)
+
+
+@superadmin_bp.route('/community/post/<int:post_id>', methods=['POST'])
+@super_admin_required
+def community_moderate(post_id):
+    from core import community as cm
+    from models import CommunityPost
+    post = db.session.get(CommunityPost, post_id) or abort(404)
+    action = request.form.get('action')
+    if action == 'hide':
+        cm.hide(current_user, post, request.form.get('reason'))
+        audit('community_hide', 'community_post', post.id, reason=post.hidden_reason, author_id=post.author_id)
+        message = 'Post hidden.'
+    elif action == 'restore':
+        cm.restore(current_user, post)
+        audit('community_restore', 'community_post', post.id, author_id=post.author_id)
+        message = 'Post visible again.'
+    elif action == 'dismiss':
+        cm.dismiss_reports(current_user, post)
+        audit('community_dismiss', 'community_post', post.id)
+        message = 'Reports dismissed; the post stays as it is.'
+    else:
+        abort(400)
+    db.session.commit()
+    flash(message, 'success')
+    return _back(url_for('superadmin.community'))
+
+
+@superadmin_bp.route('/community/lines', methods=['POST'])
+@super_admin_required
+def community_add_line():
+    from core import community as cm
+    try:
+        line = cm.add_line(request.form.get('name'), request.form.get('aliases'), request.form.get('species'),
+                           request.form.get('tissue'))
+        db.session.flush()
+    except cm.CommunityError as e:
+        db.session.rollback()
+        flash(str(e), 'danger')
+    else:
+        audit('community_line_add', 'community_line', line.id, name=line.name)
+        db.session.commit()
+        flash(f'Page for {line.name} added.', 'success')
+    return _back(url_for('superadmin.community'))
+
+
 @superadmin_bp.route('/settings', methods=['GET', 'POST'])
 @super_admin_required
 def settings():

@@ -28,7 +28,7 @@ PLANS = {
         'tagline': 'A shared workspace for the whole group, with roles.',
         'max_cell_lines': None,
         'features': {'storage', 'usage', 'export', 'import', 'analytics',
-                     'team', 'cultures', 'growth', 'documents', 'activity', 'monitoring'},
+                     'team', 'cultures', 'growth', 'documents', 'activity', 'monitoring', 'community_tips'},
         'bullets': ['Unlimited cell lines & boxes', 'Workspace with admin, member & viewer roles',
                     'Culture, passaging & cryo/thaw logs', 'Growth curves, forecasts & observation reminders',
                     'Freezer temperature & LN2 level logs with alerts',
@@ -39,7 +39,8 @@ PLANS = {
         'tagline': 'Shared biobanks and cores that serve several groups.',
         'max_cell_lines': None,
         'features': {'storage', 'usage', 'export', 'import', 'analytics',
-                     'team', 'cultures', 'growth', 'documents', 'activity', 'monitoring', 'permissions'},
+                     'team', 'cultures', 'growth', 'documents', 'activity', 'monitoring', 'permissions',
+                     'community_tips'},
         'bullets': ['Everything in Lab', 'Per-member permission control',
                     'Custom roles', 'Help importing existing spreadsheets', 'Priority support'],
     },
@@ -58,6 +59,7 @@ FEATURE_LABELS = {
     'import': 'Importing cell lines', 'export': 'CSV export', 'analytics': 'Analytics',
     'team': 'Team workspaces', 'cultures': 'Culture tracking', 'growth': 'Growth curves', 'documents': 'The document vault',
     'activity': 'The activity log', 'monitoring': 'Freezer temperature and LN2 logs', 'permissions': 'Per-member permissions and custom roles',
+    'community_tips': 'Community tips on your own cell lines',
 }
 
 

@@ -1,13 +1,15 @@
 # Community section: plan
 
-Status: **proposal, not built yet.** The open questions at the end must be answered before building starts.
+Status: **stages 1 and 2 built (December 2026)**, with moderation, privacy rules, rate limits and the "Community tips" box. Stage 3 (protocol library) and stage 4 (reputation badges) are not built yet. Decisions are in section 8.
 
-Already in the codebase:
-- `templates/community.html` is a "Coming soon" placeholder with 3 cards: Discussions, Protocol library and Cell line notes.
-- The `/community` route in `app.py` renders that placeholder and requires login.
-- The sidebar link in `templates/base.html` is `nav_item('community','fa-comments','Community',badge='Soon')`.
-- The `Protocol` model (`models/models.py`) has id, title, protocol_type, content and user_id. No route uses it yet.
-- `core/ratelimit.py` provides `too_many()`, which can limit how often people post.
+What is in the codebase:
+- `core/community.py`: seed list of common lines, name matching, public profiles, posting, votes, reports, moderation and the safe text formatter.
+- `routes/community_routes.py`: the `community` blueprint at `/community` (feed, line pages, questions, tips, profile).
+- `templates/community/`: feed, lines, line page, question, ask form and profile.
+- Super admin console: `/superadmin/community` for reports, hidden posts and adding line pages.
+- `cell_line_detail.html`: the "Community tips" box (Lab and Core plans; feature key `community_tips`).
+- Tests: `tests/test_community.py`.
+- The `Protocol` model (`models/models.py`) still has no routes; stage 3 builds on it.
 
 ---
 
@@ -143,4 +145,12 @@ _Record answers to the questions above here, with dates, as they are made._
 
 | Date | Decision |
 |---|---|
-| | |
+| 2026-12-19 | **Who can join:** anyone with a Cell Vault account. Signing in already needs a verified email. The "Verified lab" badge (institutional email) comes with stage 4. |
+| 2026-12-19 | **Names or anonymity:** each person chooses, once, before their first post: name + institution, or a handle. The institution is never shown with a handle. Email addresses are refused in the public name. |
+| 2026-12-19 | **Line list:** about 60 common lines are seeded on start (`SEED_LINES` in `core/community.py`), with aliases. Super admins add more from the console. Users ask for missing lines through Feedback. Cellosaurus IDs are left empty for now. |
+| 2026-12-19 | **MVP scope:** line pages, tips, questions and answers, votes and accepted answers first (stages 1 and 2). Protocols next. |
+| 2026-12-19 | **Moderation:** super admins, from `/superadmin/community`. Three reports from different people hide a post until a moderator looks. Every moderator action goes to the audit log. Banning uses the existing ban on the user page. |
+| 2026-12-19 | **Formatting:** no new dependency. Text is escaped first, then a small Markdown subset is added back (`render_text`): bold, italic, code, lists and plain links with `rel="nofollow ugc"`. |
+| 2026-12-19 | **Search:** `ILIKE` on title and body for now. Postgres full-text search can come later if needed. |
+| 2026-12-19 | **"Used by N labs"** counts accounts whose cell line name matches the page, shown only from 5 up. |
+| 2026-12-19 | **Votes:** +1 / -1, voting the same way again takes the vote back, no voting on your own posts. "Helpful" on the profile = upvotes received + 2 per accepted answer. |

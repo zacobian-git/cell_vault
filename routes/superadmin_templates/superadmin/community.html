@@ -1,0 +1,81 @@
+{% extends 'superadmin/base.html' %}
+{% from 'superadmin/_macros.html' import pager, when, csrf %}
+{% block title %}Community{% endblock %}
+{% block content %}
+<span class="eyebrow">Customers</span>
+<h1>Community</h1>
+<p class="sub">Reported and hidden posts. Hiding is undoable. Three reports from different people hide a post until you look at it. To stop a person posting, ban them from their user page.</p>
+
+<div class="kpis">
+  <div class="kpi"><span class="eyebrow">Reported, open</span><div class="n">{{ counts.reported }}</div></div>
+  <div class="kpi"><span class="eyebrow">Hidden</span><div class="n">{{ counts.hidden }}</div></div>
+  <div class="kpi"><span class="eyebrow">All posts</span><div class="n">{{ counts.all }}</div></div>
+  <div class="kpi"><span class="eyebrow">Line pages</span><div class="n">{{ counts.lines }}</div></div>
+</div>
+
+<form class="filters" method="get">
+  <label>Show
+    <select name="view">
+      <option value="reported" {{ 'selected' if view == 'reported' }}>Reported (open)</option>
+      <option value="hidden" {{ 'selected' if view == 'hidden' }}>Hidden</option>
+      <option value="all" {{ 'selected' if view == 'all' }}>All posts</option>
+    </select></label>
+  <button class="btn primary" type="submit">Show</button>
+</form>
+
+{% for p in page.items %}
+{% set open_reports = p.reports|selectattr('status', 'equalto', 'open')|list %}
+<section class="panel" style="padding:16px 18px">
+  <div>
+    <span class="chip dark">{{ p.kind }}</span>
+    {% if p.line %}<span class="chip">{{ p.line.name }}</span>{% endif %}
+    <span class="chip">{{ TOPICS.get(p.topic, p.topic) }}</span>
+    {% if p.hidden %}<span class="chip bad">hidden</span> <span class="muted" style="font-size:.84rem">{{ p.hidden_reason }}</span>{% endif %}
+    {% if open_reports %}<span class="chip warn">{{ open_reports|length }} open report{{ '' if open_reports|length == 1 else 's' }}</span>{% endif %}
+  </div>
+  {% if p.title %}<h3 style="margin:8px 0 2px;font-size:1.05rem">{{ p.title }}</h3>{% endif %}
+  <div class="muted" style="font-size:.84rem;margin-top:4px">
+    Shown as "{{ label(profiles.get(p.author_id)) }}" · <a href="{{ url_for('superadmin.user_detail', user_id=p.author_id) }}">{{ p.author.email }}</a> · {{ when(p.created_at) }} · score {{ p.score }}
+    {% if not p.hidden %} · <a href="{{ url_for('community.question', post_id=p.parent_id or p.id) if p.kind != 'tip' else url_for('community.line_page', slug=p.line.slug) if p.line else '#' }}" target="_blank" rel="noopener">open</a>{% endif %}
+  </div>
+  <p style="white-space:pre-wrap;margin:12px 0">{{ p.body }}</p>
+  {% if open_reports %}
+  <ul style="margin:0 0 12px;padding-left:18px;font-size:.88rem">
+    {% for r in open_reports %}<li>"{{ r.reason }}" · {{ r.reporter.email if r.reporter else 'deleted user' }} · {{ when(r.created_at) }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    {% if p.hidden %}
+    <form method="post" action="{{ url_for('superadmin.community_moderate', post_id=p.id) }}">{{ csrf() }}
+      <input type="hidden" name="next" value="{{ request.full_path }}"><input type="hidden" name="action" value="restore">
+      <button class="btn" type="submit">Make visible again</button></form>
+    {% else %}
+    <form method="post" action="{{ url_for('superadmin.community_moderate', post_id=p.id) }}" style="display:flex;gap:6px">{{ csrf() }}
+      <input type="hidden" name="next" value="{{ request.full_path }}"><input type="hidden" name="action" value="hide">
+      <input name="reason" maxlength="255" placeholder="Reason (kept in the audit log)" aria-label="Reason">
+      <button class="btn danger" type="submit">Hide</button></form>
+    {% endif %}
+    {% if open_reports %}
+    <form method="post" action="{{ url_for('superadmin.community_moderate', post_id=p.id) }}">{{ csrf() }}
+      <input type="hidden" name="next" value="{{ request.full_path }}"><input type="hidden" name="action" value="dismiss">
+      <button class="btn" type="submit">Dismiss reports</button></form>
+    {% endif %}
+  </div>
+</section>
+{% else %}
+<section class="panel"><p class="empty">{{ 'Nothing reported. All quiet.' if view == 'reported' else 'No posts here.' }}</p></section>
+{% endfor %}
+{{ pager(page, 'superadmin.community') }}
+
+<section class="panel" style="padding:16px 18px;margin-top:18px">
+  <h2 style="font-size:1.05rem;margin:0 0 8px">Add a cell line page</h2>
+  <form method="post" action="{{ url_for('superadmin.community_add_line') }}" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:8px;align-items:end">
+    {{ csrf() }}
+    <label>Name<input name="name" required maxlength="80" placeholder="e.g. HEK293F"></label>
+    <label>Other spellings<input name="aliases" placeholder="HEK-293F, 293F"></label>
+    <label>Species<input name="species" maxlength="60" placeholder="Human"></label>
+    <label>Tissue<input name="tissue" maxlength="120" placeholder="Embryonic kidney"></label>
+    <button class="btn primary" type="submit">Add</button>
+  </form>
+</section>
+{% endblock %}

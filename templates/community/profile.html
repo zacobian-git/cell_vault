@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from 'community/_macros.html' import csrf with context %}
+{% block title %}Your public profile{% endblock %}
+{% block crumb %}<b>§</b> <a href="{{ url_for('community.feed') }}">Community</a> / Public profile{% endblock %}
+{% block styles %}{% include 'community/_style.html' %}{% endblock %}
+
+{% block content %}
+<div class="cm-wrap" style="max-width:640px">
+  <section class="cm-panel">
+    <span class="cm-eyebrow">Community</span>
+    <h1 style="font-family:var(--serif);font-weight:400;font-size:1.8rem;margin:2px 0 4px">How other people see you</h1>
+    <p style="color:var(--ink-2);margin:0">This is all Community shows about you. Your email, your lab's inventory and your plan are never shown.</p>
+    {% if existing %}<p class="cm-note">Your posts have been marked helpful <b>{{ helpful }}</b> time{{ '' if helpful == 1 else 's' }}.</p>{% endif %}
+    <form class="cm-form" method="post">{{ csrf() }}
+      <input type="hidden" name="next" value="{{ next }}">
+      <div class="cm-identity" role="radiogroup" aria-label="Identity">
+        <label><input type="radio" name="identity" value="named" {{ 'checked' if not form.anonymous }}>
+          <div><b>My name and institution</b><span>e.g. "Priya Sharma · Institute of Cell Biology". Helps people trust your answers.</span></div></label>
+        <label><input type="radio" name="identity" value="anonymous" {{ 'checked' if form.anonymous }}>
+          <div><b>A handle</b><span>e.g. "Researcher at a university lab". The institution is not shown.</span></div></label>
+      </div>
+      <label for="pp-name">Name or handle</label>
+      <input type="text" id="pp-name" name="display_name" value="{{ form.display_name }}" maxlength="60" placeholder="Your name, or a handle">
+      <label for="pp-inst">Institution <span class="hint">· shown only with your name</span></label>
+      <input type="text" id="pp-inst" name="institution" value="{{ form.institution }}" maxlength="100" placeholder="e.g. Institute of Cell Biology">
+      <div class="foot">
+        <button class="cm-btn" type="submit">Save</button>
+        <a class="cm-btn ghost" href="{{ next if next else url_for('community.feed') }}">Cancel</a>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

@@ -84,6 +84,8 @@ AUDIT_ACTIONS = {
     'offer_create': 'Created offer', 'offer_end': 'Ended offer',
     'totp_enable': 'Turned on 2FA', 'totp_disable': 'Turned off 2FA', 'superadmin_created': 'Super admin created',
     'feedback_update': 'Answered feedback',
+    'community_hide': 'Hid community post', 'community_restore': 'Restored community post',
+    'community_dismiss': 'Dismissed community reports', 'community_line_add': 'Added community line page',
 }
 
 

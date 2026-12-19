@@ -88,6 +88,12 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
 
 .cl-where li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px dotted var(--rule); font-size: .84rem; }
 .cl-where li:last-child { border: 0; }
+.cl-community { margin-top: 14px; }
+.cl-tips { list-style: none; margin: 0; padding: 0; }
+.cl-tips li { padding: 8px 0; border-bottom: 1px dotted var(--rule); font-size: .86rem; }
+.cl-tips li:last-child { border: 0; }
+.cl-tips .cm-tip-body p { margin: 0 0 2px; }
+.cl-tips .cm-tip-body ul, .cl-tips .cm-tip-body ol { margin: 0 0 2px 1.1em; padding: 0; }
 .cl-where .pos { font-family: var(--mono); font-size: .74rem; color: var(--ink-2); text-align: right; }
 .cl-timeline { list-style: none; margin: 0; padding: 0; }
 .cl-timeline li { position: relative; padding: 0 0 9px 16px; font-size: .82rem; }
@@ -314,6 +320,25 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
         </div>
       </div>
     </div>
+    {% if community_line %}
+    <div class="cl-panel cl-community" data-community-line="{{ community_line.slug }}">
+      <header><h3><i class="fas fa-comments me-1"></i> Community tips for {{ community_line.name }}</h3>
+        <a href="{{ url_for('community.line_page', slug=community_line.slug) }}" class="small">All tips &amp; questions →</a></header>
+      <div class="body">
+        {% if not tips_unlocked %}
+          <span class="cl-empty small">Other labs share tips for {{ community_line.name }} on its <a href="{{ url_for('community.line_page', slug=community_line.slug) }}">community page</a>. Seeing the best ones right here is part of the Lab plan. <a href="{{ url_for('billing.billing') }}">See plans</a></span>
+        {% elif tips %}
+          <ul class="cl-tips">
+            {% for t in tips %}
+            <li><div class="cm-tip-body">{{ community_text(t.body) }}</div><small class="text-muted">{{ tip_label(tip_authors.get(t.author_id)) }} · {{ t.score }} helpful</small></li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <span class="cl-empty small">No tips for {{ community_line.name }} yet. <a href="{{ url_for('community.line_page', slug=community_line.slug) }}">Share the first one</a>; only what you write is posted.</span>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
   </div>
 
   <!-- ═══ Vials & storage ═══ -->

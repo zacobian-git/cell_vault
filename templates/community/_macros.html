@@ -1,0 +1,79 @@
+{# Shared bits of the Community pages. Expects `profiles` (user_id -> PublicProfile) and `label` from the view. #}
+
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+
+{% macro ago(dt) -%}
+  {%- set s = ((dt.utcnow() - dt).total_seconds())|int -%}
+  {%- if s < 3600 %}{{ [s // 60, 1]|max }} min ago{% elif s < 86400 %}{{ s // 3600 }} h ago{% elif s < 86400 * 30 %}{{ s // 86400 }} d ago{% else %}{{ dt.strftime('%d %b %Y') }}{% endif -%}
+{%- endmacro %}
+
+{% macro question_row(q, answers, profiles, label, show_line=True) %}
+{% set n = answers.get(q.id, 0) %}
+<li class="cm-q">
+  <div class="stats">
+    <div><b>{{ q.score }}</b>votes</div>
+    <div class="ans {{ 'has' if n }} {{ 'solved' if q.accepted_answer_id }}" title="{{ 'Has an accepted answer' if q.accepted_answer_id }}"><b>{{ n }}</b>{{ 'answer' if n == 1 else 'answers' }}</div>
+  </div>
+  <div>
+    <h3><a href="{{ url_for('community.question', post_id=q.id) }}">{{ q.title }}</a></h3>
+    <p class="excerpt">{{ community_plain(q.body) }}</p>
+    <div class="cm-meta">
+      {% if show_line and q.line %}<a class="cm-chip line" href="{{ url_for('community.line_page', slug=q.line.slug) }}">{{ q.line.name }}</a>{% endif %}
+      <span class="cm-badge topic">{{ COMMUNITY_TOPICS.get(q.topic, q.topic) }}</span>
+      <span class="who">{{ label(profiles.get(q.author_id)) }}</span>
+      <span>{{ ago(q.created_at) }}</span>
+    </div>
+  </div>
+</li>
+{% endmacro %}
+
+{% macro vote_box(post, votes) %}
+{% set mine = votes.get(post.id, 0) %}
+{% set own = post.author_id == current_user.id %}
+<div class="cm-vote">
+  <form method="post" action="{{ url_for('community.vote', post_id=post.id) }}">{{ csrf() }}<input type="hidden" name="value" value="up">
+    <button type="submit" class="{{ 'on' if mine > 0 }}" {{ 'disabled' if own }} title="{{ 'Your own post' if own else ('Take back your vote' if mine > 0 else 'Helpful') }}" aria-label="Vote up"><i class="fas fa-chevron-up"></i></button></form>
+  <span class="score" aria-label="Score">{{ post.score }}</span>
+  <form method="post" action="{{ url_for('community.vote', post_id=post.id) }}">{{ csrf() }}<input type="hidden" name="value" value="down">
+    <button type="submit" class="down {{ 'on' if mine < 0 }}" {{ 'disabled' if own }} title="{{ 'Your own post' if own else ('Take back your vote' if mine < 0 else 'Not helpful') }}" aria-label="Vote down"><i class="fas fa-chevron-down"></i></button></form>
+</div>
+{% endmacro %}
+
+{% macro post_actions(post, extra='') %}
+<div class="cm-actions">
+  {{ extra }}
+  {% if post.author_id == current_user.id %}
+    <form method="post" action="{{ url_for('community.remove', post_id=post.id) }}" onsubmit="return confirm('Remove this {{ post.kind }}? Other people will no longer see it.')">{{ csrf() }}
+      <button type="submit" class="cm-link"><i class="fas fa-trash-can"></i> Remove</button></form>
+  {% else %}
+    <details>
+      <summary><i class="fas fa-flag"></i> Report</summary>
+      <form method="post" action="{{ url_for('community.report', post_id=post.id) }}">{{ csrf() }}
+        <label class="cm-sr" for="report-{{ post.id }}">What is wrong with this post?</label>
+        <input id="report-{{ post.id }}" name="reason" required minlength="3" maxlength="500" placeholder="Spam, rude, patient data…">
+        <button type="submit" class="cm-btn ghost" style="padding:4px 10px">Send</button>
+      </form>
+    </details>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% macro post_block(post, votes, profiles, label, extra='', accepted=False) %}
+<article class="cm-post {{ 'accepted' if accepted }}" id="post-{{ post.id }}">
+  {{ vote_box(post, votes) }}
+  <div>
+    <div class="cm-body">{{ community_text(post.body) }}</div>
+    <div class="cm-meta">
+      {% if accepted %}<span class="cm-badge ok"><i class="fas fa-check"></i> Accepted answer</span>{% endif %}
+      {% if post.kind == 'tip' %}<span class="cm-badge topic">{{ COMMUNITY_TOPICS.get(post.topic, post.topic) }}</span>{% endif %}
+      <span class="who">{{ label(profiles.get(post.author_id)) }}</span>
+      <span>{{ ago(post.created_at) }}</span>
+    </div>
+    {{ post_actions(post, extra) }}
+  </div>
+</article>
+{% endmacro %}
+
+{% macro profile_needed(what) %}
+<p class="cm-note">Before you {{ what }}, <a href="{{ url_for('community.profile', next=request.full_path) }}">choose how other people see you</a>: your name or a handle. Your email is never shown.</p>
+{% endmacro %}

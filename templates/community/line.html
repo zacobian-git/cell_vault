@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% from 'community/_macros.html' import question_row, post_block, profile_needed, csrf with context %}
+{% block title %}{{ line.name }}{% endblock %}
+{% block crumb %}<b>§</b> <a href="{{ url_for('community.feed') }}">Community</a> / <a href="{{ url_for('community.lines') }}">Lines</a> / {{ line.name }}{% endblock %}
+{% block styles %}{% include 'community/_style.html' %}{% endblock %}
+
+{% block content %}
+<div class="cm-wrap">
+  <section class="cm-line-head">
+    <span class="cm-eyebrow">Cell line page</span>
+    {% if keeps_it %}<span class="cm-badge mine">In your lab</span>{% endif %}
+    <h1>{{ line.name }}</h1>
+    <div class="facts">
+      {% if line.species %}<span>{{ line.species }}</span>{% endif %}
+      {% if line.tissue %}<span>{{ line.tissue }}</span>{% endif %}
+      {% if line.aliases %}<span>Also written: {{ line.aliases }}</span>{% endif %}
+      {% if used_by %}<span><i class="fas fa-flask"></i> Kept by {{ used_by }} Cell Vault labs</span>{% endif %}
+    </div>
+  </section>
+
+  <div class="cm-grid">
+    <div>
+      <div class="cm-tabs">
+        <a href="{{ url_for('community.line_page', slug=line.slug) }}" class="{{ 'on' if tab != 'questions' }}">Tips <span class="cm-badge">{{ tips|length }}</span></a>
+        <a href="{{ url_for('community.line_page', slug=line.slug, tab='questions') }}" class="{{ 'on' if tab == 'questions' }}">Questions <span class="cm-badge">{{ questions|length }}</span></a>
+      </div>
+
+      {% if tab == 'questions' %}
+      <section class="cm-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px">
+          <h2 class="cm-h2" style="margin:0">Questions about {{ line.name }}</h2>
+          <a class="cm-btn" href="{{ url_for('community.ask', line=line.slug) }}"><i class="fas fa-plus"></i> Ask about {{ line.name }}</a>
+        </div>
+        <ul class="cm-list">
+          {% for qn in questions %}{{ question_row(qn, answers, profiles, label, show_line=False) }}
+          {% else %}<li class="cm-empty">No questions about {{ line.name }} yet.</li>{% endfor %}
+        </ul>
+      </section>
+      {% else %}
+      <section class="cm-panel">
+        <h2>Share a tip for {{ line.name }}</h2>
+        {% if has_profile %}
+        <form class="cm-form" method="post" action="{{ url_for('community.add_tip', slug=line.slug) }}">{{ csrf() }}
+          <label class="cm-sr" for="tip-body">Your tip</label>
+          <textarea id="tip-body" name="body" required minlength="10" maxlength="3000" style="min-height:80px"
+                    placeholder="What works for you? e.g. Passage at 80% confluence, never above P30; 0.05% trypsin for 3 min is enough."></textarea>
+          <div class="foot">
+            <label class="cm-sr" for="tip-topic">Topic</label>
+            <select id="tip-topic" name="topic" style="width:auto">
+              {% for key, name in COMMUNITY_TOPICS.items() %}<option value="{{ key }}" {{ 'selected' if key == 'passaging' }}>{{ name }}</option>{% endfor %}
+            </select>
+            <button class="cm-btn" type="submit">Post tip</button>
+            <span class="help">**bold**, *italic*, - lists. No patient data.</span>
+          </div>
+        </form>
+        {% else %}{{ profile_needed('share a tip') }}{% endif %}
+      </section>
+      <section class="cm-panel">
+        <h2>Tips from other labs</h2>
+        {% for t in tips %}{{ post_block(t, votes, profiles, label) }}
+        {% else %}<p class="cm-empty">No tips yet. If you grow {{ line.name }}, what is the one thing you wish you had known?</p>{% endfor %}
+      </section>
+      {% endif %}
+    </div>
+
+    <aside class="cm-side">
+      <section class="cm-panel">
+        <h3>About this page</h3>
+        <p style="font-size:.84rem;color:var(--ink-2);margin:0 0 8px">Everything here was written by people on purpose. Nothing comes from anyone's inventory.</p>
+        {% if not used_by %}<p class="cm-note" style="margin:0">The number of labs keeping a line shows once at least {{ floor }} do, so no single lab can be identified.</p>{% endif %}
+      </section>
+      <section class="cm-panel">
+        <h3>Stuck with {{ line.name }}?</h3>
+        <a class="cm-btn" href="{{ url_for('community.ask', line=line.slug) }}" style="width:100%;justify-content:center">Ask a question</a>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Cell line pages{% endblock %}
+{% block crumb %}<b>§</b> <a href="{{ url_for('community.feed') }}">Community</a> / Cell line pages{% endblock %}
+{% block styles %}{% include 'community/_style.html' %}{% endblock %}
+
+{% block content %}
+<div class="cm-wrap">
+  <div class="cm-head">
+    <div>
+      <span class="cm-eyebrow">Community</span>
+      <h1>Cell line pages</h1>
+      <p>One page per common line, with tips and questions from labs that grow it. Missing a line? Tell us through Feedback.</p>
+    </div>
+    <a class="cm-btn ghost" href="{{ url_for('community.feed') }}">← Community</a>
+  </div>
+  <form class="cm-search" method="get" role="search">
+    <label class="cm-sr" for="cm-lq">Find a line</label>
+    <input type="search" id="cm-lq" name="q" value="{{ q }}" placeholder="HEK293, liver, mouse…">
+    <button class="cm-btn" type="submit">Find</button>
+  </form>
+  <div class="cm-lines">
+    {% for l in lines %}
+    <a class="cm-line-card" href="{{ url_for('community.line_page', slug=l.slug) }}">
+      <b>{{ l.name }}</b>{% if l.id in mine %} <span class="cm-badge mine">In your lab</span>{% endif %}
+      <small>{{ l.species or '' }}{% if l.species and l.tissue %} · {% endif %}{{ l.tissue or '' }}</small>
+      <div class="foot"><span>{{ counts.get(l.id, 0) }} post{{ '' if counts.get(l.id, 0) == 1 else 's' }}</span><span>→</span></div>
+    </a>
+    {% else %}
+    <p class="cm-empty">No line matches "{{ q }}".</p>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

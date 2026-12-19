@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from 'community/_macros.html' import vote_box, post_actions, post_block, profile_needed, csrf, ago with context %}
+{% block title %}{{ post.title }}{% endblock %}
+{% block crumb %}<b>§</b> <a href="{{ url_for('community.feed') }}">Community</a> / Question{% endblock %}
+{% block styles %}{% include 'community/_style.html' %}{% endblock %}
+
+{% block content %}
+{% set asker = post.author_id == current_user.id %}
+<div class="cm-wrap">
+  <div class="cm-grid">
+    <div>
+      <section class="cm-panel">
+        <div class="cm-meta" style="margin-bottom:6px">
+          {% if post.line %}<a class="cm-chip line" href="{{ url_for('community.line_page', slug=post.line.slug) }}">{{ post.line.name }}</a>{% endif %}
+          <span class="cm-badge topic">{{ COMMUNITY_TOPICS.get(post.topic, post.topic) }}</span>
+          {% if post.accepted_answer_id %}<span class="cm-badge ok"><i class="fas fa-check"></i> Solved</span>{% endif %}
+        </div>
+        <h1 style="font-family:var(--serif);font-weight:500;font-size:1.6rem;margin:0 0 12px">{{ post.title }}</h1>
+        <article class="cm-post" id="post-{{ post.id }}" style="border-top:0;padding-top:0">
+          {{ vote_box(post, votes) }}
+          <div>
+            <div class="cm-body">{{ community_text(post.body) }}</div>
+            <div class="cm-meta"><span class="who">Asked by {{ label(profiles.get(post.author_id)) }}</span><span>{{ ago(post.created_at) }}</span></div>
+            {{ post_actions(post) }}
+          </div>
+        </article>
+      </section>
+
+      <section class="cm-panel">
+        <h2>{{ answers|length }} answer{{ '' if answers|length == 1 else 's' }}</h2>
+        {% for a in answers %}
+          {% set extra %}{% if asker %}<form method="post" action="{{ url_for('community.accept', post_id=a.id) }}">{{ csrf() }}<button type="submit" class="cm-link {{ 'ok' if a.id == post.accepted_answer_id }}"><i class="fas fa-check"></i> {{ 'Accepted · undo' if a.id == post.accepted_answer_id else 'Accept this answer' }}</button></form>{% endif %}{% endset %}
+          {{ post_block(a, votes, profiles, label, extra, accepted=a.id == post.accepted_answer_id) }}
+        {% else %}
+          <p class="cm-empty">No answers yet.{% if not asker %} Know something that might help?{% endif %}</p>
+        {% endfor %}
+      </section>
+
+      <section class="cm-panel">
+        <h2>Your answer</h2>
+        {% if has_profile %}
+        <form class="cm-form" method="post" action="{{ url_for('community.add_answer', post_id=post.id) }}">{{ csrf() }}
+          <label class="cm-sr" for="answer-body">Your answer</label>
+          <textarea id="answer-body" name="body" required minlength="5" maxlength="10000" placeholder="What would you try? Say what worked for you and under which conditions."></textarea>
+          <div class="foot"><button class="cm-btn" type="submit">Post answer</button><span class="help">**bold**, *italic*, `code`, - lists, 1. steps. No patient data.</span></div>
+        </form>
+        {% else %}{{ profile_needed('answer') }}{% endif %}
+      </section>
+    </div>
+
+    <aside class="cm-side">
+      <section class="cm-panel">
+        <h3>{{ 'Your question' if asker else 'Tips' }}</h3>
+        {% if asker %}
+        <p style="font-size:.84rem;color:var(--ink-2);margin:0">You get a notification for every new answer. When one solves it, press <b>Accept this answer</b> so others know what worked.</p>
+        {% else %}
+        <p style="font-size:.84rem;color:var(--ink-2);margin:0">Vote up the answers that help. Votes on your own posts are not possible.</p>
+        {% endif %}
+      </section>
+      {% if post.line %}
+      <section class="cm-panel">
+        <h3>More on {{ post.line.name }}</h3>
+        <a href="{{ url_for('community.line_page', slug=post.line.slug) }}" class="small">Tips and questions for {{ post.line.name }} →</a>
+      </section>
+      {% endif %}
+    </aside>
+  </div>
+</div>
+{% endblock %}

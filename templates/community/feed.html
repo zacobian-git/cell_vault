@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% from 'community/_macros.html' import question_row with context %}
+{% block title %}Community{% endblock %}
+{% block styles %}{% include 'community/_style.html' %}{% endblock %}
+
+{% block content %}
+<div class="cm-wrap">
+  <div class="cm-head">
+    <div>
+      <span class="cm-eyebrow">Community</span>
+      <h1>Labs helping labs, <em>line by line</em>.</h1>
+      <p>Ask about tricky lines, share what works and learn from other groups. Your vials, stock and freezers are never shown here.</p>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="cm-btn ghost" href="{{ url_for('community.lines') }}"><i class="fas fa-dna"></i> All cell line pages</a>
+      <a class="cm-btn" href="{{ url_for('community.ask') }}"><i class="fas fa-plus"></i> Ask a question</a>
+    </div>
+  </div>
+
+  <div class="cm-grid">
+    <div>
+      <section class="cm-panel">
+        <form class="cm-search" method="get" role="search">
+          <label class="cm-sr" for="cm-q">Search questions</label>
+          <input type="search" id="cm-q" name="q" value="{{ q }}" placeholder="Search questions, e.g. mycoplasma, trypsin, DMSO…">
+          {% if topic %}<input type="hidden" name="topic" value="{{ topic }}">{% endif %}
+          {% if show != 'latest' %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
+          <button class="cm-btn" type="submit">Search</button>
+        </form>
+        <div class="cm-tabs" role="tablist">
+          <a href="{{ url_for('community.feed', q=q or None, topic=topic or None) }}" class="{{ 'on' if show != 'unanswered' }}">Latest</a>
+          <a href="{{ url_for('community.feed', q=q or None, topic=topic or None, show='unanswered') }}" class="{{ 'on' if show == 'unanswered' }}">Unanswered</a>
+        </div>
+        <div class="cm-chips" style="margin-bottom:6px" aria-label="Topics">
+          <a class="cm-chip {{ 'on' if not topic }}" href="{{ url_for('community.feed', q=q or None, show=None if show == 'latest' else show) }}">All topics</a>
+          {% for key, name in COMMUNITY_TOPICS.items() %}
+          <a class="cm-chip {{ 'on' if topic == key }}" href="{{ url_for('community.feed', q=q or None, topic=key, show=None if show == 'latest' else show) }}">{{ name }}</a>
+          {% endfor %}
+        </div>
+        <ul class="cm-list">
+          {% for qn in questions %}{{ question_row(qn, answers, profiles, label) }}
+          {% else %}
+          <li class="cm-empty">{% if q or topic or show == 'unanswered' %}No questions match. Try other words, or <a href="{{ url_for('community.ask') }}">ask it yourself</a>.{% else %}No questions yet. <a href="{{ url_for('community.ask') }}">Be the first to ask one.</a>{% endif %}</li>
+          {% endfor %}
+        </ul>
+        {% if page.pages > 1 %}
+        <nav class="cm-pager" aria-label="Pages">
+          {% if page.has_prev %}<a href="{{ url_for('community.feed', q=q or None, topic=topic or None, show=None if show == 'latest' else show, page=page.prev_num) }}">← Newer</a>{% endif %}
+          <span>Page {{ page.page }} of {{ page.pages }}</span>
+          {% if page.has_next %}<a href="{{ url_for('community.feed', q=q or None, topic=topic or None, show=None if show == 'latest' else show, page=page.next_num) }}">Older →</a>{% endif %}
+        </nav>
+        {% endif %}
+      </section>
+    </div>
+
+    <aside class="cm-side">
+      <section class="cm-panel">
+        <h3>Your lines</h3>
+        {% if mine %}
+        <ul>
+          {% for l in mine %}
+          {% set c = new[l.id] %}
+          <li><a href="{{ url_for('community.line_page', slug=l.slug) }}">{{ l.name }}</a>
+            {% if c.tip or c.question %}<span class="new">{% if c.tip %}{{ c.tip }} new tip{{ '' if c.tip == 1 else 's' }}{% endif %}{% if c.tip and c.question %} · {% endif %}{% if c.question %}{{ c.question }} new question{{ '' if c.question == 1 else 's' }}{% endif %}</span>{% endif %}</li>
+          {% endfor %}
+        </ul>
+        <p class="cm-note">Matched by name from your lab's cell lines. Only you see this list.</p>
+        {% else %}
+        <p class="cm-empty" style="padding:0">None of your lab's lines has a community page yet. <a href="{{ url_for('community.lines') }}">Browse all pages</a>.</p>
+        {% endif %}
+      </section>
+      <section class="cm-panel">
+        <h3>How you appear</h3>
+        {% if has_profile %}
+        <p class="cm-empty" style="padding:0 0 6px">You post as <b style="color:var(--ink)">{{ label(current_user.public_profile) }}</b>.</p>
+        {% else %}
+        <p class="cm-empty" style="padding:0 0 6px">Choose your public name, or a handle, before you post.</p>
+        {% endif %}
+        <a href="{{ url_for('community.profile') }}" class="small">{{ 'Change' if has_profile else 'Set it up' }} →</a>
+      </section>
+      <section class="cm-panel">
+        <h3>House rules</h3>
+        <ul style="font-size:.82rem;color:var(--ink-2)">
+          <li>Be kind and specific: passage, medium and what you already tried.</li>
+          <li>No patient or identifiable donor data.</li>
+          <li>Report anything that breaks these rules.</li>
+        </ul>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}

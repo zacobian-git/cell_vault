@@ -75,6 +75,8 @@ from routes.superadmin_routes import superadmin_bp, impersonation_context
 app.register_blueprint(superadmin_bp)
 from routes.support_routes import support_bp
 app.register_blueprint(support_bp)
+from routes.community_routes import community_bp
+app.register_blueprint(community_bp)
 csrf.exempt(razorpay_webhook)          # Razorpay signs its webhooks instead
 app.context_processor(impersonation_context)
 app.context_processor(plan_context)
@@ -160,6 +162,22 @@ def _add_missing_columns():
 
 with app.app_context():
     _add_missing_columns()
+
+
+def _seed_community_lines():
+    """Pages for the common cell lines, so Community is not empty on day one. Adds only what is missing."""
+    from core.community import seed_lines
+    try:
+        added = seed_lines()
+        if added:
+            app.logger.info('Added %s community line pages', added)
+    except Exception as e:  # another worker seeded first, or the DB is not reachable yet
+        db.session.rollback()
+        app.logger.warning('Community line seeding skipped: %s', e)
+
+
+with app.app_context():
+    _seed_community_lines()
 
 # Custom Jinja2 filter
 @app.template_filter('json_loads')
@@ -806,12 +824,6 @@ def reset_password():
     
     return render_template('reset_password.html', title='Reset Password', form=form)
 
-@app.route('/community')
-@login_required
-def community():
-    """Placeholder until the community space launches."""
-    return render_template('community.html')
-
 @app.route('/dashboard')
 @login_required
 def dashboard():
@@ -1075,6 +1087,10 @@ def cell_line_detail(cell_line_id):
     qr = _qr_svg(url_for('cell_line_detail', cell_line_id=cell_line_id, _external=True))
     people = {l.user_id for l in usage_logs} | {d.user_id for d in documents} | {cell_line.user_id}
     growth = growth_summary(cultures) if has_feature(current_user, 'growth') else None
+    from core.community import match_line, top_tips, profiles_for, author_label
+    community_line = match_line(cell_line.name)
+    tips_unlocked = has_feature(current_user, 'community_tips')
+    tips = top_tips(community_line) if community_line and tips_unlocked else []
 
     return render_template('cell_line_detail.html',
                            title=cell_line.name,
@@ -1093,7 +1109,8 @@ def cell_line_detail(cell_line_id):
                            qr=qr,
                            growth=growth,
                            lineage=family(cell_line), relation_short=RELATION_SHORT, relations=RELATIONS,
-                           stock=stock)
+                           stock=stock, community_line=community_line, tips_unlocked=tips_unlocked, tips=tips,
+                           tip_authors=profiles_for(tips), tip_label=author_label)
 
 
 DOC_TYPES = {'str_auth': 'STR authentication', 'mycoplasma': 'Mycoplasma test', 'certificate': 'Certificate', 'other': 'Other'}
