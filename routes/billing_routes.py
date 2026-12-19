@@ -373,10 +373,18 @@ def activate(payment, razorpay_payment_id=None):
 
 
 def _stop_other_renewals(user, payment):
-    """After an upgrade (or a one-off purchase of another plan), stop renewing the old plan."""
-    others = AutoRenewal.query.filter(AutoRenewal.user_id == user.id, AutoRenewal.status.in_(LIVE_RENEWAL),
-                                      AutoRenewal.razorpay_subscription_id != (payment.razorpay_subscription_id or ''),
-                                      AutoRenewal.plan != payment.plan).all()
+    """Stop renewals this payment replaces, so the customer is never charged twice.
+
+    A charge of an auto-renewal replaces every older renewal of the account, whatever its plan or period
+    (switching Lab monthly to Lab yearly must stop the monthly one). A one-off purchase of another plan stops
+    the renewals of the old plan; a one-off purchase of the same plan only adds time and keeps its renewal."""
+    live = AutoRenewal.query.filter(AutoRenewal.user_id == user.id, AutoRenewal.status.in_(LIVE_RENEWAL))
+    current = (AutoRenewal.query.filter_by(razorpay_subscription_id=payment.razorpay_subscription_id).first()
+               if payment.razorpay_subscription_id else None)
+    if current is not None:
+        others = live.filter(AutoRenewal.id < current.id).all()
+    else:
+        others = live.filter(AutoRenewal.plan != payment.plan).all()
     for r in others:
         try:
             razorpay.cancel_subscription(r.razorpay_subscription_id)

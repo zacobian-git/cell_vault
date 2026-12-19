@@ -417,8 +417,8 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
           <td class="small">{{ who(log.user_id) }}</td>
           <td>
             <div class="cl-row-actions">
-              {% if can.edit_usage_log or log.user_id == current_user.id %}<a href="{{ url_for('edit_usage_log', usage_id=log.id) }}" class="cl-icon-btn" title="Edit entry"><i class="fas fa-pen"></i></a>{% endif %}
-              {% if can.delete_usage_log or log.user_id == current_user.id %}
+              {% if can.edit_usage_log or (log.user_id == current_user.id and can.create_usage_log) %}<a href="{{ url_for('edit_usage_log', usage_id=log.id) }}" class="cl-icon-btn" title="Edit entry"><i class="fas fa-pen"></i></a>{% endif %}
+              {% if can.delete_usage_log or (log.user_id == current_user.id and can.create_usage_log) %}
               <form action="{{ url_for('delete_usage_log', usage_id=log.id) }}" method="POST" data-confirm="Delete this entry? The {{ log.vials_used }} vial(s) go back into stock{{ ' and the tubes go back to their positions' if log.positions }}.">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="cl-icon-btn danger" title="Delete entry"><i class="fas fa-trash-can"></i></button>

@@ -192,7 +192,7 @@ def _import_rows(reader):
                 if not normalize_position(pos, rows_, cols_):
                     errors.append((n, f'{name}: {pos} is outside {rsb} in {row["freezer"]} ({rows_} × {cols_} box).'))
                 elif clash:
-                    errors.append((n, f'{name}: {pos} in {row["freezer"]} {rsb} is already taken by {clash.cell_line.name}.'))
+                    errors.append((n, f'{name}: {pos} in {row["freezer"]} {rsb} is already taken by {clash.cell_line.name if can_view_cell_line(clash.cell_line) else "a vial of another lab member"}.'))
                 else:
                     remember_places(current_user.id, room, row['freezer'], rsb)
                     db.session.add(StorageLocation(room_number=room, freezer_name=row['freezer'], rack_shelf_box=rsb,
