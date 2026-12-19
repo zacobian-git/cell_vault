@@ -1,0 +1,145 @@
+{# Culture page: next observation, and the growth curve with its forecast. #}
+<style>
+.gc-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.gc-stat { background: var(--card, #fff); border: 1px solid var(--rule, #E3DDCF); border-radius: 4px; padding: 12px 16px; }
+.gc-stat.main { border-left: 3px solid var(--teal, #0E6B66); }
+.gc-stat .v { font-family: var(--serif, Georgia, serif); font-size: 1.7rem; line-height: 1.15; letter-spacing: -.02em; margin-top: 2px; }
+.gc-stat .v small { font-family: var(--sans, inherit); font-size: .85rem; color: var(--ink-3, #7A7F86); margin-left: 3px; }
+.gc-stat p { margin: 2px 0 0; font-size: .78rem; color: var(--ink-3, #7A7F86); }
+.gc-metric { display: inline-flex; border: 1px solid var(--rule, #E3DDCF); border-radius: 99px; padding: 2px; }
+.gc-metric button { border: 0; background: none; padding: 4px 12px; border-radius: 99px; font-size: .78rem; }
+.gc-metric button.on { background: var(--ink, #15191E); color: var(--paper, #fff); }
+.gc-chart { position: relative; height: 340px; }
+.gc-hint { font-size: .76rem; color: var(--ink-3, #7A7F86); margin: 10px 0 0; }
+.gc-err.good { color: #2E7D32; } .gc-err.off { color: #B3261E; }
+.sched-when { font-family: var(--serif, Georgia, serif); font-size: 1.35rem; }
+@media (max-width: 640px) { .gc-stats { grid-template-columns: 1fr; } .gc-chart { height: 260px; } }
+</style>
+
+{# ---- Next observation ---- #}
+<div class="card mb-4">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <h5 class="mb-0"><i class="fas fa-calendar-check"></i> Next observation</h5>
+    {% if culture.next_observation and culture.reminder_email and culture.is_active %}<span class="badge bg-success"><i class="fas fa-envelope"></i> email reminder on</span>
+    {% elif culture.next_observation %}<span class="badge bg-secondary">no email reminder</span>{% endif %}
+  </div>
+  <div class="card-body">
+    <div class="row g-3 align-items-center">
+      <div class="col-md-5">
+        {% if culture.next_observation %}
+          <div class="sched-when">{{ culture.next_observation.strftime('%a %d %b %Y, %H:%M') }}</div>
+          {% set delta = culture.next_observation - now %}
+          {% if delta.total_seconds() < 0 %}<span class="badge bg-danger">overdue by {{ ((-delta.total_seconds()) / 3600)|round|int }} h</span>
+          {% elif delta.days == 0 %}<span class="badge bg-warning text-dark">due in {{ (delta.total_seconds() / 3600)|round|int }} h</span>
+          {% else %}<span class="text-muted small">in {{ delta.days }} day{{ 's' if delta.days != 1 }} · day {{ (culture.next_observation - culture.start_date).days + 1 }} of the culture</span>{% endif %}
+          {% if culture.reminder_sent_for and culture.reminder_sent_for == culture.next_observation %}<div class="small text-muted mt-1"><i class="fas fa-check"></i> reminder sent</div>{% endif %}
+        {% else %}
+          <div class="text-muted">Nothing planned.</div>
+          {% if culture.is_active %}<div class="small text-muted">Suggested: {{ suggested_next.strftime('%a %d %b, %H:%M') }}{% if forecast and forecast.reach and not forecast.reach.already %} (nearing {{ forecast.reach.target }}% confluency){% endif %}</div>{% endif %}
+        {% endif %}
+      </div>
+      {% if can_log and culture.is_active %}
+      <div class="col-md-7">
+        <form method="post" action="{{ url_for('culture.schedule_observation', culture_id=culture.id) }}" class="row g-2 align-items-center">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="col-sm-6">
+            <input type="datetime-local" class="form-control" name="next_observation" aria-label="Next observation"
+                   value="{{ (culture.next_observation or suggested_next).strftime('%Y-%m-%dT%H:%M') }}">
+          </div>
+          <div class="col-sm-6 d-flex gap-2 flex-wrap">
+            <button class="btn btn-primary btn-sm" type="submit">{{ 'Reschedule' if culture.next_observation else 'Plan' }}</button>
+            {% if culture.next_observation %}<button class="btn btn-outline-secondary btn-sm" type="submit" name="action" value="clear">Clear</button>{% endif %}
+          </div>
+          <div class="col-12">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" name="reminder_email" id="sched_remind" {{ 'checked' if culture.reminder_email is not false }}>
+              <label class="form-check-label small" for="sched_remind">Email a reminder on the observation date</label>
+            </div>
+          </div>
+        </form>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{# ---- Growth curve ---- #}
+{% if forecast is none %}
+<div class="card mb-4"><div class="card-body text-center py-4">
+  <i class="fas fa-chart-line fa-2x text-muted mb-2"></i>
+  <h5>Growth curves and forecasts are part of the Lab plan</h5>
+  <p class="text-muted small">See this culture grow, its doubling time, and where it should be at the next observation.</p>
+  <a href="{{ url_for('billing.billing', need='lab') }}" class="btn btn-primary btn-sm">See plans</a>
+</div></div>
+{% elif not forecast.has_counts and not forecast.has_confluency and not forecast.has_viability %}
+<div class="card mb-4"><div class="card-body text-center py-4">
+  <i class="fas fa-chart-line fa-2x text-muted mb-2"></i>
+  <h5>No growth curve yet</h5>
+  <p class="text-muted small mb-0">The curve and forecast are built from the seeding density and the cell counts, confluency and viability you log
+     (any format: <span class="font-monospace">1.2e6</span>, <span class="font-monospace">1.2 x 10^6</span>, <span class="font-monospace">850k</span>).</p>
+</div></div>
+{% else %}
+{% set at = forecast.at_next %}
+<div class="gc-stats">
+  <div class="gc-stat main">
+    <span class="label">Doubling time</span>
+    <div class="v">{% if forecast.doubling %}{{ '%.1f'|format(forecast.doubling) }}<small>h</small>{% else %}—{% endif %}</div>
+    <p>{% if forecast.own %}fitted on {{ forecast.own.n }} counts{% if forecast.own.r2 %} · r² {{ '%.2f'|format(forecast.own.r2) }}{% endif %}
+       {% elif forecast.source %}from {{ forecast.source }} (this culture needs 2+ rising counts)
+       {% else %}needs 2+ rising counts, or a doubling time on the cell line{% endif %}</p>
+  </div>
+  <div class="gc-stat">
+    <span class="label">Forecast at next observation</span>
+    {% if at and (at.count or at.confluency is not none) %}
+      <div class="v">{% if at.count %}{{ at.count|cells }}{% else %}{{ '%.0f'|format(at.confluency) }}<small>%</small>{% endif %}</div>
+      <p>{{ at.date.strftime('%d %b, %H:%M') }}{% if at.count and at.confluency is not none %} · ≈{{ '%.0f'|format(at.confluency) }}% confluent{% endif %}</p>
+    {% elif at %}<div class="v">—</div><p>not enough data to forecast</p>
+    {% else %}<div class="v">—</div><p>plan the next observation to see a forecast</p>{% endif %}
+  </div>
+  <div class="gc-stat">
+    <span class="label">80% confluency</span>
+    {% if forecast.reach %}
+      {% if forecast.reach.already %}<div class="v">reached</div><p>ready to passage</p>
+      {% else %}<div class="v" style="font-size:1.35rem">{{ forecast.reach.date.strftime('%d %b, %H:%M') }}</div><p>expected, from the confluency so far</p>{% endif %}
+    {% else %}<div class="v">—</div><p>log confluency to forecast</p>{% endif %}
+  </div>
+</div>
+
+<div class="card mb-4">
+  <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h5 class="mb-0"><i class="fas fa-chart-line"></i> Growth curve <small class="text-muted fw-normal">real vs predicted</small></h5>
+    <div class="gc-metric" role="group" aria-label="What to plot">
+      {% if forecast.has_counts %}<button type="button" class="on" data-metric="count">Cell count</button>{% endif %}
+      {% if forecast.has_confluency %}<button type="button" data-metric="confluency" {% if not forecast.has_counts %}class="on"{% endif %}>Confluency</button>{% endif %}
+      {% if forecast.has_viability %}<button type="button" data-metric="viability" {% if not forecast.has_counts and not forecast.has_confluency %}class="on"{% endif %}>Viability</button>{% endif %}
+    </div>
+  </div>
+  <div class="card-body">
+    <div class="gc-chart"><canvas id="cultureGrowth" aria-label="Growth curve with forecast" role="img"></canvas></div>
+    <p class="gc-hint">Solid: what you logged. Hollow points: what the forecast expected at each observation, from the one before it.
+       Dashed: the forecast from the latest observation{% if at %} to the next one ({{ at.date.strftime('%d %b') }}){% endif %}.
+       Counts grow exponentially; confluency follows a logistic curve that slows as the flask fills.</p>
+
+    {% if forecast.checks %}
+    <h6 class="mt-4">Predicted vs real</h6>
+    <div class="table-responsive">
+      <table class="table table-sm">
+        <thead><tr><th>Observation</th><th>Measure</th><th>Predicted</th><th>Real</th><th>Difference</th></tr></thead>
+        <tbody>
+        {% for c in forecast.checks|sort(attribute='t') %}
+          <tr>
+            <td>{{ (culture.start_date + timedelta(hours=c.t)).strftime('%d %b %H:%M') }} <span class="text-muted small">· {{ '%.0f'|format(c.t) }} h</span></td>
+            <td>{{ 'Cell count' if c.metric == 'count' else 'Confluency' }}</td>
+            <td class="font-monospace">{{ c.predicted|cells if c.metric == 'count' else '%.0f%%'|format(c.predicted) }}</td>
+            <td class="font-monospace">{{ c.real|cells if c.metric == 'count' else '%.0f%%'|format(c.real) }}</td>
+            <td class="font-monospace gc-err {{ 'good' if c.error is not none and c.error|abs <= 20 else 'off' }}">{{ '%+.0f%%'|format(c.error) if c.error is not none else '—' }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="gc-hint">Green: within 20% of the forecast. Big misses often mean a lag phase, a plateau, or a counting slip.</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}

@@ -46,6 +46,7 @@ Render's blueprint generates `SECRET_KEY` and the salt for you.
 | `RAZORPAY_WEBHOOK_SECRET` | for payments | The secret of the webhook described under "Plans and payments" |
 | `UPLOAD_FOLDER` | no | Where photos and documents are written (see "Uploaded files") |
 | `APP_BASE_URL` | no | Public URL, used for links in emails sent outside a request |
+| `CRON_SECRET` | for reminders | Random string. Lets a cron call `/tasks/culture-reminders` to email culture observation reminders (see below) |
 
 See `.env.example` for a complete local example.
 
@@ -73,6 +74,20 @@ and copy its connection string.
 2. Under **Settings → Environment Variables**, add `DATABASE_URL`, `SECRET_KEY`, `SECURITY_PASSWORD_SALT`,
    `FLASK_ENV=production`, `RESEND_API_KEY` and `MAIL_DEFAULT_SENDER`.
 3. Deploy.
+
+## Culture observation reminders (email)
+
+When someone plans the next observation of a culture, Cell Vault emails a reminder on that date
+(the culture's owner and the person who planned it). The app has no timer of its own, so a cron has to call
+`/tasks/culture-reminders` with the header `Authorization: Bearer <CRON_SECRET>`. Each run sends everything due
+within the next 18 hours (or overdue by up to 2 days), once per planned observation.
+
+- **Vercel:** set `CRON_SECRET`. The cron in `vercel.json` runs daily at 01:30 UTC (07:00 IST) and Vercel sends the header itself.
+- **Render (free):** set `CRON_SECRET` and add a daily job on an external scheduler such as cron-job.org:
+  `GET https://<your-app>/tasks/culture-reminders` with the header above. Or, from a shell:
+  `flask --app app send-culture-reminders`.
+
+Without `CRON_SECRET` the endpoint answers 404 and no reminders are sent.
 
 ## Uploaded files (profile photos, documents)
 

@@ -21,7 +21,7 @@ from core.superadmin import (ActionError, IMPERSONATOR_KEY, audit, block_reason,
 from core.enforcement import enforce_account_state, clear_auth_session, PASSWORD_RESET_MESSAGE
 from core.db import db
 from core.config import Config
-from core.growth import growth_summary, chart_data, format_cells
+from core.growth import growth_summary, format_cells
 from core.freezers import alerts_for as freezer_alerts
 from core.lineage import (RELATIONS, RELATION_SHORT, parent_choices, current_parent, read_parent_form, apply_parent,
                           remove_links_for, family)
@@ -107,7 +107,7 @@ with app.app_context():
 
 def _add_missing_columns():
     """create_all() never alters existing tables: add columns introduced after a table was first made."""
-    # Keep in step with migrations/2026_12_superadmin.sql and 2026_12_platform_controls.sql
+    # Keep in step with migrations/2026_12_superadmin.sql, 2026_12_platform_controls.sql and 2026_12_culture_reminders.sql
     false, true = ('FALSE', 'TRUE') if db.engine.dialect.name == 'postgresql' else ('0', '1')
     wanted = {
         'otp_verification': [('attempts', 'INTEGER NOT NULL DEFAULT 0')],
@@ -124,6 +124,9 @@ def _add_missing_columns():
                          ('cancelled_at', 'TIMESTAMP')],
         'payment': [('offer_id', 'INTEGER REFERENCES offer(id) ON DELETE SET NULL')],
         'auto_renewal': [('offer_id', 'INTEGER REFERENCES offer(id) ON DELETE SET NULL')],
+        'culture': [('next_observation', 'TIMESTAMP'),
+                    ('reminder_email', f'BOOLEAN NOT NULL DEFAULT {true}'),
+                    ('reminder_sent_for', 'TIMESTAMP')],
     }
     try:
         inspector = db.inspect(db.engine)
@@ -136,6 +139,12 @@ def _add_missing_columns():
                     with db.engine.begin() as conn:
                         conn.execute(db.text(f'ALTER TABLE "{table}" ADD COLUMN {name} {ddl}'))   # "user" is reserved in Postgres
                     app.logger.info('Added column %s.%s', table, name)
+                    if (table, name) == ('culture', 'next_observation'):
+                        # carry over the next observation already planned on each culture's observations
+                        with db.engine.begin() as conn:
+                            conn.execute(db.text(
+                                'UPDATE culture SET next_observation = (SELECT MAX(o.next_observation) '
+                                'FROM culture_observation o WHERE o.culture_id = culture.id)'))
     except Exception as e:  # another worker added it first, or the DB is not reachable yet
         app.logger.warning('Column check skipped: %s', e)
 
@@ -1073,7 +1082,6 @@ def cell_line_detail(cell_line_id):
                            can=cell_line_permissions(cell_line),
                            qr=qr,
                            growth=growth,
-                           growth_chart=chart_data(growth) if growth else None,
                            lineage=family(cell_line), relation_short=RELATION_SHORT, relations=RELATIONS,
                            stock=stock)
 
@@ -1914,6 +1922,19 @@ def search():
     
     return render_template('search_results.html', title='Search Results', results=results, query=query)
 
+# Culture observation reminders: called by a cron (vercel.json, or an external one) with the CRON_SECRET
+@app.route('/tasks/culture-reminders', methods=['GET', 'POST'])
+@csrf.exempt
+def culture_reminders_task():
+    expected = app.config.get('CRON_SECRET')
+    given = (request.headers.get('Authorization') or '').removeprefix('Bearer ').strip() or request.args.get('key', '')
+    if not expected or not secrets.compare_digest(given, expected):
+        abort(404)                      # not configured, or not the cron: look like nothing is here
+    from core.reminders import send_culture_reminders
+    sent, failed = send_culture_reminders(lead_hours=request.args.get('lead_hours', type=float))
+    return jsonify(sent=sent, failed=failed, at=datetime.utcnow().isoformat())
+
+
 # Health check endpoint for monitoring
 @app.route('/health')
 def health_check():
@@ -1978,6 +1999,16 @@ def send_test_email_command(to):
                                   ['This is a test message from your Cell Vault installation. '
                                    'Verification codes, password resets and team invitations will be sent the same way.'])
     print('Sent - check the inbox (and spam folder).' if ok else 'FAILED - see the error above.')
+
+
+@app.cli.command('send-culture-reminders')
+@click.option('--lead-hours', type=float, default=None, help='Remind about observations due within this many hours (default 18).')
+def send_culture_reminders_command(lead_hours):
+    """Email reminders for culture observations that are due:  flask --app app send-culture-reminders"""
+    from core.reminders import send_culture_reminders
+    with app.test_request_context(base_url=app.config.get('APP_BASE_URL') or 'http://localhost:5000'):
+        sent, failed = send_culture_reminders(lead_hours=lead_hours)
+    print(f'{sent} reminder(s) sent, {failed} failed')
 
 
 @app.cli.command('create-superadmin')

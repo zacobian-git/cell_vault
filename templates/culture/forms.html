@@ -12,6 +12,7 @@
     {% endif %}
 {% endblock %}
 
+{% import "culture/_schedule.html" as sch %}
 {% block content %}
 <div class="container">
     <nav aria-label="breadcrumb" class="mb-4">
@@ -63,7 +64,6 @@
                                 {% else %}
                                     {{ form.observation_date(class="form-control") }}
                                 {% endif %}
-                                <small class="form-text text-muted">Format: YYYY-MM-DD HH:MM</small>
                             </div>
                             
                             <div class="form-group mb-3">
@@ -86,11 +86,8 @@
                                 </div>
                             </div>
                             
-                            <div class="form-group mb-3">
-                                {{ form.next_observation.label(class="form-label") }}
-                                {{ form.next_observation(class="form-control") }}
-                                <small class="form-text text-muted">Format: YYYY-MM-DD HH:MM</small>
-                            </div>
+                            {{ sch.dt_field(form.next_observation, help="Optional. Leave empty if no more looks are planned.", chips={'from_id': 'observation_date', 'suggested': suggested_next}) }}
+                            {{ sch.reminder_field(form.reminder_email) }}
                         </div>
                         
                         <div class="col-md-6">
@@ -132,7 +129,6 @@
                                 {% else %}
                                     {{ form.passage_date(class="form-control") }}
                                 {% endif %}
-                                <small class="form-text text-muted">Format: YYYY-MM-DD HH:MM</small>
                             </div>
                             
                             <div class="form-group mb-3">
@@ -193,7 +189,6 @@
                                 {% else %}
                                     {{ form.log_date(class="form-control") }}
                                 {% endif %}
-                                <small class="form-text text-muted">Format: YYYY-MM-DD HH:MM</small>
                             </div>
                             
                             <div class="form-group mb-3">
@@ -270,6 +265,7 @@
 {% endblock %}
 
 {% block scripts %}
+{% if form.next_observation is defined %}{{ sch.chips_script() }}{% endif %}
 <script>
     document.addEventListener('DOMContentLoaded', function() {
         // For observation form - show/hide media composition based on media change checkbox

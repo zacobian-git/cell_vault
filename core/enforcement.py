@@ -22,7 +22,8 @@ IMPERSONATION_BLOCKED = {'change_password', 'billing.checkout', 'billing.verify'
                          'billing.cancel_auto_renew', 'billing.details'}
 
 # Still work in maintenance mode: signing in (for super admins), health checks, and payments already under way
-MAINTENANCE_OPEN = {'login', 'login_2fa', 'logout', 'health_check', 'billing.razorpay_webhook', 'billing.verify'}
+MAINTENANCE_OPEN = {'login', 'login_2fa', 'logout', 'health_check', 'billing.razorpay_webhook', 'billing.verify',
+                    'culture_reminders_task'}
 
 PASSWORD_RESET_MESSAGE = ('An administrator has reset your password. Choose a new one with '
                           '"Forgot password" to sign in again.')

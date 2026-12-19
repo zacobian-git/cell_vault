@@ -26,6 +26,7 @@
                                 <th>Started</th>
                                 <th>Flask Type/Size</th>
                                 <th>Last Observation</th>
+                                <th>Next Observation</th>
                                 <th>Actions</th>
                             </tr>
                         </thead>
@@ -37,9 +38,19 @@
                                     <td>{{ culture.flask_type }} / {{ culture.flask_size }}</td>
                                     <td>
                                         {% if culture.observations|length > 0 %}
-                                            {{ culture.observations[0].observation_date.strftime('%Y-%m-%d') }}
+                                            {{ (culture.observations|map(attribute='observation_date')|max).strftime('%Y-%m-%d') }}
                                         {% else %}
                                             No observations
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if culture.next_observation %}
+                                            {{ culture.next_observation.strftime('%Y-%m-%d %H:%M') }}
+                                            {% if culture.next_observation < now %}<span class="badge bg-danger">overdue</span>
+                                            {% elif (culture.next_observation - now).total_seconds() < 86400 %}<span class="badge bg-warning text-dark">due today</span>{% endif %}
+                                            {% if culture.reminder_email %}<i class="fas fa-envelope text-muted small" title="Email reminder on"></i>{% endif %}
+                                        {% else %}
+                                            <span class="text-muted">Not planned</span>
                                         {% endif %}
                                     </td>
                                     <td>

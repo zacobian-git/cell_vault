@@ -1,0 +1,53 @@
+{# Shared date fields for the culture forms. #}
+{% macro dt_field(field, help=None, chips=None) %}
+<div class="form-group mb-3">
+    {{ field.label(class="form-label") }}
+    <div class="input-group{{ ' has-validation' if field.errors }}">
+        {{ field(class="form-control" + (" is-invalid" if field.errors else "")) }}
+        <button type="button" class="btn btn-outline-secondary" data-open-picker="{{ field.id }}" title="Pick date and time" aria-label="Pick date and time">
+            <i class="fas fa-calendar-days"></i>
+        </button>
+        {% if field.errors %}<div class="invalid-feedback">{% for e in field.errors %}{{ e }} {% endfor %}</div>{% endif %}
+    </div>
+    {% if chips %}
+    <div class="dt-chips mt-2" data-target="{{ field.id }}" data-from="{{ chips.from_id or '' }}">
+        {% for hours, label in [(24, '+1 day'), (48, '+2 days'), (72, '+3 days')] %}
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-hours="{{ hours }}">{{ label }}</button>
+        {% endfor %}
+        {% if chips.suggested %}
+        <button type="button" class="btn btn-outline-primary btn-sm" data-at="{{ chips.suggested.strftime('%Y-%m-%dT%H:%M') }}"
+                title="When the forecast says the flask nears 80% confluency">
+            <i class="fas fa-wand-magic-sparkles"></i> Suggested: {{ chips.suggested.strftime('%d %b, %H:%M') }}
+        </button>
+        {% endif %}
+        <button type="button" class="btn btn-link btn-sm text-muted" data-clear>Clear</button>
+    </div>
+    {% endif %}
+    {% if help %}<small class="form-text text-muted">{{ help }}</small>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro reminder_field(field) %}
+<div class="form-check mb-3">
+    {{ field(class="form-check-input") }}
+    {{ field.label(class="form-check-label") }}
+</div>
+{% endmacro %}
+
+{% macro chips_script() %}
+<script>
+document.querySelectorAll('.dt-chips').forEach(box => {
+    const input = document.getElementById(box.dataset.target);
+    const from = box.dataset.from && document.getElementById(box.dataset.from);
+    const fmt = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    box.addEventListener('click', e => {
+        const b = e.target.closest('button');
+        if (!b || !input) return;
+        if (b.hasAttribute('data-clear')) { input.value = ''; return; }
+        if (b.dataset.at) { input.value = b.dataset.at; return; }
+        const base = from && from.value ? new Date(from.value) : new Date();
+        input.value = fmt(new Date(base.getTime() + (+b.dataset.hours) * 3600000));
+    });
+});
+</script>
+{% endmacro %}

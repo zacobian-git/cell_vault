@@ -225,3 +225,20 @@ function generateQRCode(elementId, data) {
     new QRCode(el, { text: data, width: 128, height: 128, colorDark: '#0f172a', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.H });
   }
 }
+
+/* Date and time fields: open the browser's picker on a click anywhere in the field, not only on its small icon
+   (Firefox and Safari otherwise expect the date to be typed). */
+document.addEventListener('click', (e) => {
+  const input = e.target.closest && e.target.closest('input[type="datetime-local"], input[type="date"], input[type="time"]');
+  if (input && !input.disabled && !input.readOnly && typeof input.showPicker === 'function') {
+    try { input.showPicker(); } catch (_) { /* needs a user gesture or not supported: typing still works */ }
+  }
+});
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest && e.target.closest('[data-open-picker]');
+  if (!btn) return;
+  const input = document.getElementById(btn.dataset.openPicker);
+  if (!input) return;
+  input.focus();
+  if (typeof input.showPicker === 'function') { try { input.showPicker(); } catch (_) {} }
+});
