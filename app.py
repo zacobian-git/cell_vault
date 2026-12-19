@@ -294,8 +294,9 @@ class StorageLocationForm(FlaskForm):
         clash = position_taken(owner_id, self.room_number.data, self.freezer_name.data,
                                self.rack_shelf_box(), self.vial_position.data, exclude_id)
         if clash:
+            holder = clash.cell_line.name if can_view_cell_line(clash.cell_line) else 'a vial of another lab member'
             self.vial_position.errors = list(self.vial_position.errors) + [
-                f'{self.vial_position.data} in this box already holds {clash.cell_line.name}.']
+                f'{self.vial_position.data} in this box already holds {holder}.']
         return bool(clash)
 
 class BatchForm(FlaskForm):
@@ -1427,11 +1428,20 @@ def new_usage_log(cell_line_id):
         return redirect(url_for('cell_line_detail', cell_line_id=cell_line_id, _anchor='usage'))
     return render()
 
+def _may_change_usage_log(usage_log, permission_name):
+    """Someone with the permission on the line, or the person who logged the entry while they may still log usage
+    on that line (so a member removed from the lab can no longer change its stock)."""
+    cell_line = usage_log.cell_line
+    if can_act(cell_line, permission_name):
+        return True
+    return usage_log.user_id == current_user.id and can_act(cell_line, 'create_usage_log')
+
+
 @app.route('/usage/<int:usage_id>/edit', methods=['GET', 'POST'])
 @login_required
 def edit_usage_log(usage_id):
     usage_log = UsageLog.query.get_or_404(usage_id)
-    if usage_log.user_id != current_user.id and not can_act(usage_log.cell_line, 'edit_usage_log'):
+    if not _may_change_usage_log(usage_log, 'edit_usage_log'):
         flash('You do not have permission to edit this usage log.', 'danger')
         return redirect(url_for('dashboard'))
     
@@ -1486,7 +1496,7 @@ def edit_usage_log(usage_id):
 @login_required
 def delete_usage_log(usage_id):
     usage_log = UsageLog.query.get_or_404(usage_id)
-    if usage_log.user_id != current_user.id and not can_act(usage_log.cell_line, 'delete_usage_log'):
+    if not _may_change_usage_log(usage_log, 'delete_usage_log'):
         flash('You do not have permission to delete this usage log.', 'danger')
         return redirect(url_for('dashboard'))
     

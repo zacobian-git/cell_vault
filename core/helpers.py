@@ -343,10 +343,25 @@ def box_size_of(owner_id, room, freezer, rsb):
     return (b.rows, b.cols) if b else DEFAULT_BOX
 
 
+def lab_user_ids(user_id):
+    """Everyone whose vials share freezers with this user's: the user, plus the owner and members of every
+    active workspace the user owns or belongs to."""
+    owned = db.session.query(Workspace.id).filter(Workspace.owner_id == user_id, Workspace.is_active.is_(True))
+    joined = db.session.query(WorkspaceMember.workspace_id).join(Workspace, Workspace.id == WorkspaceMember.workspace_id) \
+        .filter(WorkspaceMember.user_id == user_id, Workspace.is_active.is_(True))
+    ws_ids = {w for (w,) in owned} | {w for (w,) in joined}
+    ids = {user_id}
+    if ws_ids:
+        ids |= {o for (o,) in db.session.query(Workspace.owner_id).filter(Workspace.id.in_(ws_ids))}
+        ids |= {u for (u,) in db.session.query(WorkspaceMember.user_id).filter(WorkspaceMember.workspace_id.in_(ws_ids))}
+    return ids
+
+
 def position_taken(user_id, room, freezer, rack_shelf_box, vial_position, exclude_id=None):
-    """Is this exact box slot already holding a vial for this user?"""
+    """Is this exact box slot already holding a vial? A lab shares its freezers, so the vials of everyone in
+    the user's lab count, not only the user's own."""
     q = StorageLocation.query.filter(
-        StorageLocation.user_id == user_id,
+        StorageLocation.user_id.in_(lab_user_ids(user_id)),
         db.func.lower(StorageLocation.room_number) == (room or '').strip().lower(),
         db.func.lower(StorageLocation.freezer_name) == (freezer or '').strip().lower(),
         db.func.lower(StorageLocation.rack_shelf_box) == (rack_shelf_box or '').strip().lower(),
