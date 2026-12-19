@@ -30,7 +30,7 @@ PLANS = {
         'features': {'storage', 'usage', 'export', 'import', 'analytics',
                      'team', 'cultures', 'growth', 'documents', 'activity', 'monitoring'},
         'bullets': ['Unlimited cell lines & boxes', 'Workspace with admin, member & viewer roles',
-                    'Culture, passaging & cryo/thaw logs', 'Growth curves & doubling time per cell line',
+                    'Culture, passaging & cryo/thaw logs', 'Growth curves, forecasts & observation reminders',
                     'Freezer temperature & LN2 level logs with alerts',
                     'Document vault for STR & mycoplasma', 'Activity log & notifications'],
     },

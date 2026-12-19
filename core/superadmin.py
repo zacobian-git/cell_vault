@@ -83,6 +83,7 @@ AUDIT_ACTIONS = {
     'pricing_update': 'Changed pricing', 'features_update': 'Changed platform features', 'settings_update': 'Changed platform settings',
     'offer_create': 'Created offer', 'offer_end': 'Ended offer',
     'totp_enable': 'Turned on 2FA', 'totp_disable': 'Turned off 2FA', 'superadmin_created': 'Super admin created',
+    'feedback_update': 'Answered feedback',
 }
 
 

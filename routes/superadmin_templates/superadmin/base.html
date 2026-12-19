@@ -112,6 +112,7 @@
       <a href="{{ url_for('superadmin.pricing') }}" class="{{ 'on' if ep == 'superadmin.pricing' }}">Pricing</a>
       <a href="{{ url_for('superadmin.offers') }}" class="{{ 'on' if ep == 'superadmin.offers' }}">Offers</a>
       <a href="{{ url_for('superadmin.features') }}" class="{{ 'on' if ep == 'superadmin.features' }}">Features</a>
+      <a href="{{ url_for('superadmin.feedback_list') }}" class="{{ 'on' if ep.startswith('superadmin.feedback') }}">Feedback</a>
       <a href="{{ url_for('superadmin.settings') }}" class="{{ 'on' if ep == 'superadmin.settings' }}">Settings</a>
       <a href="{{ url_for('superadmin.audit_log') }}" class="{{ 'on' if ep == 'superadmin.audit_log' }}">Audit log</a>
       <a href="{{ url_for('superadmin.security') }}" class="{{ 'on' if ep == 'superadmin.security' }}">Security{% if not current_user.totp_secret %} <i class="fas fa-triangle-exclamation" style="color:var(--amber)" title="2FA is off"></i>{% endif %}</a>

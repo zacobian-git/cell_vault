@@ -1,0 +1,65 @@
+{% extends 'superadmin/base.html' %}
+{% from 'superadmin/_macros.html' import pager, when, csrf %}
+{% block title %}Feedback{% endblock %}
+{% block content %}
+<span class="eyebrow">Customers</span>
+<h1>Feedback</h1>
+<p class="sub">What users send from the Help &amp; feedback page. A reply reaches them in the app and by email.</p>
+
+<div class="kpis">
+  {% for key, label in STATUSES.items() %}
+  <div class="kpi"><span class="eyebrow">{{ label }}</span><div class="n">{{ counts.get(key, 0) }}</div></div>
+  {% endfor %}
+</div>
+
+<form class="filters" method="get">
+  <label>Status
+    <select name="status">
+      <option value="open" {{ 'selected' if status == 'open' }}>Open (new + in progress)</option>
+      {% for key, label in STATUSES.items() %}<option value="{{ key }}" {{ 'selected' if status == key }}>{{ label }}</option>{% endfor %}
+      <option value="all" {{ 'selected' if status == 'all' }}>All</option>
+    </select></label>
+  <label>Type
+    <select name="category"><option value="">Any</option>
+      {% for key, label in CATEGORIES.items() %}<option value="{{ key }}" {{ 'selected' if category == key }}>{{ label }}</option>{% endfor %}
+    </select></label>
+  <button class="btn primary" type="submit">Filter</button>
+</form>
+
+{% for f in page.items %}
+<section class="panel" style="padding:16px 18px">
+  <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div>
+      <span class="chip {{ {'bug': 'bad', 'idea': 'ok', 'question': 'warn'}.get(f.category, '') }}">{{ f.category }}</span>
+      <span class="chip {{ {'new': 'dark', 'resolved': 'ok'}.get(f.status, 'warn') }}">{{ STATUSES.get(f.status, f.status) }}</span>
+      {% if f.rating %}<span class="muted" title="Rating">{{ '★' * f.rating }}{{ '☆' * (5 - f.rating) }}</span>{% endif %}
+      <h3 style="margin:8px 0 2px;font-size:1.05rem">{{ f.subject }}</h3>
+      <div class="muted" style="font-size:.84rem">
+        <a href="{{ url_for('superadmin.user_detail', user_id=f.user_id) }}">{{ f.user.email }}</a> · {{ when(f.created_at) }}{% if f.page %} · from <span class="mono">{{ f.page }}</span>{% endif %}
+      </div>
+    </div>
+  </div>
+  <p style="white-space:pre-wrap;margin:12px 0">{{ f.message }}</p>
+  {% if f.reply %}
+  <div style="border-left:3px solid var(--teal);padding:6px 12px;margin-bottom:12px;background:var(--paper)">
+    <div class="muted" style="font-size:.8rem">Your reply · {{ when(f.replied_at) }}</div>
+    <div style="white-space:pre-wrap">{{ f.reply }}</div>
+  </div>
+  {% endif %}
+  <form method="post" action="{{ url_for('superadmin.feedback_update', feedback_id=f.id) }}" style="display:grid;gap:8px">
+    {{ csrf() }}
+    <input type="hidden" name="next" value="{{ request.full_path }}">
+    <textarea name="reply" rows="2" maxlength="5000" placeholder="{{ 'Send another reply…' if f.reply else 'Reply to ' ~ f.user.email ~ '…' }}"></textarea>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <select name="status" aria-label="Status">
+        {% for key, label in STATUSES.items() %}<option value="{{ key }}" {{ 'selected' if f.status == key }}>{{ label }}</option>{% endfor %}
+      </select>
+      <button class="btn primary" type="submit">Save</button>
+    </div>
+  </form>
+</section>
+{% else %}
+<section class="panel"><p class="empty">No feedback here.</p></section>
+{% endfor %}
+{{ pager(page, 'superadmin.feedback_list') }}
+{% endblock %}

@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Feedback{% endblock %}
+
+{% block styles %}
+<style>
+.fb-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.fb-card { background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 20px 22px; }
+.fb-card h2 { font-family: var(--serif); font-weight: 500; font-size: 1.15rem; margin: 0 0 14px; }
+.fb-types { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.fb-types input { position: absolute; opacity: 0; pointer-events: none; }
+.fb-types label { border: 1px solid var(--rule); border-radius: 6px; padding: 10px 8px; text-align: center; cursor: pointer; font-size: .82rem; color: var(--ink-2); height: 100%; }
+.fb-types label i { display: block; font-size: 1.05rem; margin-bottom: 4px; color: var(--ink-3); }
+.fb-types input:checked + label { border-color: var(--teal); background: var(--teal-soft); color: var(--teal-2); }
+.fb-types input:checked + label i { color: var(--teal-2); }
+.fb-types input:focus-visible + label { outline: 2px solid var(--teal); }
+.fb-stars { display: inline-flex; flex-direction: row-reverse; gap: 2px; }
+.fb-stars input { position: absolute; opacity: 0; pointer-events: none; }
+.fb-stars label { font-size: 1.5rem; color: var(--rule); cursor: pointer; line-height: 1; }
+.fb-stars input:checked ~ label, .fb-stars label:hover, .fb-stars label:hover ~ label { color: #C98A1B; }
+.fb-item { border-top: 1px solid var(--rule); padding: 12px 0; }
+.fb-item:first-of-type { border-top: 0; padding-top: 0; }
+.fb-item h3 { font-size: .95rem; margin: 4px 0 2px; }
+.fb-item .msg { font-size: .86rem; color: var(--ink-2); white-space: pre-wrap; margin: 6px 0 0; }
+.fb-reply { border-left: 3px solid var(--teal); background: var(--paper); padding: 8px 12px; margin-top: 8px; font-size: .86rem; white-space: pre-wrap; }
+.fb-reply b { display: block; font-size: .74rem; color: var(--teal-2); margin-bottom: 2px; white-space: normal; }
+@media (max-width: 900px) { .fb-grid { grid-template-columns: 1fr; } .fb-types { grid-template-columns: 1fr 1fr; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<span class="label">Support</span>
+<h1 class="page-title">Send us <em>feedback</em></h1>
+<p class="text-muted">Found a bug, missing a feature, or stuck on something? It goes straight to the Cell Vault team. Quick answers may already be in <a href="{{ url_for('support.help_page') }}">Help</a>.</p>
+
+<div class="fb-grid">
+  <form method="post" class="fb-card" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="page" value="{{ form.page }}">
+    <h2>What's it about?</h2>
+    <div class="fb-types" role="radiogroup" aria-label="Type of feedback">
+      {% for key, icon in [('bug', 'fa-bug'), ('idea', 'fa-lightbulb'), ('question', 'fa-circle-question'), ('other', 'fa-comment')] %}
+      <div>
+        <input type="radio" name="category" id="cat_{{ key }}" value="{{ key }}" {{ 'checked' if form.category == key or (loop.first and form.category not in CATEGORIES) }}>
+        <label for="cat_{{ key }}"><i class="fas {{ icon }}"></i>{{ CATEGORIES[key] }}</label>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="mb-3">
+      <label class="form-label" for="fb_subject">Subject</label>
+      <input class="form-control" id="fb_subject" name="subject" maxlength="{{ SUBJECT_MAX }}" required value="{{ form.subject }}"
+             placeholder="e.g. Growth curve doesn't show my counts">
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="fb_message">Details</label>
+      <textarea class="form-control" id="fb_message" name="message" rows="7" maxlength="{{ MESSAGE_MAX }}" required
+                placeholder="What happened, what you expected, and the steps to get there. For ideas: what would it help you do?">{{ form.message }}</textarea>
+      <small class="text-muted"><span id="fbCount">{{ form.message|length }}</span> / {{ MESSAGE_MAX }}</small>
+    </div>
+    <div class="mb-3">
+      <span class="form-label d-block">How is Cell Vault working for you? <span class="text-muted small">(optional)</span></span>
+      <div class="fb-stars" role="radiogroup" aria-label="Rating">
+        {% for n in range(5, 0, -1) %}
+        <input type="radio" name="rating" id="rate{{ n }}" value="{{ n }}" {{ 'checked' if form.rating|string == n|string }}>
+        <label for="rate{{ n }}" title="{{ n }} star{{ 's' if n > 1 }}">★</label>
+        {% endfor %}
+      </div>
+    </div>
+    <p class="small text-muted">We'll reply to {{ current_user.email }}{% if form.page %} and see that you came from <span class="font-monospace">{{ form.page }}</span>{% endif %}.</p>
+    <button class="btn btn-primary" type="submit"><i class="fas fa-paper-plane me-1"></i> Send feedback</button>
+  </form>
+
+  <div class="fb-card">
+    <h2>Your feedback</h2>
+    {% for f in mine %}
+    <div class="fb-item">
+      <span class="badge {{ {'new': 'bg-secondary', 'in_progress': 'bg-warning text-dark', 'resolved': 'bg-success'}.get(f.status, 'bg-secondary') }}">{{ STATUSES.get(f.status, f.status) }}</span>
+      <span class="small text-muted ms-1">{{ CATEGORIES.get(f.category, f.category) }} · {{ f.created_at.strftime('%d %b %Y') }}</span>
+      <h3>{{ f.subject }}</h3>
+      <details><summary class="small text-muted">Your message</summary><p class="msg">{{ f.message }}</p></details>
+      {% if f.reply %}<div class="fb-reply"><b>Cell Vault replied · {{ f.replied_at.strftime('%d %b %Y') }}</b>{{ f.reply }}</div>{% endif %}
+    </div>
+    {% else %}
+    <p class="text-muted small mb-0">Nothing sent yet. Replies to what you send will show up here.</p>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const ta = document.getElementById('fb_message'), out = document.getElementById('fbCount');
+  ta.addEventListener('input', () => { out.textContent = ta.value.length; });
+})();
+</script>
+{% endblock %}

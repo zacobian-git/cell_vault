@@ -118,6 +118,8 @@ class Config:
     # Lets a cron call /tasks/culture-reminders (header "Authorization: Bearer <CRON_SECRET>").
     # Vercel sends this header by itself for the cron in vercel.json. Empty = the endpoint is off.
     CRON_SECRET = (os.environ.get('CRON_SECRET') or '').strip() or None
+    # Where new feedback from the Help & feedback page is emailed. Empty = only kept in the super admin console.
+    SUPPORT_EMAIL = (os.environ.get('SUPPORT_EMAIL') or '').strip() or None
 
 
     # ---- Payments (Razorpay) ----------------------------------------------

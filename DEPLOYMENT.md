@@ -47,6 +47,7 @@ Render's blueprint generates `SECRET_KEY` and the salt for you.
 | `UPLOAD_FOLDER` | no | Where photos and documents are written (see "Uploaded files") |
 | `APP_BASE_URL` | no | Public URL, used for links in emails sent outside a request |
 | `CRON_SECRET` | for reminders | Random string. Lets a cron call `/tasks/culture-reminders` to email culture observation reminders (see below) |
+| `SUPPORT_EMAIL` | no | Inbox that gets an email for each new message from the Feedback page. Feedback is always kept in the super admin console (Feedback tab) |
 
 See `.env.example` for a complete local example.
 
