@@ -4,6 +4,7 @@ Docs: https://razorpay.com/docs/payments/server-integration/
 """
 import base64
 import hashlib
+from datetime import timezone
 import hmac
 import json
 import urllib.error
@@ -83,9 +84,12 @@ def create_plan(period, amount, currency, name, notes=None):
         'item': {'name': name[:60], 'amount': amount, 'currency': currency}, 'notes': notes or {}})
 
 
-def create_subscription(plan_id, total_count, notes=None):
-    return _request('POST', '/subscriptions', {'plan_id': plan_id, 'total_count': total_count,
-                                               'customer_notify': 1, 'notes': notes or {}})
+def create_subscription(plan_id, total_count, notes=None, start_at=None):
+    """`start_at` (a datetime, UTC) delays the first charge: Checkout then only authorises the card."""
+    body = {'plan_id': plan_id, 'total_count': total_count, 'customer_notify': 1, 'notes': notes or {}}
+    if start_at is not None:
+        body['start_at'] = int(start_at.replace(tzinfo=timezone.utc).timestamp())
+    return _request('POST', '/subscriptions', body)
 
 
 def cancel_subscription(subscription_id):

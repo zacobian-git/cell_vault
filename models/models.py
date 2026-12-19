@@ -554,6 +554,11 @@ class Subscription(db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     status       = db.Column(db.String(20), nullable=False, default='active', server_default='active')  # active | cancelled | past_due
     cancelled_at = db.Column(db.DateTime, nullable=True)
+    # A plan bought to start when the current one ends. next_ends_at stays empty while an automatic renewal
+    # that starts later waits for its first charge.
+    next_plan      = db.Column(db.String(20), nullable=True)
+    next_starts_at = db.Column(db.DateTime, nullable=True)
+    next_ends_at   = db.Column(db.DateTime, nullable=True)
 
     user = db.relationship('User', backref=db.backref('subscription', uselist=False, cascade='all, delete-orphan'))
 
@@ -584,6 +589,8 @@ class Payment(db.Model):
     invoice_number      = db.Column(db.String(30), unique=True, nullable=True)
     invoice_data        = db.Column(db.Text, nullable=True)   # JSON snapshot of seller, buyer and tax split at issue
     offer_id            = db.Column(db.Integer, db.ForeignKey('offer.id', ondelete='SET NULL'), nullable=True)
+    starts_later        = db.Column(db.Boolean, nullable=False, default=False)   # starts when the current plan ends
+    carried_value       = db.Column(db.Integer, nullable=False, default=0)       # value of old-plan time added, same unit
 
     offer = db.relationship('Offer')
     user = db.relationship('User', backref=db.backref('payments', lazy=True, cascade='all, delete-orphan'))
@@ -703,6 +710,7 @@ class AutoRenewal(db.Model):
     created_at               = db.Column(db.DateTime, default=datetime.utcnow)
     cancelled_at             = db.Column(db.DateTime, nullable=True)
     offer_id                 = db.Column(db.Integer, db.ForeignKey('offer.id', ondelete='SET NULL'), nullable=True)
+    starts_at                = db.Column(db.DateTime, nullable=True)   # set when it starts after the current plan
 
 
 class RazorpayPlanRef(db.Model):

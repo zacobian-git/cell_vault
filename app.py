@@ -109,7 +109,8 @@ with app.app_context():
 
 def _add_missing_columns():
     """create_all() never alters existing tables: add columns introduced after a table was first made."""
-    # Keep in step with migrations/2026_12_superadmin.sql, 2026_12_platform_controls.sql and 2026_12_culture_reminders.sql
+    # Keep in step with migrations/2026_12_superadmin.sql, 2026_12_platform_controls.sql, 2026_12_culture_reminders.sql
+    # and 2026_12_plan_switching.sql
     false, true = ('FALSE', 'TRUE') if db.engine.dialect.name == 'postgresql' else ('0', '1')
     wanted = {
         'otp_verification': [('attempts', 'INTEGER NOT NULL DEFAULT 0')],
@@ -123,9 +124,15 @@ def _add_missing_columns():
                       ('suspended_reason', 'VARCHAR(255)'),
                       ('deleted_at', 'TIMESTAMP')],
         'subscription': [('status', "VARCHAR(20) NOT NULL DEFAULT 'active'"),
-                         ('cancelled_at', 'TIMESTAMP')],
-        'payment': [('offer_id', 'INTEGER REFERENCES offer(id) ON DELETE SET NULL')],
-        'auto_renewal': [('offer_id', 'INTEGER REFERENCES offer(id) ON DELETE SET NULL')],
+                         ('cancelled_at', 'TIMESTAMP'),
+                         ('next_plan', 'VARCHAR(20)'),
+                         ('next_starts_at', 'TIMESTAMP'),
+                         ('next_ends_at', 'TIMESTAMP')],
+        'payment': [('offer_id', 'INTEGER REFERENCES offer(id) ON DELETE SET NULL'),
+                    ('starts_later', f'BOOLEAN NOT NULL DEFAULT {false}'),
+                    ('carried_value', 'INTEGER NOT NULL DEFAULT 0')],
+        'auto_renewal': [('offer_id', 'INTEGER REFERENCES offer(id) ON DELETE SET NULL'),
+                         ('starts_at', 'TIMESTAMP')],
         'culture': [('next_observation', 'TIMESTAMP'),
                     ('reminder_email', f'BOOLEAN NOT NULL DEFAULT {true}'),
                     ('reminder_sent_for', 'TIMESTAMP')],

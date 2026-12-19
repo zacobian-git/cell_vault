@@ -47,6 +47,13 @@
 @media (max-width: 640px) { .bl-details form { grid-template-columns: 1fr; } }
 .bl-off { padding: 12px 16px; border: 1px dashed var(--amber); background: var(--amber-soft); border-radius: 6px; font-size: .86rem; margin-bottom: 18px; }
 @media (max-width: 900px) { .bl-plans { grid-template-columns: 1fr; } .bl-plan .tag { min-height: 0; } }
+.bl-start { border: 1px solid var(--rule); border-radius: 6px; padding: 8px 12px; margin: 0 0 10px; font-size: .84rem; }
+.bl-start legend { float: none; width: auto; font-family: var(--mono); font-size: .64rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); margin: 0; padding: 0 4px; }
+.bl-start label { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0; cursor: pointer; }
+.bl-start input { margin-top: 3px; }
+.bl-start small { display: block; color: var(--ink-3); font-size: .74rem; }
+.bl-next { margin-top: 6px; font-size: .86rem; }
+.bl-next i { color: var(--teal); margin-right: 4px; }
 </style>
 {% endblock %}
 
@@ -70,9 +77,15 @@
     {% elif expires_at %}Active until <b class="mono" style="font-family:var(--mono);font-size:.9rem">{{ expires_at.strftime('%d %b %Y') }}</b>.{% if not renewal %} Pay again to extend it.{% endif %}
     {% elif own == 'bench' %}Free plan · no payment needed
     {% else %}No end date{% endif %}
+    {% if scheduled %}
+    <div class="bl-next" data-scheduled="{{ scheduled[0] }}"><i class="fas fa-calendar-check"></i>
+      Next: <b>{{ plans[scheduled[0]].name }}</b> from {{ scheduled[1].strftime('%d %b %Y') }}{% if scheduled[2] %} to {{ scheduled[2].strftime('%d %b %Y') }}{% else %}, first charge on that day{% endif %}.
+    </div>
+    {% endif %}
     {% if renewal %}
     <div class="bl-renew-on"><i class="fas fa-rotate"></i>
       {% if renewal.status == 'halted' %}Automatic renewal is paused: the last charge failed. Razorpay will retry, or pay once below.
+      {% elif renewal.starts_at and scheduled and scheduled[2] is none %}{{ plans[renewal.plan].name }} renews automatically from {{ renewal.starts_at.strftime('%d %b %Y') }}: {{ format_money(renewal.currency, renewal.amount) }} every {{ renewal.period }}.
       {% else %}Renews automatically: {{ format_money(renewal.currency, renewal.amount) }} every {{ renewal.period }}.{% endif %}
       <form method="post" action="{{ url_for('billing.cancel_auto_renew') }}" class="d-inline" onsubmit="return confirm('Turn off automatic renewal? You keep the plan until its end date.')">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -137,17 +150,28 @@
     {% if key not in prices %}
       <button class="btn btn-outline-secondary" disabled>{{ 'Current plan' if is_current else 'Included' }}</button>
     {% elif not can_buy(key) %}
-      <button class="btn btn-outline-secondary" disabled title="Available once your current plan ends">Lower than your plan</button>
+      <button class="btn btn-outline-secondary" disabled title="Your next plan is already scheduled">Next plan already scheduled</button>
     {% else %}
+      {% set st = starts[key] %}
+      {% set lower = plan_rank(key) < plan_rank(own) %}
+      {% if st.later_ok %}
+      <fieldset class="bl-start" data-start-for="{{ key }}">
+        <legend>Start</legend>
+        <label><input type="radio" name="start-{{ key }}" value="now" {{ 'checked' if st.default == 'now' }}>
+          <span>Now{% if st.credit.total_seconds() >= 86400 %} <small>+{{ (st.credit.total_seconds() / 86400)|round(0, 'floor')|int }} days for the paid time left on {{ plans[own].name }}</small>{% elif st.credit.total_seconds() > 0 %} <small>+ the paid time left on {{ plans[own].name }}</small>{% endif %}</span></label>
+        <label><input type="radio" name="start-{{ key }}" value="later" {{ 'checked' if st.default == 'later' }}>
+          <span>When {{ plans[own].name }} ends <small>{{ expires_at.strftime('%d %b %Y') }}</small></span></label>
+      </fieldset>
+      {% endif %}
       <button class="btn {{ 'btn-primary' if not is_current else 'btn-outline-primary' }}" data-buy="{{ key }}" data-period="{{ period }}" data-currency="{{ currency }}" {% if not payments_on %}disabled{% endif %}>
-        {% if is_current %}Extend · pay {{ format_money(currency, br[2]) }}{% else %}Upgrade · pay {{ format_money(currency, br[2]) }}{% endif %}
+        {% if is_current %}Extend · pay {{ format_money(currency, br[2]) }}{% elif lower %}Switch · pay {{ format_money(currency, br[2]) }}{% else %}Upgrade · pay {{ format_money(currency, br[2]) }}{% endif %}
       </button>
     {% endif %}
   </div>
   {% endfor %}
 </div>
 <p class="bl-note">{% if currency == 'INR' %}Rupee prices are shown before {{ gst_rate }}% GST, which is added at checkout and shown on your invoice.{% else %}Dollar prices carry no GST.{% endif %}
-  With <i>Renew automatically</i> on, Razorpay charges the same amount every {{ period }} until you turn it off here; without it, you pay once. Paying for the plan you already have adds the time to its end date; switching plan starts the new one straight away, and the paid days left on your old plan are added to it at the same value.
+  With <i>Renew automatically</i> on, Razorpay charges the same amount every {{ period }} until you turn it off here; without it, you pay once. Paying for the plan you already have adds the time to its end date. Another plan can start now, and then what is left of your current plan (the amount you paid for the days not used yet) is added to it as extra days, or when your current plan ends, and then you use your current plan to the end first.
   Payments are processed securely by Razorpay (cards, UPI, net banking and wallets).</p>
 
 {% if payments %}
@@ -202,8 +226,10 @@
     try {
       if (!window.Razorpay) throw new Error('The payment window could not load. Check your connection and try again.');
       const renew = document.getElementById('autoRenew');
+      const chosen = document.querySelector('input[name="start-' + btn.dataset.buy + '"]:checked');
       const { ok, j } = await post('{{ url_for("billing.checkout") }}', { plan: btn.dataset.buy, period: btn.dataset.period,
-                                                                       currency: btn.dataset.currency, auto_renew: !!(renew && renew.checked) });
+                                                                       currency: btn.dataset.currency, auto_renew: !!(renew && renew.checked),
+                                                                       start: chosen ? chosen.value : undefined });
       if (!ok) throw new Error(j.error || 'Could not start the payment.');
       // Auto-renewal opens Checkout on a subscription (it sets the amount); a one-off payment on an order
       const target = j.subscription_id ? { subscription_id: j.subscription_id }

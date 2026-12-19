@@ -125,8 +125,10 @@ def lowest_plan_with(feature):
 # ---------------------------------------------------------------------------
 
 def own_plan(user, now=None):
-    """The plan this account has paid for (Bench when there is none or it has run out)."""
+    """The plan this account has paid for (Bench when there is none or it has run out). A plan bought to start
+    when the previous one ends takes over here once its day comes."""
     sub = getattr(user, 'subscription', None)
+    roll_over(sub, now)
     if not sub or sub.plan not in PLANS or sub.status == 'cancelled':     # cancelled by a super admin
         return 'bench'
     if sub.expires_at is not None and sub.expires_at <= (now or datetime.utcnow()):
@@ -299,33 +301,109 @@ def redirect_to_upgrade(feature):
 # ---------------------------------------------------------------------------
 
 def can_buy(user, plan):
-    """A lower plan can't be bought while a higher one is still running (it would be wasted)."""
-    return plan in PRICES and plan_rank(plan) >= plan_rank(own_plan(user))
+    """Any paid plan can be bought: a higher one usually starts now, a lower one when the current plan ends.
+    Only one plan can wait in line, so nothing else is sold while one is scheduled."""
+    return plan in PRICES and scheduled_plan(user) is None
 
 
-def carried_over(user, new_plan, now=None):
-    """Time on `new_plan` worth the same as the unused paid time of the user's current plan (zero for none,
-    for Bench, for a free trial, or for the same plan)."""
+# --- Plans that start when the current one ends ---------------------------------------------------------------
+
+def roll_over(sub, now=None):
+    """Start the scheduled plan once its day has come. Safe to call often; returns True if it changed anything.
+    A renewal that starts later only rolls over after its first charge has filled in next_ends_at."""
+    now = now or datetime.utcnow()
+    if (sub is None or not sub.next_plan or sub.next_ends_at is None or sub.next_starts_at is None
+            or sub.next_starts_at > now or sub.status == 'cancelled'):
+        return False
+    sub.plan, sub.expires_at = sub.next_plan, sub.next_ends_at
+    sub.status = 'active'
+    clear_scheduled(sub)
+    return True
+
+
+def clear_scheduled(sub):
+    if sub is not None:
+        sub.next_plan = sub.next_starts_at = sub.next_ends_at = None
+
+
+def scheduled_plan(user, now=None):
+    """(plan, starts_at, ends_at or None) of the plan waiting to start, else None."""
+    sub = getattr(user, 'subscription', None)
+    if sub is None:
+        return None
+    roll_over(sub, now)
+    return (sub.next_plan, sub.next_starts_at, sub.next_ends_at) if sub.next_plan else None
+
+
+def can_start_later(user, plan, now=None):
+    """'When the current plan ends' makes sense only while a paid plan with an end date runs and the new plan
+    is a different one (the same plan always adds its time to the end)."""
+    now = now or datetime.utcnow()
+    sub = getattr(user, 'subscription', None)
+    current = own_plan(user, now)
+    return (plan in PRICES and current in PRICES and current != plan and sub is not None
+            and sub.expires_at is not None and sub.expires_at > now)
+
+
+def default_start(user, plan):
+    """Upgrades start now, downgrades when the current plan ends."""
+    if not can_start_later(user, plan):
+        return 'now'
+    return 'later' if plan_rank(plan) < plan_rank(own_plan(user)) else 'now'
+
+
+# --- Value of the unused paid time ------------------------------------------------------------------------------
+
+def _rate_per_second(plan, currency, period):
+    """List price of `plan` bought for `period`, per second, in the smallest unit of `currency`."""
+    months = 12 if period == 'year' else 1
+    return monthly_price(plan, currency, period) * 100 * months / (PERIODS[period] * 86400)
+
+
+def switch_credit(user, new_plan, period='month', now=None):
+    """Extra time on `new_plan` (bought for `period`) worth what is left of the current plan, and that value in
+    the smallest unit of each currency paid: (timedelta, {currency: amount}).
+
+    The value is what was really paid (after any discount, before GST) for the part not used yet, so nobody gets
+    more or less than they paid for. Time not covered by a payment (a plan given by a super admin) is converted
+    by the plans' list prices instead. Nothing carries over from Bench, a free trial or the same plan."""
+    from models import Payment
     now = now or datetime.utcnow()
     sub = getattr(user, 'subscription', None)
     old = own_plan(user, now)
-    if not sub or old == new_plan or old not in PRICES or new_plan not in PRICES or on_trial(user, now):
-        return timedelta(0)
-    left = sub.expires_at - now if sub.expires_at else timedelta(0)
-    if left <= timedelta(0):
-        return timedelta(0)
-    old_price, new_price = monthly_price(old, 'INR', 'month'), monthly_price(new_plan, 'INR', 'month')
-    if not old_price or not new_price:
-        return timedelta(0)
-    return timedelta(seconds=int(left.total_seconds() * old_price / new_price))
+    nothing = (timedelta(0), {})
+    if (not sub or old == new_plan or old not in PRICES or new_plan not in PRICES or on_trial(user, now)
+            or sub.expires_at is None or sub.expires_at <= now):
+        return nothing
+    left = (sub.expires_at - now).total_seconds()
+    seconds, covered, value = 0.0, 0.0, {}
+    paid = Payment.query.filter(Payment.user_id == user.id, Payment.status == 'paid', Payment.plan == old,
+                                Payment.plan_starts_at.isnot(None), Payment.plan_ends_at > now).all()
+    for p in paid:
+        span = (p.plan_ends_at - p.plan_starts_at).total_seconds()
+        remaining = (p.plan_ends_at - max(now, p.plan_starts_at)).total_seconds()
+        if span <= 0 or remaining <= 0:
+            continue
+        worth = ((p.subtotal if p.subtotal is not None else p.amount) + (p.carried_value or 0)) * remaining / span
+        seconds += worth / _rate_per_second(new_plan, p.currency, period)
+        covered += remaining
+        value[p.currency] = value.get(p.currency, 0) + worth
+    uncovered = max(0.0, left - covered)
+    if uncovered:
+        old_price, new_price = monthly_price(old, 'INR', 'month'), monthly_price(new_plan, 'INR', 'month')
+        if old_price and new_price:
+            seconds += uncovered * old_price / new_price
+    return timedelta(seconds=int(seconds)), {c: int(round(v)) for c, v in value.items()}
 
 
-def grant_plan(user, plan, days, now=None):
+def grant_plan(user, plan, days, now=None, period='month', later=False, payment=None):
     """Give `user` the plan for `days` more days and return (start, end).
 
-    Renewing the plan you already have adds the days to its end date. Switching to another plan starts it
-    straight away, and the paid time left on the old plan is not lost: it is turned into days of the new plan
-    at the same value (a month of Lab left becomes about 12 days of Core). Free trial time is not converted.
+    - The plan you already have: the days are added to its end date.
+    - Another plan, `later`: it starts when the current plan ends (nothing is converted) and waits in
+      next_plan until then.
+    - Another plan, now: it starts straight away, and the unused paid time of the old plan is added to it at
+      the value that was paid (see switch_credit). Free trial time is not converted.
     """
     from models import Subscription
     now = now or datetime.utcnow()
@@ -334,10 +412,25 @@ def grant_plan(user, plan, days, now=None):
         sub = Subscription(user_id=user.id, plan='bench')
         db.session.add(sub)
         user.subscription = sub
-    renewing = own_plan(user, now) == plan and sub.expires_at is not None and sub.expires_at > now
-    start = sub.expires_at if renewing else now
-    end = start + timedelta(days=days) + (timedelta(0) if renewing else carried_over(user, plan, now))
-    sub.plan, sub.expires_at = plan, end
+    roll_over(sub, now)
+    current = own_plan(user, now)
+    running = sub.expires_at is not None and sub.expires_at > now
+    if current == plan and running:
+        start = sub.expires_at
+        end = start + timedelta(days=days)
+        sub.expires_at = end
+    elif later and current in PRICES and running:
+        start = sub.expires_at
+        end = start + timedelta(days=days)
+        sub.next_plan, sub.next_starts_at, sub.next_ends_at = plan, start, end
+        return start, end
+    else:
+        credit, _ = switch_credit(user, plan, period, now)
+        start, end = now, now + timedelta(days=days) + credit
+        if payment is not None and credit:
+            payment.carried_value = int(round(credit.total_seconds() * _rate_per_second(plan, payment.currency, period)))
+        sub.plan, sub.expires_at = plan, end
+        clear_scheduled(sub)     # a renewal that was waiting to start has now started
     sub.status, sub.cancelled_at = 'active', None        # paying again lifts a cancellation
     return start, end
 

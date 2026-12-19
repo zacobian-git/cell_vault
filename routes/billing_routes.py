@@ -21,8 +21,9 @@ from core.db import db
 from core.invoices import GSTIN_PATTERN, STATES, issue_invoice, render_pdf
 from core.offers import best_offer, usable_offers
 from core.plans import (CURRENCIES, GST_RATE, PERIODS, PLAN_ORDER, PLANS, PRICES, TRIAL_PLAN, can_buy,
-                        can_start_trial, effective_plan, format_money, grant_plan, monthly_price, on_trial,
-                        own_plan, plan_info, plan_rank, price_breakdown, start_trial, yearly_saving)
+                        can_start_later, can_start_trial, clear_scheduled, default_start, effective_plan,
+                        format_money, grant_plan, monthly_price, on_trial, own_plan, plan_info, plan_rank,
+                        price_breakdown, scheduled_plan, start_trial, switch_credit, yearly_saving)
 from core.platform_settings import setting
 from models import AutoRenewal, BillingProfile, Payment, RazorpayPlanRef, User
 
@@ -49,6 +50,8 @@ def billing():
         currency = 'INR'
     period = request.args.get('period') if request.args.get('period') in PERIODS else 'month'
     usable = usable_offers(current_user)
+    starts = {p: {'later_ok': can_start_later(current_user, p), 'default': default_start(current_user, p),
+                  'credit': switch_credit(current_user, p, period)[0]} for p in PRICES}
     return render_template(
         'billing/index.html',
         offers={p: best_offer(current_user, p, period, usable) for p in PRICES}, yearly_saving=yearly_saving(currency),
@@ -60,7 +63,7 @@ def billing():
         gst_rate=GST_RATE, can_buy=lambda p: can_buy(current_user, p),
         trial_available=can_start_trial(current_user), trial_ends_at=on_trial(current_user),
         trial_plan=TRIAL_PLAN, trial_days=setting('trial_days'),
-        renewal=_active_renewal(current_user.id),
+        renewal=_active_renewal(current_user.id), starts=starts, scheduled=scheduled_plan(current_user),
         profile=BillingProfile.query.filter_by(user_id=current_user.id).first(), states=STATES,
         payments_on=razorpay.configured(), key_id=current_app.config.get('RAZORPAY_KEY_ID'))
 
@@ -137,8 +140,12 @@ def checkout():
     if plan not in PRICES or period not in PERIODS or currency not in CURRENCIES:
         return jsonify(error='Choose a plan, a billing period and a currency.'), 400
     if not can_buy(current_user, plan):
-        return jsonify(error=f'You already have the {PLANS[own_plan(current_user)]["name"]} plan. '
-                             'You can buy a lower plan once it ends.'), 400
+        nxt = scheduled_plan(current_user)
+        return jsonify(error=f'Your {PLANS[nxt[0]]["name"]} plan is already set to start on {nxt[1]:%d %b %Y}. '
+                             'You can buy another plan once it has started.'), 400
+    start = data.get('start') if data.get('start') in ('now', 'later') else default_start(current_user, plan)
+    later = start == 'later' and can_start_later(current_user, plan)
+    starts_at = current_user.subscription.expires_at if later else None
     if not razorpay.configured():
         return jsonify(error='Payments are not set up yet. Please contact us to upgrade.'), 503
 
@@ -147,7 +154,7 @@ def checkout():
     if offer and not offer.recurring:
         auto_renew = False          # a renewal would repeat the discounted amount every period
     description = f'{PLANS[plan]["name"]} plan · 1 {period}' + (f' incl. {GST_RATE}% GST' if tax else '') \
-        + (f' · {offer.percent}% off' if offer else '')
+        + (f' · {offer.percent}% off' if offer else '') + (f' · starts {starts_at:%d %b %Y}' if later else '')
     common = dict(key=current_app.config['RAZORPAY_KEY_ID'], amount=amount, currency=currency, name='Cell Vault',
                   prefill={'name': current_user.full_name or current_user.username, 'email': current_user.email})
 
@@ -158,20 +165,22 @@ def checkout():
         try:
             plan_id = _razorpay_plan_id(plan, period, currency, amount)
             created = razorpay.create_subscription(plan_id, RENEWAL_COUNT[period], notes={
-                'user_id': str(current_user.id), 'plan': plan, 'period': period})
+                'user_id': str(current_user.id), 'plan': plan, 'period': period},
+                **({'start_at': starts_at} if later else {}))
         except razorpay.RazorpayError as e:
             current_app.logger.error('Razorpay subscription failed for user %s: %s', current_user.id, e)
             return jsonify(error=f'Could not set up automatic renewal: {e}. You can pay once instead.'), 502
         db.session.add(AutoRenewal(user_id=current_user.id, plan=plan, period=period, currency=currency, subtotal=subtotal,
                                    tax=tax, amount=amount, razorpay_subscription_id=created['id'],
-                                   offer_id=offer.id if offer else None))
+                                   offer_id=offer.id if offer else None, starts_at=starts_at))
         db.session.commit()
-        return jsonify(subscription_id=created['id'], description=description + ' · renews automatically', **common)
+        note = ' · first charge then, renews automatically' if later else ' · renews automatically'
+        return jsonify(subscription_id=created['id'], description=description + note, **common)
 
     if offer and not offer.recurring:
         # Reopen the unpaid order instead of making another, so a one-time discount isn't collected several times
         again = (Payment.query.filter_by(user_id=current_user.id, offer_id=offer.id, plan=plan, period=period,
-                                         currency=currency, amount=amount)
+                                         currency=currency, amount=amount, starts_later=later)
                  .filter(Payment.status != 'paid').order_by(Payment.id.desc()).first())
         if again:
             return jsonify(order_id=again.razorpay_order_id, description=description, **common)
@@ -186,7 +195,7 @@ def checkout():
 
     db.session.add(Payment(user_id=current_user.id, plan=plan, period=period, currency=currency,
                            amount=amount, subtotal=subtotal, tax=tax, razorpay_order_id=order['id'],
-                           offer_id=offer.id if offer else None))
+                           offer_id=offer.id if offer else None, starts_later=later))
     db.session.commit()
     return jsonify(order_id=order['id'], description=description, **common)
 
@@ -207,11 +216,15 @@ def verify():
         renewal = AutoRenewal.query.filter_by(razorpay_subscription_id=subscription_id).with_for_update().first()
         if renewal is None or renewal.user_id != current_user.id:
             return jsonify(error='Unknown subscription.'), 404
+        if renewal.starts_at and renewal.starts_at > datetime.utcnow() and not _charged(renewal):
+            _schedule_renewal(renewal)
+            flash(f'Done. Your {PLANS[renewal.plan]["name"]} plan starts on {renewal.starts_at:%d %b %Y}, when your current '
+                  f'plan ends. The first charge is on that day, then every {renewal.period}.', 'success')
+            return jsonify(ok=True, redirect=url_for('billing.billing'))
         if renewal.status in ('created', 'authenticated', 'pending'):
             renewal.status = 'active'
         payment = record_renewal_charge(renewal, payment_id)
-        flash(f'Payment received. Your {PLANS[payment.plan]["name"]} plan is active until {payment.plan_ends_at:%d %b %Y} '
-              f'and renews automatically. You can turn that off here any time.', 'success')
+        flash(_paid_message(payment) + ' It renews automatically; you can turn that off here any time.', 'success')
         return jsonify(ok=True, redirect=url_for('billing.billing'))
 
     order_id = data.get('razorpay_order_id')
@@ -222,8 +235,7 @@ def verify():
     if payment is None or payment.user_id != current_user.id:
         return jsonify(error='Unknown order.'), 404
     activate(payment, payment_id)
-    flash(f'Payment received. Your {PLANS[payment.plan]["name"]} plan is active until '
-          f'{payment.plan_ends_at:%d %b %Y}.', 'success')
+    flash(_paid_message(payment), 'success')
     return jsonify(ok=True, redirect=url_for('billing.billing'))
 
 
@@ -241,8 +253,15 @@ def cancel_auto_renew():
         flash(f'Could not reach Razorpay to stop the renewal ({e}). Please try again in a minute.', 'danger')
         return redirect(url_for('billing.billing'))
     renewal.status, renewal.cancelled_at = 'cancelled', datetime.utcnow()
-    db.session.commit()
     sub = current_user.subscription
+    if renewal.starts_at and not _charged(renewal):
+        if sub is not None and sub.next_plan == renewal.plan and sub.next_ends_at is None:
+            clear_scheduled(sub)
+        db.session.commit()
+        flash(f'The {PLANS[renewal.plan]["name"]} plan that was set to start on {renewal.starts_at:%d %b %Y} is cancelled. '
+              'You were not charged for it.', 'success')
+        return redirect(url_for('billing.billing'))
+    db.session.commit()
     until = f' You keep your plan until {sub.expires_at:%d %b %Y}.' if sub and sub.expires_at else ''
     flash('Automatic renewal is off. You will not be charged again.' + until, 'success')
     return redirect(url_for('billing.billing'))
@@ -297,6 +316,9 @@ def _subscription_event(kind, sub, pay):
         if renewal.status != 'cancelled':
             renewal.status = 'active'
         record_renewal_charge(renewal, pay.get('id'), pay.get('order_id'))
+    elif (kind == 'subscription.authenticated' and renewal.status != 'cancelled' and renewal.starts_at
+          and renewal.starts_at > datetime.utcnow() and not _charged(renewal)):
+        _schedule_renewal(renewal)           # same as /verify, in case the browser closed before it
     elif kind in ('subscription.activated', 'subscription.authenticated', 'subscription.resumed'):
         if renewal.status != 'cancelled':
             renewal.status = 'active'
@@ -330,6 +352,42 @@ def _locked_payment(order_id):
     return Payment.query.filter_by(razorpay_order_id=order_id).with_for_update().first()
 
 
+def _charged(renewal):
+    return Payment.query.filter_by(razorpay_subscription_id=renewal.razorpay_subscription_id, status='paid').first() is not None
+
+
+def _schedule_renewal(renewal):
+    """The card is authorised for a renewal that starts when the current plan ends: put the plan in line and stop
+    the renewals it replaces, so the old plan isn't charged again at its end."""
+    from models import Subscription
+    renewal.status = 'authenticated'
+    user = db.session.get(User, renewal.user_id)
+    sub = user.subscription or Subscription(user_id=user.id, plan='bench')
+    db.session.add(sub)
+    sub.next_plan, sub.next_starts_at, sub.next_ends_at = renewal.plan, renewal.starts_at, None
+    older = AutoRenewal.query.filter(AutoRenewal.user_id == user.id, AutoRenewal.status.in_(LIVE_RENEWAL),
+                                     AutoRenewal.id < renewal.id).all()
+    _cancel_renewals(older)
+    db.session.commit()
+
+
+def _cancel_renewals(renewals):
+    for r in renewals:
+        try:
+            razorpay.cancel_subscription(r.razorpay_subscription_id)
+            r.status, r.cancelled_at = 'cancelled', datetime.utcnow()
+        except razorpay.RazorpayError as e:
+            current_app.logger.error('Could not stop old renewal %s: %s', r.razorpay_subscription_id, e)
+
+
+def _paid_message(payment):
+    name = PLANS[payment.plan]['name']
+    if payment.starts_later and payment.plan_starts_at and payment.plan_starts_at > datetime.utcnow():
+        return (f'Payment received. Your {name} plan starts on {payment.plan_starts_at:%d %b %Y}, when your current plan '
+                f'ends, and runs until {payment.plan_ends_at:%d %b %Y}.')
+    return f'Payment received. Your {name} plan is active until {payment.plan_ends_at:%d %b %Y}.'
+
+
 def record_renewal_charge(renewal, payment_id, order_id=None):
     """One charge of an auto-renewal: a Payment row (once per Razorpay payment) that extends the plan."""
     existing = Payment.query.filter_by(razorpay_payment_id=payment_id).with_for_update().first()
@@ -339,7 +397,8 @@ def record_renewal_charge(renewal, payment_id, order_id=None):
     payment = Payment(user_id=renewal.user_id, plan=renewal.plan, period=renewal.period, currency=renewal.currency,
                       amount=renewal.amount, subtotal=renewal.subtotal, tax=renewal.tax,
                       razorpay_order_id=order_id or f'sub_{payment_id}', razorpay_payment_id=payment_id,
-                      razorpay_subscription_id=renewal.razorpay_subscription_id, offer_id=renewal.offer_id)
+                      razorpay_subscription_id=renewal.razorpay_subscription_id, offer_id=renewal.offer_id,
+                      starts_later=bool(renewal.starts_at) and not _charged(renewal))
     db.session.add(payment)
     try:
         db.session.flush()
@@ -358,7 +417,8 @@ def activate(payment, razorpay_payment_id=None):
         db.session.commit()      # release the row lock
         return False
     user = db.session.get(User, payment.user_id)
-    start, end = grant_plan(user, payment.plan, PERIODS[payment.period])
+    start, end = grant_plan(user, payment.plan, PERIODS[payment.period], period=payment.period,
+                            later=bool(payment.starts_later), payment=payment)
     payment.status = 'paid'
     payment.razorpay_payment_id = razorpay_payment_id or payment.razorpay_payment_id
     payment.paid_at = datetime.utcnow()
@@ -385,12 +445,7 @@ def _stop_other_renewals(user, payment):
         others = live.filter(AutoRenewal.id < current.id).all()
     else:
         others = live.filter(AutoRenewal.plan != payment.plan).all()
-    for r in others:
-        try:
-            razorpay.cancel_subscription(r.razorpay_subscription_id)
-            r.status, r.cancelled_at = 'cancelled', datetime.utcnow()
-        except razorpay.RazorpayError as e:
-            current_app.logger.error('Could not stop old renewal %s: %s', r.razorpay_subscription_id, e)
+    _cancel_renewals(others)
     if others:
         db.session.commit()
 
@@ -401,7 +456,7 @@ def _send_receipt(user, payment):
         tax_line = (f' (incl. {format_money(payment.currency, payment.tax)} GST)' if payment.tax else '')
         send_templated_email(
             'Your Cell Vault payment receipt', user.email, 'Thank you for your payment',
-            [f'Your {PLANS[payment.plan]["name"]} plan is active until {payment.plan_ends_at:%d %B %Y}.'
+            [_paid_message(payment).replace('Payment received. ', '')
              + (' It renews automatically; you can turn that off on the billing page.' if payment.razorpay_subscription_id else ''),
              f'Amount: {format_money(payment.currency, payment.amount)}{tax_line} for 1 {payment.period}.',
              f'Invoice {payment.invoice_number} · Payment ID {payment.razorpay_payment_id or "-"}'],
