@@ -13,7 +13,7 @@
 
     <div class="d-flex justify-content-between align-items-end flex-wrap gap-3 mb-4">
         <div>
-            <span class="label">Culture · started {{ culture.start_date.strftime('%d %b %Y') }} · day {{ (now - culture.start_date).days + 1 }}</span>
+            <span class="label">Culture · started {{ culture.start_date.strftime('%d %b %Y') }} · day {{ (now - culture.start_date).days + 1 }}{% if culture.next_observation and culture.is_active %} · next look {{ culture.next_observation.strftime('%d %b, %H:%M') }}{% endif %}</span>
             <h1 class="page-title mb-1">{{ culture.cell_line.name }} <em>culture</em></h1>
             {% if culture.is_active %}<span class="status ok">active</span>{% else %}<span class="status idle">ended</span>{% endif %}
         </div>
@@ -90,6 +90,8 @@
             </div>
         </div>
     </div>
+
+    {% include "culture/_growth.html" %}
 
     <!-- Action Buttons (only the ones this person may use) -->
     {% if can_log or can_passage %}
@@ -301,4 +303,60 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+{% if forecast_chart %}
+<script>
+(() => {
+  const d = {{ forecast_chart|tojson }};
+  const canvas = document.getElementById('cultureGrowth');
+  if (!canvas || !window.Chart) return;
+  const C = (window.CV_COLORS || ['#0E6B66', '#E0532F', '#C98A1B'])[0], P = '#E0532F', N = '#C98A1B';
+  const fmtCount = v => v >= 1e6 ? (v / 1e6).toFixed(v >= 1e7 ? 0 : 1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(0) + 'k' : String(Math.round(v));
+  const all = [...d.count, ...d.confluency, ...d.viability, ...d.count_line, ...d.confluency_line].map(p => p.x);
+  const maxT = Math.max(24, ...all, d.next ? d.next.x : 0);
+  const inDays = maxT > 96;
+  let chart;
+  const draw = metric => {
+    const isCount = metric === 'count', pct = !isCount;
+    const sets = [{ label: 'Real', data: d[metric], borderColor: C, backgroundColor: C, borderWidth: 2.5, tension: .25, pointRadius: 4 }];
+    if (metric !== 'viability') {
+      if (d[metric + '_pred'].length) sets.push({ label: 'Predicted (from previous observation)', data: d[metric + '_pred'], showLine: false,
+        borderColor: P, backgroundColor: 'transparent', pointRadius: 6, pointBorderWidth: 2 });
+      if (d[metric + '_line'].length) sets.push({ label: 'Forecast', data: d[metric + '_line'], borderColor: P, borderDash: [6, 5],
+        borderWidth: 2, pointRadius: 0, tension: .2 });
+      const nv = d.next && d.next[metric];
+      if (nv != null) sets.push({ label: 'Next observation · ' + d.next.label, data: [{ x: d.next.x, y: nv }], showLine: false,
+        borderColor: N, backgroundColor: N, pointStyle: 'rectRot', pointRadius: 9 });
+    }
+    if (chart) chart.destroy();
+    chart = new Chart(canvas, {
+      type: 'line', data: { datasets: sets },
+      options: {
+        responsive: true, maintainAspectRatio: false, parsing: false, interaction: { mode: 'nearest', intersect: false },
+        scales: {
+          x: { type: 'linear', min: 0, max: Math.ceil(maxT / (inDays ? 24 : 12)) * (inDays ? 24 : 12),
+               title: { display: true, text: inDays ? 'Days since start' : 'Hours since start' },
+               ticks: { stepSize: inDays ? 24 : 12, callback: v => inDays ? (v / 24) : v } },
+          y: isCount ? { type: 'logarithmic', title: { display: true, text: 'Cells (log scale)' }, ticks: { callback: v => {
+                 const e = Math.log10(v); return Math.abs(e - Math.round(e)) < 1e-9 || [2, 5].includes(+String(v)[0]) ? fmtCount(v) : ''; } } }
+                     : { min: 0, max: 100, title: { display: true, text: metric === 'confluency' ? 'Confluency (%)' : 'Viability (%)' } },
+        },
+        plugins: {
+          legend: { position: 'bottom' },
+          tooltip: { callbacks: {
+            title: items => { const h = items[0].raw.x; return inDays ? `Day ${(h / 24).toFixed(1)} (${h.toFixed(0)} h)` : `${h.toFixed(0)} h`; },
+            label: it => `${it.dataset.label}: ${isCount ? fmtCount(it.raw.y) + ' cells' : it.raw.y.toFixed(0) + '%'}`,
+          } },
+        },
+      },
+    });
+  };
+  const btns = document.querySelectorAll('.gc-metric button');
+  btns.forEach(b => b.addEventListener('click', () => { btns.forEach(x => x.classList.toggle('on', x === b)); draw(b.dataset.metric); }));
+  draw((document.querySelector('.gc-metric button.on') || {}).dataset?.metric || 'count');
+})();
+</script>
+{% endif %}
 {% endblock %}

@@ -3,11 +3,15 @@ from flask_login import login_required, current_user
 from models import CellLine
 from models import Culture, CultureObservation, PassagingLog, CryoThawLog
 from core.db import db
-from datetime import datetime
+from datetime import datetime, timedelta
 from flask_wtf import FlaskForm
-from wtforms import StringField, TextAreaField, SelectField, DateTimeField, FloatField, IntegerField, BooleanField, DateField, SubmitField
+from wtforms import StringField, TextAreaField, SelectField, DateTimeField, DateTimeLocalField, FloatField, IntegerField, BooleanField, DateField, SubmitField
 from wtforms.validators import DataRequired, Optional
 from functools import wraps
+from core.growth import culture_forecast, forecast_chart, suggest_next_observation
+from core.reminders import schedule, fallback_doubling
+
+DT_FORMATS = ['%Y-%m-%dT%H:%M', '%Y-%m-%d %H:%M']   # the browser's date-time picker, or typed by hand
 
 # Initialize blueprint
 culture_bp = Blueprint('culture', __name__, url_prefix='/culture')
@@ -22,6 +26,7 @@ def _culture_plan_check():
 # Forms
 class CultureForm(FlaskForm):
     cell_line_id = SelectField('Cell Line', coerce=int, validators=[DataRequired()])
+    start_date = DateTimeLocalField('Culture Start Date', format=DT_FORMATS, validators=[DataRequired()])
     seeding_density = StringField('Seeding Density / Number of Cells', validators=[DataRequired()])
     flask_type = StringField('Flask Type', validators=[DataRequired()])
     flask_size = StringField('Flask Size', validators=[DataRequired()])
@@ -30,22 +35,25 @@ class CultureForm(FlaskForm):
     co2_conditions = StringField('CO₂ Conditions', validators=[DataRequired()])
     temperature = StringField('Temperature Conditions', validators=[DataRequired()])
     notes = TextAreaField('Notes', validators=[Optional()])
+    next_observation = DateTimeLocalField('First Observation', format=DT_FORMATS, validators=[Optional()])
+    reminder_email = BooleanField('Email me a reminder on the observation date', default=True)
     submit = SubmitField('Start Culture')
 
 class ObservationForm(FlaskForm):
-    observation_date = DateTimeField('Date/Time', format='%Y-%m-%d %H:%M', validators=[DataRequired()])
+    observation_date = DateTimeLocalField('Date/Time', format=DT_FORMATS, validators=[DataRequired()])
     morphology = TextAreaField('Morphology Observations', validators=[Optional()])
     cell_count = StringField('Cell Count', validators=[Optional()])
     viability = StringField('Viability %', validators=[Optional()])
     confluency = StringField('Confluency %', validators=[Optional()])
     media_change = BooleanField('Media Changed?')
     media_composition = TextAreaField('Media Composition (if changed)', validators=[Optional()])
-    next_observation = DateTimeField('Next Planned Observation', format='%Y-%m-%d %H:%M', validators=[Optional()])
+    next_observation = DateTimeLocalField('Next Planned Observation', format=DT_FORMATS, validators=[Optional()])
+    reminder_email = BooleanField('Email a reminder on that date', default=True)
     notes = TextAreaField('Notes', validators=[Optional()])
     submit = SubmitField('Save Observation')
 
 class PassagingForm(FlaskForm):
-    passage_date = DateTimeField('Date/Time', format='%Y-%m-%d %H:%M', validators=[DataRequired()])
+    passage_date = DateTimeLocalField('Date/Time', format=DT_FORMATS, validators=[DataRequired()])
     trypsinization_volume = StringField('Trypsinization Volume', validators=[Optional()])
     split_ratio = StringField('Split Ratio', validators=[DataRequired()])
     new_passage_number = IntegerField('New Passage Number', validators=[DataRequired()])
@@ -53,7 +61,7 @@ class PassagingForm(FlaskForm):
     submit = SubmitField('Save Passaging Log')
 
 class CryoThawForm(FlaskForm):
-    log_date = DateTimeField('Date/Time', format='%Y-%m-%d %H:%M', validators=[DataRequired()])
+    log_date = DateTimeLocalField('Date/Time', format=DT_FORMATS, validators=[DataRequired()])
     log_type = SelectField('Type', choices=[('freezing', 'Freezing'), ('thawing', 'Thawing')], validators=[DataRequired()])
     vial_id = StringField('Vial ID', validators=[DataRequired()])
     cell_density = StringField('Cell Density', validators=[Optional()])
@@ -84,6 +92,23 @@ def can_work_on_culture(culture, *permissions):
     return cell_line is not None and any(has_workspace_permission_on(cell_line, p) for p in permissions)
 
 
+def _next_after(field, after):
+    """The next planned observation has to come after the given time."""
+    if field.data and after and field.data <= after:
+        field.errors.append('Plan the next observation for after this one.')
+        return False
+    return True
+
+
+def _dates_ok(form):
+    """A start date not in the future, and a first observation after it."""
+    ok = True
+    if form.start_date.data and form.start_date.data > datetime.utcnow() + timedelta(days=1):
+        form.start_date.errors.append('The start date cannot be in the future.')
+        ok = False
+    return _next_after(form.next_observation, form.start_date.data) and ok
+
+
 # Routes
 @culture_bp.route('/')
 @login_required
@@ -97,7 +122,7 @@ def cultures():
         .filter(WorkspaceMember.user_id == current_user.id, Workspace.owner_id != current_user.id).distinct()
     shared_cultures = Culture.query.filter(Culture.user_id.in_(owner_ids)).all()
 
-    return render_template('culture/index.html', cultures=own_cultures, shared_cultures=shared_cultures)
+    return render_template('culture/index.html', cultures=own_cultures, shared_cultures=shared_cultures, now=datetime.utcnow())
 
 @culture_bp.route('/new', methods=['GET', 'POST'])
 @login_required
@@ -114,11 +139,12 @@ def new_culture():
         preselect = request.args.get('cell_line_id', type=int)
         if preselect in {cl.id for cl in cell_lines}:
             form.cell_line_id.data = preselect
+        form.start_date.data = datetime.utcnow().replace(second=0, microsecond=0)
 
-    if form.validate_on_submit():
+    if form.validate_on_submit() and _dates_ok(form):
         culture = Culture(
             cell_line_id=form.cell_line_id.data,
-            start_date=datetime.utcnow(),
+            start_date=form.start_date.data,
             seeding_density=form.seeding_density.data,
             flask_type=form.flask_type.data,
             flask_size=form.flask_size.data,
@@ -129,6 +155,7 @@ def new_culture():
             notes=form.notes.data,
             user_id=current_user.id
         )
+        schedule(culture, form.next_observation.data, form.reminder_email.data)
         db.session.add(culture)
         db.session.commit()
         flash('New culture started successfully!', 'success')
@@ -150,15 +177,21 @@ def culture_detail(culture_id):
     observations = CultureObservation.query.filter_by(culture_id=culture_id).order_by(CultureObservation.observation_date.desc()).all()
     passaging_logs = PassagingLog.query.filter_by(culture_id=culture_id).order_by(PassagingLog.passage_date.desc()).all()
     cryo_thaw_logs = CryoThawLog.query.filter_by(culture_id=culture_id).order_by(CryoThawLog.log_date.desc()).all()
-    
+
+    from core.plans import has_feature
+    forecast = culture_forecast(culture, fallback_doubling(culture)) if has_feature(current_user, 'growth') else None
+
     return render_template('culture/detail.html', 
+                           forecast=forecast,
+                           forecast_chart=forecast_chart(forecast) if forecast else None,
+                           suggested_next=suggest_next_observation(culture, forecast),
                            culture=culture, 
                            observations=observations, 
                            passaging_logs=passaging_logs, 
                            cryo_thaw_logs=cryo_thaw_logs,
                            can_log=can_work_on_culture(culture, 'create_usage_log', 'edit_cell_line'),
                            can_passage=can_work_on_culture(culture, 'edit_cell_line'),
-                           now=datetime.utcnow())
+                           now=datetime.utcnow(), timedelta=timedelta)
 
 @culture_bp.route('/<int:culture_id>/observation/new', methods=['GET', 'POST'])
 @login_required
@@ -172,9 +205,10 @@ def new_observation(culture_id):
     
     form = ObservationForm()
     if request.method == 'GET':
-        form.observation_date.data = datetime.utcnow()
-    
-    if form.validate_on_submit():
+        form.observation_date.data = datetime.utcnow().replace(second=0, microsecond=0)
+        form.reminder_email.data = culture.reminder_email is not False
+
+    if form.validate_on_submit() and _next_after(form.next_observation, form.observation_date.data):
         observation = CultureObservation(
             culture_id=culture_id,
             observation_date=form.observation_date.data,
@@ -190,11 +224,19 @@ def new_observation(culture_id):
             user_id=current_user.id
         )
         db.session.add(observation)
+        # This look is done: the culture's schedule becomes whatever was planned next (or nothing)
+        schedule(culture, form.next_observation.data, form.reminder_email.data)
         db.session.commit()
-        flash('Observation added successfully!', 'success')
+        flash('Observation added successfully!' + (f" Next one planned for {form.next_observation.data:%d %b, %H:%M}."
+              if form.next_observation.data else ''), 'success')
         return redirect(url_for('culture.culture_detail', culture_id=culture_id))
     
-    return render_template('culture/forms.html', form=form, culture=culture, title='Add Observation')
+    forecast = None
+    from core.plans import has_feature
+    if has_feature(current_user, 'growth'):
+        forecast = culture_forecast(culture, fallback_doubling(culture))
+    return render_template('culture/forms.html', form=form, culture=culture, title='Add Observation',
+                           suggested_next=suggest_next_observation(culture, forecast))
 
 @culture_bp.route('/<int:culture_id>/passaging/new', methods=['GET', 'POST'])
 @login_required
@@ -210,7 +252,7 @@ def new_passaging(culture_id):
     form = PassagingForm()
     cell_line = culture.cell_line
     if request.method == 'GET':
-        form.passage_date.data = datetime.utcnow()
+        form.passage_date.data = datetime.utcnow().replace(second=0, microsecond=0)
         form.new_passage_number.data = cell_line.passage_number + 1 if cell_line else None
     
     if form.validate_on_submit():
@@ -247,7 +289,7 @@ def new_cryothaw(culture_id):
     
     form = CryoThawForm()
     if request.method == 'GET':
-        form.log_date.data = datetime.utcnow()
+        form.log_date.data = datetime.utcnow().replace(second=0, microsecond=0)
     
     if form.validate_on_submit():
         cryothaw = CryoThawLog(
@@ -284,13 +326,17 @@ def edit_culture(culture_id):
         return redirect(url_for('culture.cultures'))
     
     form = CultureForm(obj=culture) if request.method == 'GET' else CultureForm()
+    form.submit.label.text = 'Save Changes'
+    form.next_observation.label.text = 'Next Planned Observation'
     
     # Get cell lines for the dropdown
     cell_lines = CellLine.query.filter_by(user_id=current_user.id).all()
     form.cell_line_id.choices = [(cl.id, cl.name) for cl in cell_lines]
     
-    if form.validate_on_submit():
+    if form.validate_on_submit() and _dates_ok(form):
         culture.cell_line_id = form.cell_line_id.data
+        culture.start_date = form.start_date.data
+        schedule(culture, form.next_observation.data, form.reminder_email.data)
         culture.seeding_density = form.seeding_density.data
         culture.flask_type = form.flask_type.data
         culture.flask_size = form.flask_size.data
@@ -317,6 +363,37 @@ def toggle_culture(culture_id):
     culture.is_active = not culture.is_active
     db.session.commit()
     flash('Culture resumed.' if culture.is_active else 'Culture ended. Its records are kept.', 'success')
+    return redirect(url_for('culture.culture_detail', culture_id=culture_id))
+
+@culture_bp.route('/<int:culture_id>/schedule', methods=['POST'])
+@login_required
+def schedule_observation(culture_id):
+    """Plan, move or clear the next observation from the culture page, and switch its email reminder."""
+    culture = Culture.query.get_or_404(culture_id)
+    if not can_work_on_culture(culture, 'create_usage_log', 'edit_cell_line'):
+        flash('You do not have permission to plan observations on this culture.', 'danger')
+        return redirect(url_for('culture.culture_detail', culture_id=culture_id) if has_culture_access(culture) else url_for('culture.cultures'))
+    when = None
+    if request.form.get('action') != 'clear':
+        raw = (request.form.get('next_observation') or '').strip()
+        for fmt in DT_FORMATS:
+            try:
+                when = datetime.strptime(raw, fmt)
+                break
+            except ValueError:
+                continue
+        if raw and when is None:
+            flash('Could not read that date and time.', 'danger')
+            return redirect(url_for('culture.culture_detail', culture_id=culture_id))
+        if when is None:
+            when = culture.next_observation          # only the reminder switch changed
+    schedule(culture, when, request.form.get('reminder_email') == 'on')
+    db.session.commit()
+    if when:
+        flash(f"Next observation planned for {when:%d %b %Y, %H:%M}."
+              + (' You will get an email reminder.' if culture.reminder_email else ' No email reminder.'), 'success')
+    else:
+        flash('Next observation cleared.', 'success')
     return redirect(url_for('culture.culture_detail', culture_id=culture_id))
 
 @culture_bp.route('/<int:culture_id>/delete', methods=['POST'])

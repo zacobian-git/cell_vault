@@ -153,20 +153,6 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
 
 @media (max-width: 1200px) { .cl-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cl-cell.verdict { grid-column: span 3; } .cl-cols.three { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 860px) { .cl-header { grid-template-columns: 1fr; } .cl-strip { grid-template-columns: 1fr 1fr; } .cl-cell.verdict { grid-column: span 2; } .cl-cols.three, .cl-cols.two { grid-template-columns: 1fr; } }
-/* ---- growth curve ---- */
-.gc-stats { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 10px; margin-bottom: 14px; }
-.gc-stat { background: var(--card); border: 1px solid var(--rule); border-radius: 4px; padding: 12px 16px; }
-.gc-stat.main { border-left: 3px solid var(--teal); }
-.gc-stat .v { font-family: var(--serif); font-size: 1.9rem; line-height: 1.1; letter-spacing: -.02em; margin-top: 2px; }
-.gc-stat .v small { font-family: var(--sans); font-size: .85rem; color: var(--ink-3); margin-left: 3px; }
-.gc-stat p { margin: 2px 0 0; font-size: .78rem; color: var(--ink-3); }
-.gc-metric { display: inline-flex; border: 1px solid var(--rule); border-radius: 99px; padding: 2px; background: var(--paper); }
-.gc-metric button { border: 0; background: none; padding: 4px 12px; border-radius: 99px; font-size: .78rem; color: var(--ink-2); }
-.gc-metric button.on { background: var(--ink); color: var(--paper); }
-.gc-chart { position: relative; height: 340px; }
-.gc-hint { font-size: .76rem; color: var(--ink-3); margin: 10px 0 0; }
-.gc-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: 0; background: var(--sw, var(--teal)); }
-@media (max-width: 640px) { #growth .cl-panel > header { flex-wrap: wrap; gap: 8px; } .gc-metric button { white-space: nowrap; } .gc-stats { grid-template-columns: 1fr 1fr; } .gc-stat.main { grid-column: 1 / -1; } .gc-chart { height: 260px; } }
 /* ---- family tree ---- */
 .fam-origin { font-size: .9rem; margin-bottom: 14px; }
 .fam-origin i { color: var(--ink-3); margin-right: 4px; }
@@ -259,7 +245,6 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
   <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#usage" type="button" role="tab">Usage log <span class="count">{{ usage_logs|length }}</span></button></li>
   <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#documents" type="button" role="tab">Reports <span class="count {{ 'is-low' if not (has_myco_doc and has_str_doc) }}">{{ documents|length }}</span></button></li>
   <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#cultures" type="button" role="tab">Cultures <span class="count">{{ active_cultures|length }}/{{ cultures|length }}</span></button></li>
-  <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#growth" type="button" role="tab">Growth curve {% if growth is none %}<i class="fas fa-lock" style="font-size:.66rem;color:var(--ink-3)" aria-label="locked"></i>{% elif growth.median_doubling %}<span class="count">{{ '%.0f'|format(growth.median_doubling) }} h</span>{% endif %}</button></li>
   <li class="nav-item" role="presentation"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#family" type="button" role="tab">Family{% if lineage.size > 1 %} <span class="count">{{ lineage.size }}</span>{% endif %}</button></li>
 </ul>
 
@@ -537,7 +522,6 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
     </div>
   </div>
 
-  <!-- ═══ Growth curve: cell counts from every culture of this line ═══ -->
   <!-- ═══ Family tree ═══ -->
   <div class="tab-pane fade cl-pane" id="family" role="tabpanel">
     <div class="cl-panel">
@@ -573,78 +557,6 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
     </div>
   </div>
 
-  <div class="tab-pane fade cl-pane" id="growth" role="tabpanel">
-    {% if growth is none %}
-    <div class="cl-panel">
-      <div class="empty-state">
-        <div class="glyph"><i class="fas fa-chart-line"></i></div>
-        <h4>Growth curves are part of the Lab plan</h4>
-        <p>See how fast this line grows from the cell counts you log on its cultures, with doubling time worked out for you.</p>
-        <a href="{{ url_for('billing.billing', need='lab') }}" class="btn btn-primary btn-sm">See plans</a>
-      </div>
-    </div>
-    {% elif not growth.has_counts and not growth.has_confluency and not growth.has_viability %}
-    <div class="cl-panel">
-      <div class="empty-state">
-        <div class="glyph"><i class="fas fa-chart-line"></i></div>
-        <h4>No counts to plot yet</h4>
-        <p>The curve is built from the cell counts, confluency and viability you record in culture observations
-           (any format: <span class="mono">1.2e6</span>, <span class="mono">1.2 x 10^6</span>, <span class="mono">850k</span>).
-           {% if not cultures %}Start a culture of this line first.{% endif %}</p>
-        {% if cultures %}<a href="{{ url_for('culture.new_observation', culture_id=cultures[0].id) }}" class="btn btn-primary btn-sm"><i class="fas fa-plus me-1"></i> Log an observation</a>
-        {% elif cell_line.user_id == current_user.id %}<a href="{{ url_for('culture.new_culture', cell_line_id=cell_line.id) }}" class="btn btn-primary btn-sm"><i class="fas fa-plus me-1"></i> Start culture</a>{% endif %}
-      </div>
-    </div>
-    {% else %}
-    <div class="gc-stats">
-      <div class="gc-stat main">
-        <span class="label">Doubling time</span>
-        <div class="v">{% if growth.median_doubling %}{{ '%.1f'|format(growth.median_doubling) }}<small>h</small>{% else %}—{% endif %}</div>
-        <p>{% if growth.n_doublings > 1 %}median of {{ growth.n_doublings }} cultures{% elif growth.n_doublings == 1 %}from 1 culture{% else %}needs 2+ rising counts{% endif %}
-           {% if cell_line.doubling_time %}· recorded: {{ cell_line.doubling_time }}{% endif %}</p>
-      </div>
-      <div class="gc-stat"><span class="label">Cultures</span><div class="v">{{ growth.series|length }}</div><p>{{ growth.observations }} observations</p></div>
-      {% set peaks = growth.series|selectattr('peak')|map(attribute='peak')|list %}
-      <div class="gc-stat"><span class="label">Peak count</span><div class="v">{{ (peaks|max)|cells if peaks else '—' }}</div><p>highest recorded</p></div>
-    </div>
-
-    <div class="cl-panel">
-      <header>
-        <div><h3>Growth curve</h3><span class="sub">time since seeding · one line per culture</span></div>
-        <div class="gc-metric" role="group" aria-label="What to plot">
-          {% if growth.has_counts %}<button type="button" class="on" data-metric="count">Cell count</button>{% endif %}
-          {% if growth.has_confluency %}<button type="button" data-metric="confluency" {% if not growth.has_counts %}class="on"{% endif %}>Confluency</button>{% endif %}
-          {% if growth.has_viability %}<button type="button" data-metric="viability" {% if not growth.has_counts and not growth.has_confluency %}class="on"{% endif %}>Viability</button>{% endif %}
-        </div>
-      </header>
-      <div class="body"><div class="gc-chart"><canvas id="growthChart" aria-label="Growth curve chart" role="img"></canvas></div>
-        <p class="gc-hint">Cell count uses a log scale, so the steady straight stretch is the log phase. Doubling time is fitted on that stretch only, leaving out lag and plateau.</p>
-      </div>
-    </div>
-
-    <div class="cl-panel">
-      <header><div><h3>By culture</h3></div></header>
-      <div class="table-responsive">
-        <table class="table table-stack">
-          <thead><tr><th>Culture</th><th>Counts</th><th>Peak</th><th>Doubling time</th><th>Fitted on</th><th>Viability</th><th></th></tr></thead>
-          <tbody>
-          {% for s in growth.series %}
-            <tr>
-              <td class="stack-title"><span class="gc-swatch" style="--i: {{ loop.index0 }}"></span>{{ s.label }}{% if s.culture.is_active %} <span class="status ok">growing</span>{% endif %}</td>
-              <td class="mono">{{ s.counts }}</td>
-              <td class="mono">{{ s.peak|cells if s.peak else '—' }}</td>
-              <td class="mono">{% if s.doubling %}<b>{{ '%.1f'|format(s.doubling.hours) }} h</b>{% else %}<span class="text-muted">—</span>{% endif %}</td>
-              <td class="mono small text-muted">{% if s.doubling %}{{ '%.0f'|format(s.doubling.start) }}–{{ '%.0f'|format(s.doubling.end) }} h · {{ s.doubling.n }} pts{% if s.doubling.r2 %} · r² {{ '%.2f'|format(s.doubling.r2) }}{% endif %}{% else %}needs 2+ rising counts{% endif %}</td>
-              <td class="mono">{{ ('%.0f%%'|format(s.last_viability)) if s.last_viability is not none else '—' }}</td>
-              <td class="text-end"><a href="{{ url_for('culture.culture_detail', culture_id=s.culture.id) }}" class="cl-icon-btn" title="Open culture"><i class="fas fa-arrow-right"></i></a></td>
-            </tr>
-          {% endfor %}
-          </tbody>
-        </table>
-      </div>
-    </div>
-    {% endif %}
-  </div>
 </div>
 
 <div class="dropdown-menu cl-slotmenu" id="slotMenu" role="menu">
@@ -729,55 +641,4 @@ document.addEventListener('DOMContentLoaded', function () {
   if (modal) modal.addEventListener('shown.bs.modal', () => input.focus());
 });
 </script>
-{% if growth_chart %}
-<script>
-(() => {
-  const data = {{ growth_chart|tojson }};
-  const colors = window.CV_COLORS || ['#0E6B66', '#E0532F', '#C98A1B', '#5B4F9B', '#5E7D33', '#2F78B4'];
-  document.querySelectorAll('.gc-swatch').forEach(el => el.style.setProperty('--sw', colors[+el.style.getPropertyValue('--i') % colors.length]));
-  const canvas = document.getElementById('growthChart');
-  if (!canvas || !window.Chart) return;
-  const fmtCount = v => v >= 1e6 ? (v / 1e6).toFixed(v >= 1e7 ? 0 : 1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(0) + 'k' : String(v);
-  const maxT = Math.max(24, ...data.flatMap(d => [...d.count, ...d.confluency, ...d.viability].map(p => p.x)));
-  const inDays = maxT > 96;
-  let chart;
-  const draw = metric => {
-    const isCount = metric === 'count';
-    const sets = data.map((d, i) => ({
-      label: d.label, data: d[metric], borderColor: colors[i % colors.length], backgroundColor: colors[i % colors.length],
-      borderWidth: 2, tension: .25, spanGaps: true,
-      pointRadius: ctx => (isCount && d.fit && ctx.raw && ctx.raw.x >= d.fit[0] && ctx.raw.x <= d.fit[1]) ? 5 : 3,
-    })).filter(s => s.data.length);
-    if (chart) chart.destroy();
-    chart = new Chart(canvas, {
-      type: 'line', data: { datasets: sets },
-      options: {
-        responsive: true, maintainAspectRatio: false, parsing: false, interaction: { mode: 'nearest', intersect: false },
-        scales: {
-          x: { type: 'linear', min: 0, title: { display: true, text: inDays ? 'Days since seeding' : 'Hours since seeding' },
-               ticks: { stepSize: inDays ? 24 : 12, callback: v => inDays ? (v / 24) : v } },
-          y: isCount ? { type: 'logarithmic', title: { display: true, text: 'Cells (log scale)' }, ticks: { callback: v => {
-                 const e = Math.log10(v); return Math.abs(e - Math.round(e)) < 1e-9 || [2, 5].includes(+String(v)[0]) ? fmtCount(v) : ''; } } }
-                     : { min: 0, max: 100, title: { display: true, text: metric === 'confluency' ? 'Confluency (%)' : 'Viability (%)' } },
-        },
-        plugins: {
-          legend: { position: 'bottom' },
-          tooltip: { callbacks: {
-            title: items => { const h = items[0].raw.x; return inDays ? `Day ${(h / 24).toFixed(1)} (${h.toFixed(0)} h)` : `${h.toFixed(0)} h`; },
-            label: it => `${it.dataset.label}: ${isCount ? it.raw.y.toExponential(2) + ' cells' : it.raw.y + '%'}`,
-          } },
-        },
-      },
-    });
-  };
-  const btns = document.querySelectorAll('.gc-metric button');
-  btns.forEach(b => b.addEventListener('click', () => { btns.forEach(x => x.classList.toggle('on', x === b)); draw(b.dataset.metric); }));
-  /* Chart.js can't measure a hidden tab: draw when the Growth tab is first shown */
-  const first = () => draw((document.querySelector('.gc-metric button.on') || {}).dataset?.metric || 'count');
-  const tab = document.querySelector('[data-bs-target="#growth"]');
-  if (document.getElementById('growth').classList.contains('active')) first();
-  else tab && tab.addEventListener('shown.bs.tab', () => { if (!chart) first(); }, { once: true });
-})();
-</script>
-{% endif %}
 {% endblock %}

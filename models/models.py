@@ -387,6 +387,10 @@ class Culture(db.Model):
     user_id            = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
     is_active          = db.Column(db.Boolean, default=True)
     date_created       = db.Column(db.DateTime, default=datetime.utcnow)
+    # The next planned look at the flask, and the email reminder for it
+    next_observation   = db.Column(db.DateTime, nullable=True)
+    reminder_email     = db.Column(db.Boolean, nullable=False, default=True)
+    reminder_sent_for  = db.Column(db.DateTime, nullable=True)   # the next_observation a reminder already went out for
 
     observations  = db.relationship('CultureObservation', backref='culture', lazy=True, cascade='all, delete-orphan')
     passaging_logs = db.relationship('PassagingLog',      backref='culture', lazy=True, cascade='all, delete-orphan')

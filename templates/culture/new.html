@@ -2,6 +2,7 @@
 
 {% block title %}Start New Culture{% endblock %}
 
+{% import "culture/_schedule.html" as sch %}
 {% block content %}
 <div class="container">
     <nav aria-label="breadcrumb" class="mb-4">
@@ -34,6 +35,8 @@
                                 {{ form.cell_line_id(class="form-control") }}
                             {% endif %}
                         </div>
+
+                        {{ sch.dt_field(form.start_date, help="When the cells were seeded. The growth curve counts time from here.") }}
                         
                         <div class="form-group mb-3">
                             {{ form.seeding_density.label(class="form-label") }}
@@ -154,6 +157,15 @@
                     </div>
                 </div>
                 
+                <div class="row mb-3 border-top pt-3">
+                    <div class="col-md-6">
+                        {{ sch.dt_field(form.next_observation, help="Optional. When you plan to look at the flask first.", chips={'from_id': 'start_date'}) }}
+                    </div>
+                    <div class="col-md-6 d-flex align-items-center">
+                        {{ sch.reminder_field(form.reminder_email) }}
+                    </div>
+                </div>
+
                 <div class="form-group text-center">
                     <button type="submit" class="btn btn-primary">
                         <i class="fas fa-flask-vial"></i> Start Culture
@@ -166,4 +178,8 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+{{ sch.chips_script() }}
 {% endblock %}

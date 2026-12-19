@@ -115,6 +115,9 @@ class Config:
     # Used for links inside emails when there is no request (e.g. CLI). Optional.
     APP_BASE_URL = (os.environ.get('APP_BASE_URL') or os.environ.get('RENDER_EXTERNAL_URL')
                     or (('https://' + os.environ['VERCEL_URL']) if os.environ.get('VERCEL_URL') else '')).rstrip('/') or None
+    # Lets a cron call /tasks/culture-reminders (header "Authorization: Bearer <CRON_SECRET>").
+    # Vercel sends this header by itself for the cron in vercel.json. Empty = the endpoint is off.
+    CRON_SECRET = (os.environ.get('CRON_SECRET') or '').strip() or None
 
 
     # ---- Payments (Razorpay) ----------------------------------------------
