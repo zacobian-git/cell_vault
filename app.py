@@ -73,6 +73,8 @@ app.register_blueprint(billing_bp)
 app.register_blueprint(freezers_bp)
 from routes.superadmin_routes import superadmin_bp, impersonation_context
 app.register_blueprint(superadmin_bp)
+from routes.support_routes import support_bp
+app.register_blueprint(support_bp)
 csrf.exempt(razorpay_webhook)          # Razorpay signs its webhooks instead
 app.context_processor(impersonation_context)
 app.context_processor(plan_context)

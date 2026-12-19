@@ -309,6 +309,45 @@ def payments():
                            recent=revenue(datetime.utcnow() - timedelta(days=30)), total=revenue())
 
 
+# ---------------------------------------------------------------------------
+# Feedback from users
+# ---------------------------------------------------------------------------
+
+@superadmin_bp.route('/feedback')
+@super_admin_required
+def feedback_list():
+    from core.feedback import CATEGORIES, STATUSES
+    from models import Feedback
+    status, category = request.args.get('status', 'open'), request.args.get('category', '')
+    q = Feedback.query
+    if status == 'open':
+        q = q.filter(Feedback.status != 'resolved')
+    elif status in STATUSES:
+        q = q.filter(Feedback.status == status)
+    if category in CATEGORIES:
+        q = q.filter(Feedback.category == category)
+    page = q.order_by(Feedback.created_at.desc()).paginate(page=_int_arg('page') or 1, per_page=PER_PAGE, error_out=False)
+    counts = dict(db.session.query(Feedback.status, db.func.count(Feedback.id)).group_by(Feedback.status).all())
+    return render_template('superadmin/feedback.html', page=page, status=status, category=category, counts=counts,
+                           CATEGORIES=CATEGORIES, STATUSES=STATUSES)
+
+
+@superadmin_bp.route('/feedback/<int:feedback_id>', methods=['POST'])
+@super_admin_required
+def feedback_update(feedback_id):
+    from core.feedback import FeedbackError, answer
+    from models import Feedback
+    fb = db.session.get(Feedback, feedback_id) or abort(404)
+    try:
+        changed = answer(current_user, fb, request.form.get('status'), request.form.get('reply'))
+    except FeedbackError as e:
+        db.session.rollback()
+        flash(str(e), 'danger')
+    else:
+        flash('Reply sent to ' + fb.user.email + '.' if 'reply' in changed else 'Status updated.', 'success')
+    return _back(url_for('superadmin.feedback_list'))
+
+
 @superadmin_bp.route('/settings', methods=['GET', 'POST'])
 @super_admin_required
 def settings():

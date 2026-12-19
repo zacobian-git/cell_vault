@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% block title %}Help{% endblock %}
+
+{% block styles %}
+<style>
+.hp-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.hp-search { position: relative; max-width: 420px; width: 100%; }
+.hp-search i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--ink-3); }
+.hp-search input { padding-left: 34px; }
+.hp-topics { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
+.hp-topics a { border: 1px solid var(--rule); border-radius: 99px; padding: 4px 12px; font-size: .8rem; color: var(--ink-2); background: var(--card); }
+.hp-topics a:hover { border-color: var(--teal); color: var(--teal); text-decoration: none; }
+.hp-section { margin-bottom: 22px; }
+.hp-section h2 { font-family: var(--serif); font-weight: 500; font-size: 1.2rem; margin: 0 0 8px; display: flex; gap: 10px; align-items: center; }
+.hp-section h2 i { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--teal-soft); color: var(--teal-2); font-size: .8rem; }
+.hp-q { background: var(--card); border: 1px solid var(--rule); border-radius: 6px; margin-bottom: 6px; }
+.hp-q summary { cursor: pointer; padding: 11px 16px; font-weight: 500; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+.hp-q summary::-webkit-details-marker { display: none; }
+.hp-q summary::after { content: '+'; color: var(--ink-3); font-family: var(--mono); }
+.hp-q[open] summary::after { content: '–'; }
+.hp-q .a { padding: 0 16px 14px; color: var(--ink-2); font-size: .92rem; line-height: 1.6; }
+.hp-q .a p:last-child, .hp-q .a ul:last-child { margin-bottom: 0; }
+.hp-cta { background: var(--ink); color: var(--paper); border-radius: 8px; padding: 22px 24px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.hp-cta h3 { color: var(--paper); font-family: var(--serif); font-weight: 400; margin: 0 0 4px; font-size: 1.3rem; }
+.hp-cta p { color: #B7BCC2; margin: 0; font-size: .9rem; }
+.hp-empty { display: none; color: var(--ink-3); padding: 12px 0; }
+</style>
+{% endblock %}
+
+{% macro q(question) %}
+<details class="hp-q"><summary>{{ question }}</summary><div class="a">{{ caller() }}</div></details>
+{% endmacro %}
+
+{% block content %}
+<div class="hp-head">
+  <div>
+    <span class="label">Support</span>
+    <h1 class="page-title">How can we <em>help</em>?</h1>
+    <p class="text-muted mb-0">Answers to common questions. Can't find yours? <a href="{{ url_for('support.feedback', category='question', from=request.path) }}">Ask us</a>.</p>
+  </div>
+  <div class="hp-search">
+    <i class="fas fa-magnifying-glass"></i>
+    <input type="search" class="form-control" id="helpSearch" placeholder="Search help, e.g. reminder, freezer, invite" aria-label="Search help">
+  </div>
+</div>
+
+<nav class="hp-topics" aria-label="Topics">
+  <a href="#start">Getting started</a><a href="#storage">Vials &amp; freezers</a><a href="#cultures">Cultures &amp; growth</a>
+  <a href="#team">Team</a><a href="#billing">Plans &amp; billing</a><a href="#account">Account</a>
+</nav>
+
+<section class="hp-section" id="start">
+  <h2><i class="fas fa-flag"></i>Getting started</h2>
+  {% call q('How do I add my first cell line?') %}
+    <p>Go to <a href="{{ url_for('new_cell_line') }}">Register cell line</a>. Fill in the name, source, species, cell type and passage number; the rest is optional and can be added later.
+       From the cell line page you can then add batches, freezer positions, usage logs and documents.</p>
+  {% endcall %}
+  {% call q('Can I import cell lines I already keep in a spreadsheet?') %}
+    <p>Yes. Use <a href="{{ url_for('inventory.import_cell_lines') }}">Import from CSV</a>. The page lists the columns it reads and lets you download a template. Save your sheet as CSV first.</p>
+  {% endcall %}
+  {% call q('What does the dashboard show?') %}
+    <p>Your stock at a glance: cell lines, vials in storage, recent activity, and lines that need attention (low stock, contamination or missing tests).</p>
+  {% endcall %}
+</section>
+
+<section class="hp-section" id="storage">
+  <h2><i class="fas fa-snowflake"></i>Vials &amp; freezers</h2>
+  {% call q('How do I record where a vial is stored?') %}
+    <p>Open the cell line, go to its inventory, and add a storage position: freezer, rack or box, and the position in the box. The <a href="{{ url_for('freezer_map') }}">Freezer map</a> then shows every box and which slots are taken.</p>
+  {% endcall %}
+  {% call q('How do I log that I took a vial out?') %}
+    <p>Add a usage log on the cell line, or click a filled slot in the box view and choose <i>Take this vial</i>. The vial count and the box update together.</p>
+  {% endcall %}
+  {% call q('Can I print labels and scan them?') %}
+    <p>Yes. Each cell line has printable labels with a QR code. <a href="{{ url_for('inventory.scan') }}">Scan a vial</a> uses your phone or laptop camera to open the vial's record straight away.</p>
+  {% endcall %}
+  {% call q('How do freezer temperature and LN2 logs work?') %}
+    <p>On the Lab plan, <a href="{{ url_for('freezers.index') }}">Freezer logs</a> lets you record temperature and liquid-nitrogen readings for each freezer. Readings outside the safe range are flagged as alerts.</p>
+  {% endcall %}
+</section>
+
+<section class="hp-section" id="cultures">
+  <h2><i class="fas fa-flask"></i>Cultures &amp; growth curves</h2>
+  {% call q('How do I start a culture?') %}
+    <p>From <a href="{{ url_for('culture.cultures') }}">Cultures</a> or a cell line page, choose <i>Start culture</i>. Set the <b>start date</b> (when the cells were seeded), the seeding density, flask and conditions.
+       You can also plan the first observation right away.</p>
+  {% endcall %}
+  {% call q('How is the growth curve made?') %}
+    <p>Each culture page draws its own curve from the seeding density and the cell counts, confluency and viability you log in observations. Counts can be typed any common way:
+       <span class="font-monospace">1.2e6</span>, <span class="font-monospace">1.2 x 10^6</span>, <span class="font-monospace">850k</span>, <span class="font-monospace">3.4 million</span>.</p>
+    <p>The doubling time is fitted on the steady log phase of the counts, leaving out the lag and the plateau.</p>
+  {% endcall %}
+  {% call q('What is the forecast, and the "predicted vs real" table?') %}
+    <p>From the growth so far, Cell Vault predicts the cell count and confluency at your next planned observation (dashed line on the chart).
+       Once you log the real numbers, the table shows how close the prediction was. Big differences usually mean a lag phase, a plateau or a counting slip.</p>
+    <p>With fewer than two counts of its own, a culture borrows the doubling time from the line's other cultures, or the doubling time written on the cell line.</p>
+  {% endcall %}
+  {% call q('How do observation reminders work?') %}
+    <p>When you plan the next observation (while logging an observation, starting a culture, or from the <i>Next observation</i> card on the culture page),
+       tick <i>Email a reminder</i>. You'll get an email on that date with the forecast and a link to log the observation.
+       Changing the date sends a new reminder; ending the culture stops them.</p>
+  {% endcall %}
+  {% call q('Where do I pick the date and time?') %}
+    <p>Click any date field, or the calendar button next to it, to open the picker. You can still type a date like <span class="font-monospace">2026-12-20 10:00</span>.</p>
+  {% endcall %}
+</section>
+
+<section class="hp-section" id="team">
+  <h2><i class="fas fa-people-group"></i>Team &amp; workspaces</h2>
+  {% call q('How do I invite my lab?') %}
+    <p>On the Lab plan, open <a href="{{ url_for('team.workspaces') }}">Workspaces</a> and invite people by email, or use <a href="{{ url_for('team.add_new_member') }}">Add new member</a>.
+       Each person gets a role: <b>admin</b>, <b>member</b> or <b>viewer</b>.</p>
+  {% endcall %}
+  {% call q('What can each role do?') %}
+    <ul><li><b>Admin</b>: everything, including managing members.</li>
+        <li><b>Member</b>: add and edit records, log usage and observations.</li>
+        <li><b>Viewer</b>: can look but not change anything.</li></ul>
+    <p>On the Core facility plan you can also fine-tune permissions per member and make custom roles.</p>
+  {% endcall %}
+</section>
+
+<section class="hp-section" id="billing">
+  <h2><i class="fas fa-credit-card"></i>Plans &amp; billing</h2>
+  {% call q('Which plan do I need?') %}
+    <p><b>Bench</b> is free for one researcher with a few lines. <b>Lab</b> adds team workspaces, cultures with growth curves, freezer logs and the document vault.
+       <b>Core facility</b> adds per-member permissions. Compare them on <a href="{{ url_for('billing.billing') }}">Plan &amp; billing</a>.</p>
+  {% endcall %}
+  {% call q('How do I get a GST invoice?') %}
+    <p>Every payment has a PDF invoice on <a href="{{ url_for('billing.billing') }}">Plan &amp; billing</a>. Add your GSTIN and billing address there before paying so they appear on it.</p>
+  {% endcall %}
+  {% call q('How do I stop auto-renewal?') %}
+    <p>On <a href="{{ url_for('billing.billing') }}">Plan &amp; billing</a>, cancel auto-renewal. Your plan keeps working until the end of the period you paid for.</p>
+  {% endcall %}
+</section>
+
+<section class="hp-section" id="account">
+  <h2><i class="fas fa-user-gear"></i>Account</h2>
+  {% call q('How do I change my name, photo or password?') %}
+    <p>Open your <a href="{{ url_for('profile') }}">profile</a> from the bottom of the sidebar.</p>
+  {% endcall %}
+  {% call q('I am not getting emails from Cell Vault.') %}
+    <p>Check your spam folder and add the Cell Vault sender to your contacts. If emails still don't arrive, <a href="{{ url_for('support.feedback', category='bug', from=request.path) }}">tell us</a>.</p>
+  {% endcall %}
+</section>
+
+<p class="hp-empty" id="helpEmpty">No answers match. <a href="{{ url_for('support.feedback', category='question', from=request.path) }}">Ask us directly</a>.</p>
+
+<div class="hp-cta">
+  <div><h3>Still stuck, or have an idea?</h3><p>Send us a bug report, a feature request or a question. We reply in the app and by email.</p></div>
+  <a href="{{ url_for('support.feedback', from=request.path) }}" class="btn btn-light"><i class="fas fa-comment-dots me-1"></i> Send feedback</a>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+  const input = document.getElementById('helpSearch'), empty = document.getElementById('helpEmpty');
+  const items = [...document.querySelectorAll('.hp-q')], sections = [...document.querySelectorAll('.hp-section')];
+  input.addEventListener('input', () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    items.forEach(d => {
+      const hit = words.every(w => d.textContent.toLowerCase().includes(w));
+      d.hidden = !hit; d.open = hit && words.length > 0; shown += hit;
+    });
+    sections.forEach(s => { s.hidden = !s.querySelector('.hp-q:not([hidden])'); });
+    empty.style.display = shown ? 'none' : 'block';
+  });
+})();
+</script>
+{% endblock %}
