@@ -586,11 +586,11 @@ a.tools-item:hover,a.tools-item:focus-visible{background:var(--teal-soft)}
       <div class="plan feat reveal d1">
         <span class="tag">most labs</span>
         <h3>Lab</h3>
-        <p class="plan-desc">A shared workspace for the whole group, with roles.</p>
+        <p class="plan-desc">One shared inventory for the whole group, with roles.</p>
         {% set lp = PLAN_PRICES.lab %}<div class="price"><span class="amt" data-usd-month="{{ lp.USD.month }}" data-usd-year="{{ lp.USD.year }}" data-inr-month="{{ lp.INR.month }}" data-inr-year="{{ lp.INR.year }}">${{ lp.USD.month }}</span><span class="per">per lab / month</span></div>
         <div class="price-alt" data-alt aria-live="polite">≈ ₹{{ "{:,}".format(lp.INR.month) }} / month</div>
         <ul>
-          <li>Unlimited cell lines &amp; boxes</li><li>Workspaces with admin, member &amp; viewer roles</li><li>Culture, passaging &amp; cryo/thaw logs</li><li>Growth curves &amp; doubling time per line</li><li>Freezer temperature &amp; LN2 logs with alerts</li><li>Document vault for STR &amp; mycoplasma</li><li>Activity log &amp; notifications</li>
+          <li>Unlimited cell lines &amp; boxes</li><li>A team with admin, member &amp; viewer roles</li><li>Culture, passaging &amp; cryo/thaw logs</li><li>Growth curves &amp; doubling time per line</li><li>Freezer temperature &amp; LN2 logs with alerts</li><li>Document vault for STR &amp; mycoplasma</li><li>Activity log &amp; notifications</li>
         </ul>
         <a href="{{ url_for('billing.billing', need='lab') if current_user.is_authenticated else url_for('register') }}" class="btn btn-ink">{% if TRIAL_DAYS %}Try Lab free for {{ TRIAL_DAYS }} days{% else %}Choose Lab{% endif %} <span class="arrow">→</span></a>
         <div class="price-alt" style="margin-top:8px">{% if TRIAL_DAYS %}No card needed. {% endif %}Prices + 18% GST in India.</div>
@@ -624,7 +624,7 @@ a.tools-item:hover,a.tools-item:focus-visible{background:var(--teal-soft)}
       </details>
       <details>
         <summary><span class="mono">4.2</span><h3>Who can see our lab's cell lines?</h3><span class="plus"></span></summary>
-        <div class="ans"><div><p>Only the people you invite to your workspace. Admins choose what each member can do, for example create or edit lines, delete batches, upload documents or invite others. Viewers have read-only access.</p></div></div>
+        <div class="ans"><div><p>Only the people you add to your team. Admins choose what each member can do, for example create or edit lines, delete batches, upload documents or invite others. Viewers have read-only access.</p></div></div>
       </details>
       <details>
         <summary><span class="mono">4.3</span><h3>How does vial counting work when someone thaws a vial?</h3><span class="plus"></span></summary>

@@ -146,7 +146,7 @@
 {% set first = current_user.full_name.split()[0] if current_user.full_name else current_user.username %}
 <div class="db-head">
   <div>
-    <span class="label">{{ now.strftime('%A · %d %B %Y') }}{% if team_view %}<span class="db-team">· workspace view, {{ team_size }} members</span>{% endif %}</span>
+    <span class="label">{{ now.strftime('%A · %d %B %Y') }}{% if team_view %}<span class="db-team">· team view, {{ team_size }} people</span>{% endif %}</span>
     <h1>Good {{ 'morning' if now.hour < 12 else ('afternoon' if now.hour < 17 else 'evening') }}, <em>{{ first }}</em>.</h1>
     <p>{% if not kpi.lines %}Let's set up your first cell line.
        {% elif attention or kpi.due %}{{ attention|length + kpi.due }} thing{{ '' if attention|length + kpi.due == 1 else 's' }} need{{ 's' if attention|length + kpi.due == 1 else '' }} a look today.
@@ -196,7 +196,7 @@
   <a class="kpi c-moss" href="{{ url_for('inventory.cell_lines', sort='stock') }}">
     <span class="n" data-target="{{ kpi.vials }}">{{ kpi.vials }}</span><span class="ic"><i class="fas fa-snowflake"></i></span>
     <span class="t">Vials in stock</span>
-    <span class="s">{% if team_view %}across the workspace{% else %}across {{ kpi.boxes }} freezer box{{ 'es' if kpi.boxes != 1 }}{% endif %}</span>
+    <span class="s">{% if team_view %}across the team{% else %}across {{ kpi.boxes }} freezer box{{ 'es' if kpi.boxes != 1 }}{% endif %}</span>
   </a>
   <a class="kpi {{ 'c-tape' if kpi.low or kpi.out else 'c-idle' }}" href="{{ url_for('inventory.cell_lines', stock='out' if kpi.out and not kpi.low else 'low') }}">
     <span class="n" data-target="{{ kpi.low + kpi.out }}">{{ kpi.low + kpi.out }}</span><span class="ic"><i class="fas fa-triangle-exclamation"></i></span>
@@ -314,7 +314,7 @@
     <ul class="meters grow">
       {% for r in stock_rows %}
       <li><a href="{{ url_for('cell_line_detail', cell_line_id=r.cl.id) }}#inventory">
-        <span class="nm" title="{{ r.cl.name }}">{{ r.cl.name }}<small>P{{ r.cl.passage_number }} · {{ r.cl.species }}</small></span>
+        <span class="nm" title="{{ r.cl.name }}">{{ r.cl.name }}<small>P{{ r.cl.passage_number }} · {{ r.cl.species }}{% if r.cl.user_id != current_user.id and r.cl.owner %} · {{ r.cl.owner.full_name or r.cl.owner.username }}{% endif %}</small></span>
         <span class="track {{ 'zero' if not r.vials }}"><i style="--w: {{ (r.vials / stock_top * 100)|round(1) }}%"></i></span>
         <span class="fig"><b>{{ r.vials }}</b> vial{{ 's' if r.vials != 1 }}
           {% if r.state == 'out' %}<span class="flag out"><i class="fas fa-circle-xmark"></i>out</span>{% elif r.state == 'low' %}<span class="flag low"><i class="fas fa-triangle-exclamation"></i>low</span>{% endif %}</span>

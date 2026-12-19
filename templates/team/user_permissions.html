@@ -16,9 +16,9 @@
 {% block content %}
 <div class="team-head">
   <div>
-    <span class="label"><a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}">{{ workspace.name }}</a> · member access</span>
+    <span class="label"><a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}">Team</a> · member access</span>
     <h1>What can <em>{{ user.full_name or user.username }}</em> do?</h1>
-    <p>Tick exactly what this person may change. Everyone in the workspace can always view its records.</p>
+    <p>Tick exactly what this person may change. Everyone in the team can always view all of the lab's records.</p>
   </div>
   <div class="up-who">
     {% if user.profile_picture %}<img src="{{ url_for('static', filename='uploads/' + user.profile_picture) }}" alt="">

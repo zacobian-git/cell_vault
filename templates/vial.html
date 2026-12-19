@@ -56,7 +56,7 @@
       {% if can_take %}
       <a class="btn btn-primary btn-lg" href="{{ url_for('new_usage_log', cell_line_id=cell_line.id, position=loc.id) }}"><i class="fas fa-vial"></i> Take this vial out</a>
       {% else %}
-      <div class="text-muted small text-center">You can view this vial but not take vials of this line out. Ask the workspace admin.</div>
+      <div class="text-muted small text-center">You can view this vial but not take vials of this line out. Ask your lab admin.</div>
       {% endif %}
       <div class="row2">
         <a class="btn btn-outline-secondary" href="{{ url_for('cell_line_detail', cell_line_id=cell_line.id) }}"><i class="fas fa-vials"></i> Open line</a>

@@ -6,7 +6,6 @@ from flask_login import current_user
 from sqlalchemy.exc import IntegrityError
 
 from core.db import db
-from core.helpers import workspace_user_ids_for
 from core.plans import account_features, feature_blocked
 from models import FreezerReading, FreezerUnit, StorageLocation, StoragePlace, User, Workspace, WorkspaceMember
 
@@ -74,7 +73,10 @@ def labs_for(user):
 
 def sync_units(owner):
     """Make sure every freezer used in the lab's storage has a FreezerUnit row. Returns the lab's units."""
-    users = workspace_user_ids_for(owner)
+    # The freezers of the lab this owner runs: theirs and their members' (not those of a lab they joined)
+    users = {owner.id} | {uid for (uid,) in db.session.query(WorkspaceMember.user_id)
+                          .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
+                          .filter(Workspace.owner_id == owner.id, Workspace.is_active.is_(True))}
     names = {(r, f) for r, f in db.session.query(StorageLocation.room_number, StorageLocation.freezer_name)
              .filter(StorageLocation.user_id.in_(users)).distinct()}
     names |= {(r or '', f) for r, f in db.session.query(StoragePlace.room, StoragePlace.name)

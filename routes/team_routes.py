@@ -9,9 +9,12 @@ from flask_wtf import FlaskForm
 from wtforms import StringField, SelectField, SubmitField, EmailField, BooleanField, TextAreaField, SelectMultipleField, widgets
 from wtforms.validators import DataRequired, Email, ValidationError
 import uuid
+from types import SimpleNamespace
 from functools import wraps
-from core.plans import requires_workspace_feature, requires_own_feature, workspace_has
+from core.plans import (requires_workspace_feature, requires_own_feature, workspace_has, account_features,
+                        redirect_to_upgrade)
 from core.ratelimit import too_many
+from core.helpers import my_lab
 
 # Initialize blueprint
 team_bp = Blueprint('team', __name__, url_prefix='/team')
@@ -90,16 +93,6 @@ class InviteUserForm(FlaskForm):
         
         if invitation and not invitation.is_expired:
             raise ValidationError('An invitation has already been sent to this email.')
-
-class WorkspaceForm(FlaskForm):
-    name = StringField('Workspace Name', validators=[DataRequired()])
-    description = TextAreaField('Description')
-    visibility = SelectField('Visibility', choices=[
-        ('private', 'Private - Only invited members can access'),
-        ('public', 'Public - All team members can view but not edit'),
-        ('organization', 'Organization - All members of your organization can view')
-    ], default='private')
-    submit = SubmitField('Save Workspace')
 
 class UserPermissionForm(FlaskForm):
     # This will be dynamically populated with permissions
@@ -247,10 +240,9 @@ PERMISSION_GROUPS = [
         ('upload_document', 'Upload', 'Attach STR, mycoplasma and other files'),
         ('delete_document', 'Delete', 'Remove attached files'),
     ]),
-    ('Team & workspace', 'fa-people-group', [
+    ('Team', 'fa-people-group', [
         ('invite_users', 'Add & invite people', 'Add members or send invitations'),
         ('manage_users', 'Manage members', 'Change roles and permissions, remove members'),
-        ('manage_workspace', 'Workspace settings', 'Rename the workspace and change its settings'),
     ]),
 ]
 PERMISSION_NAMES = [name for _, _, perms in PERMISSION_GROUPS for name, _, _ in perms]
@@ -625,36 +617,39 @@ def mark_all_notifications_read_route():
 @team_bp.route('/workspaces')
 @login_required
 def workspaces():
-    """List all workspaces the user is a member of"""
-    # Get workspaces owned by the user
-    owned_workspaces = Workspace.query.filter_by(owner_id=current_user.id).all()
-    
-    # Get workspaces the user is a member of
-    member_workspaces = Workspace.query.join(WorkspaceMember).filter(
-        WorkspaceMember.user_id == current_user.id
-    ).all()
-    
-    # Combine and remove duplicates
-    all_workspaces = list(set(owned_workspaces + member_workspaces))
-    
-    # Get pending invitations
-    pending_invitations = Invitation.query.filter_by(
-        email=current_user.email,
-        is_accepted=False
-    ).filter(Invitation.expires_at > datetime.utcnow()).all()
-    
-    # Get unread notifications
-    unread_notifications = TeamNotification.query.filter_by(
-        user_id=current_user.id,
-        is_read=False
-    ).order_by(TeamNotification.created_at.desc()).limit(5).all()
-    
-    return render_template(
-        'team/workspaces.html',
-        workspaces=all_workspaces,
-        pending_invitations=pending_invitations,
-        notifications=unread_notifications
-    )
+    """Team home: the people in your lab. Each user works in one lab, so there is no list of workspaces."""
+    return _team_page(my_lab(current_user))
+
+
+def _invitations_for_me():
+    return Invitation.query.filter_by(email=current_user.email, is_accepted=False) \
+        .filter(Invitation.expires_at > datetime.utcnow()).all()
+
+
+def _team_page(workspace):
+    """The team page: a card for each person in the lab, or a first-member prompt when there is no team yet."""
+    if workspace is None:
+        return render_template('team/team.html', workspace=None, members=[], invitations_for_me=_invitations_for_me(),
+                               can_add=True)
+    is_owner = workspace.owner_id == current_user.id
+    me = WorkspaceMember.query.filter_by(workspace_id=workspace.id, user_id=current_user.id).first()
+    is_admin = is_owner or bool(me and me.role and me.role.name == 'admin')
+    members = WorkspaceMember.query.filter_by(workspace_id=workspace.id).all()
+    if workspace.owner_id not in {m.user_id for m in members}:      # an owner row is always shown
+        owner = db.session.get(User, workspace.owner_id)
+        if owner:
+            members.append(SimpleNamespace(user_id=owner.id, user=owner, role=None, joined_at=workspace.created_at))
+    members.sort(key=lambda m: (m.user_id != workspace.owner_id, (m.user.full_name or m.user.username).lower()))
+    line_counts = dict(db.session.query(CellLine.user_id, db.func.count(CellLine.id))
+                       .filter(CellLine.user_id.in_([m.user_id for m in members])).group_by(CellLine.user_id).all())
+    pending = []
+    if is_admin:
+        pending = Invitation.query.filter_by(workspace_id=workspace.id, is_accepted=False) \
+            .filter(Invitation.expires_at > datetime.utcnow()).all()
+    return render_template('team/team.html', workspace=workspace, members=members, line_counts=line_counts,
+                           is_owner=is_owner, is_admin=is_admin, can_add=can_add_members(workspace.id),
+                           pending_invitations=pending, invitations_for_me=_invitations_for_me())
+
 
 def ensure_own_workspace(user):
     """Every lab admin has one workspace for their team; create it the first time it's needed."""
@@ -674,9 +669,17 @@ def ensure_own_workspace(user):
 
 @team_bp.route('/members/new')
 @login_required
-@requires_own_feature('team')
 def add_new_member():
-    """Sidebar shortcut: add someone to your lab's workspace (created on first use)."""
+    """Sidebar shortcut: add someone to your lab. A member adds to the lab they were added to (if its admin
+    allows them); everyone else gets their own lab, created on first use."""
+    lab = my_lab(current_user)
+    if lab is not None and lab.owner_id != current_user.id:
+        if can_add_members(lab.id):
+            return redirect(url_for('team.add_member', workspace_id=lab.id))
+        flash('Only your lab admin can add members.', 'info')
+        return redirect(url_for('team.workspaces'))
+    if 'team' not in account_features(current_user):      # your own lab needs your own Lab plan
+        return redirect_to_upgrade('team')
     ws = ensure_own_workspace(current_user)
     return redirect(url_for('team.add_member', workspace_id=ws.id))
 
@@ -684,69 +687,30 @@ def add_new_member():
 @team_bp.route('/workspace/<int:workspace_id>')
 @login_required
 def workspace_detail(workspace_id):
-    """View workspace details"""
+    """The team page of one lab (kept at this address so older links and redirects still work)."""
     workspace = validate_workspace_access(workspace_id)
-    
-    # Get user's role in the workspace
-    member = WorkspaceMember.query.filter_by(
-        workspace_id=workspace_id,
-        user_id=current_user.id
-    ).first()
-    
-    is_owner = workspace.owner_id == current_user.id
-    is_admin = is_owner or (member and member.role.name == 'admin')
-    is_member = member is not None
-    user_role = member.role.name if member else 'owner' if is_owner else None
-    
-    # Get all members
-    members = WorkspaceMember.query.filter_by(workspace_id=workspace_id).all()
-    
-    # Get pending invitations (only for admins)
-    pending_invitations = []
-    if is_admin:
-        pending_invitations = Invitation.query.filter_by(
-            workspace_id=workspace_id,
-            is_accepted=False
-        ).filter(Invitation.expires_at > datetime.utcnow()).all()
-    
-    # Get shared content based on role
-    shared_cell_lines = []
-    member_cell_lines = []
-    
-    # If user is a member/viewer, they can see admin's cell lines
-    if not is_owner and is_member:
-        shared_cell_lines = CellLine.query.filter_by(user_id=workspace.owner_id).all()
-    
-    # If user is the owner/admin, they can see members' cell lines
-    if is_owner or is_admin:
-        # Get all workspace members except the current user
-        workspace_members = WorkspaceMember.query.filter(
-            WorkspaceMember.workspace_id == workspace_id,
-            WorkspaceMember.user_id != current_user.id
-        ).all()
-        
-        member_ids = [m.user_id for m in workspace_members]
-        if member_ids:
-            member_cell_lines = CellLine.query.filter(CellLine.user_id.in_(member_ids)).all()
-    
-    member_perms = {m.user_id: (len(PERMISSION_NAMES) if m.user_id == workspace.owner_id
-                                else len(member_permission_names(m.user_id, workspace_id))) for m in members}
-    return render_template(
-        'team/workspace_detail.html',
-        workspace=workspace,
-        members=sorted(members, key=lambda m: (m.user_id != workspace.owner_id, (m.user.full_name or m.user.username).lower())),
-        member_perms=member_perms,
-        total_perms=len(PERMISSION_NAMES),
-        can_manage=can_manage_members(workspace_id),
-        can_add=can_add_members(workspace_id),
-        roles=Role.query.order_by(Role.id).all(),
-        pending_invitations=pending_invitations,
-        is_admin=is_admin,
-        is_owner=is_owner,
-        user_role=user_role,
-        shared_cell_lines=shared_cell_lines,
-        member_cell_lines=member_cell_lines
-    )
+    return _team_page(workspace)
+
+
+@team_bp.route('/workspace/<int:workspace_id>/member/<int:user_id>')
+@login_required
+def member_detail(workspace_id, user_id):
+    """One person in the lab: who they are, their role and access, and their cell lines."""
+    workspace = validate_workspace_access(workspace_id)
+    member = WorkspaceMember.query.filter_by(workspace_id=workspace_id, user_id=user_id).first()
+    if member is None and user_id != workspace.owner_id:
+        abort(404)
+    person = db.session.get(User, user_id) or abort(404)
+    is_lab_owner = user_id == workspace.owner_id
+    granted = set(PERMISSION_NAMES) if is_lab_owner else member_permission_names(user_id, workspace_id)
+    lines = CellLine.query.filter_by(user_id=user_id).order_by(db.func.lower(CellLine.name)).all()
+    from core.helpers import vial_totals
+    can_change = can_manage_members(workspace_id) and can_manage_target(workspace_id, user_id)
+    return render_template('team/member_detail.html', workspace=workspace, person=person, member=member,
+                           is_lab_owner=is_lab_owner, granted=granted, permission_groups=PERMISSION_GROUPS,
+                           lines=lines, stock=vial_totals([cl.id for cl in lines]),
+                           can_change=can_change, roles=assignable_roles(workspace_id) if can_change else [])
+
 
 @team_bp.route('/workspace/<int:workspace_id>/invite', methods=['GET', 'POST'])
 @login_required
@@ -1510,53 +1474,6 @@ def update_role_permissions(workspace_id, role_id):
     
     flash(f'Permissions for {role.name} role updated successfully!', 'success')
     return redirect(url_for('team.manage_user_permissions', workspace_id=workspace_id, user_id=workspace.owner_id))
-
-@team_bp.route('/workspace/<int:workspace_id>/edit', methods=['GET', 'POST'])
-@login_required
-def edit_workspace(workspace_id):
-    """Edit workspace details."""
-    workspace = validate_workspace_access(workspace_id)
-
-    # Restrict to workspace owner only
-    if workspace.owner_id != current_user.id:
-        flash('Only the workspace owner can edit this workspace.', 'danger')
-        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-
-    form = WorkspaceForm()
-
-    if request.method == 'GET':
-        form.name.data = workspace.name
-        form.description.data = workspace.description
-
-    if form.validate_on_submit():
-        workspace.name = form.name.data
-        workspace.description = form.description.data
-        db.session.commit()
-        flash('Workspace details updated successfully!', 'success')
-        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-
-    return render_template('team/edit_workspace.html', form=form, workspace=workspace)
-
-@team_bp.route('/workspace/<int:workspace_id>/delete', methods=['GET', 'POST'])
-@login_required
-def delete_workspace(workspace_id):
-    """Delete a workspace after confirmation."""
-    workspace = validate_workspace_access(workspace_id)
-
-    # Restrict to workspace owner only
-    if workspace.owner_id != current_user.id:
-        flash('Only the workspace owner can delete this workspace.', 'danger')
-        return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
-
-    if request.method == 'POST':
-        # Delete all invitations related to this workspace to avoid IntegrityError
-        Invitation.query.filter_by(workspace_id=workspace_id).delete()
-        db.session.delete(workspace)
-        db.session.commit()
-        flash('Workspace deleted successfully!', 'success')
-        return redirect(url_for('team.workspaces'))
-
-    return render_template('team/delete_workspace_confirm.html', workspace=workspace)
 
 @team_bp.route('/workspace/<int:workspace_id>/admin-cell-lines', methods=['GET'])
 @login_required

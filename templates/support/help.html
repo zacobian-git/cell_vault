@@ -108,7 +108,7 @@
 <section class="hp-section" id="team">
   <h2><i class="fas fa-people-group"></i>Team &amp; workspaces</h2>
   {% call q('How do I invite my lab?') %}
-    <p>On the Lab plan, open <a href="{{ url_for('team.workspaces') }}">Workspaces</a> and invite people by email, or use <a href="{{ url_for('team.add_new_member') }}">Add new member</a>.
+    <p>On the Lab plan, open <a href="{{ url_for('team.workspaces') }}">Team</a> and invite people by email, or use <a href="{{ url_for('team.add_new_member') }}">Add new member</a>.
        Each person gets a role: <b>admin</b>, <b>member</b> or <b>viewer</b>.</p>
   {% endcall %}
   {% call q('What can each role do?') %}
@@ -122,7 +122,7 @@
 <section class="hp-section" id="billing">
   <h2><i class="fas fa-credit-card"></i>Plans &amp; billing</h2>
   {% call q('Which plan do I need?') %}
-    <p><b>Bench</b> is free for one researcher with a few lines. <b>Lab</b> adds team workspaces, cultures with growth curves, freezer logs and the document vault.
+    <p><b>Bench</b> is free for one researcher with a few lines. <b>Lab</b> adds a team that shares your lab's lines, cultures with growth curves, freezer logs and the document vault.
        <b>Core facility</b> adds per-member permissions. Compare them on <a href="{{ url_for('billing.billing') }}">Plan &amp; billing</a>.</p>
   {% endcall %}
   {% call q('How do I get a GST invoice?') %}

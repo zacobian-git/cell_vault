@@ -28,7 +28,7 @@
 {% block content %}
 <div class="team-head">
   <div>
-    <span class="label"><a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}">{{ workspace.name }}</a> · team</span>
+    <span class="label"><a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}">Team</a> · team</span>
     <h1>Add a <em>member</em></h1>
     <p>Add a colleague now and decide exactly what they can do. No invitation round-trip needed.</p>
   </div>
@@ -117,7 +117,7 @@
       .then(function (d) {
         if (email.value.trim().toLowerCase() !== v) return;
         if (d.found && d.member) {
-          show('member', '<i class="fa-solid fa-circle-exclamation"></i><span>This person is already in this workspace. Change their access from the member list.</span>');
+          show('member', '<i class="fa-solid fa-circle-exclamation"></i><span>This person is already in your team. Open their card to change their access.</span>');
           newBox.hidden = true; submit.disabled = true;
         } else if (d.found) {
           show('found', '<i class="fa-solid fa-envelope"></i><span>This address already has a Cell Vault account. We’ll email them an invitation, and they join once they accept it.</span>');

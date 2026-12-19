@@ -7,8 +7,7 @@
 
     <nav aria-label="breadcrumb">
         <ol class="breadcrumb">
-            <li class="breadcrumb-item"><a href="{{ url_for('team.workspaces') }}">Workspaces</a></li>
-            <li class="breadcrumb-item"><a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}">{{ workspace.name }}</a></li>
+            <li class="breadcrumb-item"><a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}">Team</a></li>
             <li class="breadcrumb-item active" aria-current="page">My Cell Lines</li>
         </ol>
     </nav>

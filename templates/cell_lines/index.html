@@ -36,7 +36,7 @@ tr:hover .cl-row-del, .cl-row-del:focus-visible { opacity: 1; }
   <div>
     <span class="label">Inventory · registry</span>
     <h1 class="page-title">Cell <em>lines</em></h1>
-    <p class="page-subtitle">Every line you and your workspace keep, with live stock and test status.</p>
+    <p class="page-subtitle">Every line you and your team keep, with live stock and test status.</p>
   </div>
   <div class="d-flex gap-2 flex-wrap">
     <a href="{{ url_for('inventory.cell_lines', q=q, species=species, status=status, stock=stock_filter, sort=sort, dir='desc' if desc else 'asc', format='csv') }}" class="btn btn-outline-secondary"><i class="fas fa-download"></i> Export CSV</a>
@@ -116,7 +116,7 @@ tr:hover .cl-row-del, .cl-row-del:focus-visible { opacity: 1; }
           {% endif %}
           <td class="stack-title">
             <a href="{{ url_for('cell_line_detail', cell_line_id=cl.id) }}" class="fw-semibold" style="color:var(--ink)">{{ cl.name }}</a>
-            <div class="mono text-muted" style="font-size:.7rem">{{ cl.source }}</div>
+            <div class="mono text-muted" style="font-size:.7rem">{{ cl.source }}{% if cl.user_id != current_user.id and cl.owner %} · {{ cl.owner.full_name or cl.owner.username }}{% endif %}</div>
           </td>
           <td>{{ cl.species|capitalize }}</td>
           <td>{{ cl.cell_type }}</td>

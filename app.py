@@ -28,7 +28,7 @@ from core.lineage import (RELATIONS, RELATION_SHORT, parent_choices, current_par
 from core.plans import (requires_feature, cell_lines_left, cell_line_limit, effective_plan, has_feature, PLANS,
                          plan_context, platform_context, grant_plan, own_plan, PLAN_ORDER)
 from core.platform_settings import setting
-from core.helpers import (is_safe_redirect, workspace_user_ids_for, can_view_cell_line, has_workspace_permission_on,
+from core.helpers import (is_safe_redirect, workspace_user_ids_for, my_lab, can_view_cell_line, has_workspace_permission_on,
                           vial_totals, usage_totals, deduct_vials, parse_rack_box, csv_response, normalize_position,
                           position_taken, attention_items, can_act, can_delete_cell_line, cell_line_permissions, LOW_STOCK_THRESHOLD,
                           cell_line_health, boxes_for, BOX_ROWS, last_myco_tests, BOX_PRESETS, DEFAULT_BOX, MAX_BOX_ROWS, MAX_BOX_COLS,
@@ -339,21 +339,21 @@ class ForgotPasswordForm(FlaskForm):
 @login_required
 def profile():
     uid = current_user.id
-    workspaces = [{'id': w.id, 'name': w.name, 'role': 'Owner', 'members': len(w.members)}
-                  for w in Workspace.query.filter_by(owner_id=uid).order_by(Workspace.name).all()]
-    owned_ids = {w['id'] for w in workspaces}
-    for m in WorkspaceMember.query.filter_by(user_id=uid).all():
-        if m.workspace_id not in owned_ids and m.workspace:
-            workspaces.append({'id': m.workspace.id, 'name': m.workspace.name,
-                               'role': m.role.name.title() if m.role else 'Member', 'members': len(m.workspace.members)})
+    lab = my_lab(current_user)
+    team = None
+    if lab is not None:
+        me = WorkspaceMember.query.filter_by(workspace_id=lab.id, user_id=uid).first()
+        team = {'id': lab.id, 'members': len({m.user_id for m in lab.members} | {lab.owner_id}),
+                'role': 'Lab admin' if lab.owner_id == uid else (me.role.name.title() if me and me.role else 'Member'),
+                'admin': lab.owner.full_name or lab.owner.username if lab.owner else None}
     stats = {
         'cell_lines': CellLine.query.filter_by(user_id=uid).count(),
         'vials': StorageLocation.query.filter_by(user_id=uid).count(),
         'documents': Document.query.filter_by(user_id=uid).count(),
-        'workspaces': len(workspaces),
+        'team': team['members'] if team else 0,
     }
     joined = current_user.date_joined.strftime('%d %b %Y') if current_user.date_joined else None
-    return render_template('profile.html', stats=stats, workspaces=workspaces, joined=joined,
+    return render_template('profile.html', stats=stats, team=team, joined=joined,
                            max_photo_mb=PROFILE_PHOTO_MAX_MB,
                            display_name=current_user.full_name or current_user.username)
 

@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block title %}{{ person.full_name or person.username }} · Team{% endblock %}
+
+{% block styles %}
+<style>
+.content { padding-top: 22px; }
+.md-head { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+.md-head img, .md-head .ini { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; flex: none; }
+.md-head .ini { display: grid; place-items: center; background: var(--teal-soft); color: var(--teal-2); font-family: var(--serif); font-size: 1.9rem; }
+.md-head h1 { margin: 2px 0; }
+.md-head p { margin: 0; color: var(--ink-2); }
+.md-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 10px 18px; padding: 16px 18px; margin: 0; font-size: .88rem; }
+.facts dt { font-family: var(--mono); font-size: .66rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); font-weight: 500; padding-top: 3px; }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.role-chip { display: inline-block; font-family: var(--mono); font-size: .66rem; letter-spacing: .08em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; background: var(--paper-2); color: var(--ink-2); }
+.role-chip.owner { background: var(--ink); color: var(--paper); }
+.role-chip.admin { background: var(--teal-soft); color: var(--teal-2); }
+.role-chip.viewer { background: var(--sky-soft); color: #1f5a8a; }
+.side-list { list-style: none; margin: 0; padding: 0; }
+.side-list li { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-top: 1px solid var(--rule-2); font-size: .84rem; }
+.side-list li:first-child { border-top: 0; }
+.side-list .grow { flex: 1; min-width: 0; }
+.side-list .grow b { display: block; font-weight: 500; }
+.side-list .grow span { font-size: .74rem; color: var(--ink-3); }
+.side-list a { color: var(--ink); text-decoration: none; }
+.side-list a:hover { color: var(--teal); }
+.side-empty { padding: 14px 18px; font-size: .84rem; color: var(--ink-3); }
+.perm-group { padding: 12px 18px; border-top: 1px solid var(--rule-2); }
+.perm-group:first-of-type { border-top: 0; }
+.perm-group h3 { font-family: var(--mono); font-size: .66rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 6px; font-weight: 500; }
+.perm-group ul { list-style: none; margin: 0; padding: 0; font-size: .84rem; }
+.perm-group li { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.perm-group li.off { color: var(--ink-3); }
+.perm-group li i { width: 14px; text-align: center; }
+.perm-group li.on i { color: var(--teal); }
+.manage { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; }
+.manage form { display: flex; gap: 8px; }
+.btn-confirm.armed { background: var(--tape); border-color: var(--tape); color: #fff; }
+.md-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+@media (max-width: 1000px) { .md-layout { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<span class="label"><a href="{{ url_for('team.workspace_detail', workspace_id=workspace.id) }}">← Team</a></span>
+<div class="md-head">
+  {% if person.profile_picture %}<img src="{{ url_for('static', filename='uploads/' + person.profile_picture) }}" alt="">
+  {% else %}<span class="ini">{{ (person.full_name or person.username)[:1]|upper }}</span>{% endif %}
+  <div>
+    <h1>{{ person.full_name or person.username }}{% if person.id == current_user.id %} <small class="text-muted">(you)</small>{% endif %}</h1>
+    <p>{{ person.designation or '' }}{% if person.designation and person.company %} · {% endif %}{{ person.company or '' }}</p>
+  </div>
+</div>
+
+<div class="md-layout">
+  <div>
+    <section class="team-card">
+      <header><h2>Details</h2></header>
+      <dl class="facts">
+        <dt>Role</dt>
+        <dd>{% if is_lab_owner %}<span class="role-chip owner">Lab admin</span>
+            {% else %}<span class="role-chip {{ member.role.name if member.role else '' }}">{{ member.role.name if member.role else 'member' }}</span>{% endif %}</dd>
+        <dt>Email</dt><dd><a href="mailto:{{ person.email }}">{{ person.email }}</a></dd>
+        <dt>Username</dt><dd>@{{ person.username }}</dd>
+        {% if person.designation %}<dt>Designation</dt><dd>{{ person.designation }}</dd>{% endif %}
+        {% if person.company %}<dt>Organisation</dt><dd>{{ person.company }}</dd>{% endif %}
+        <dt>In the team since</dt>
+        <dd>{% set since = member.joined_at if member and member.joined_at else workspace.created_at %}{{ since.strftime('%d %b %Y') if since else '—' }}</dd>
+        <dt>Cell lines</dt><dd>{{ lines|length }}</dd>
+      </dl>
+    </section>
+
+    <section class="team-card">
+      <header><h2>Cell lines</h2><span class="label">{{ lines|length }}</span></header>
+      {% if lines %}
+        <ul class="side-list">
+          {% for cl in lines %}
+            <li><div class="grow"><a href="{{ url_for('cell_line_detail', cell_line_id=cl.id) }}"><b>{{ cl.name }}</b></a>
+              <span>{{ cl.species or '—' }} · {{ cl.cell_type or '—' }} · P{{ cl.passage_number }}</span></div>
+              <span class="label">{{ stock.get(cl.id, 0) }} vial{{ '' if stock.get(cl.id, 0) == 1 else 's' }}</span></li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <div class="side-empty">No cell lines registered yet.</div>
+      {% endif %}
+    </section>
+  </div>
+
+  <aside>
+    {% if can_change %}
+    <section class="team-card">
+      <header><h2>Manage</h2></header>
+      <div class="manage">
+        <form method="POST" action="{{ url_for('team.update_member_role', workspace_id=workspace.id, user_id=person.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label class="md-sr" for="role_id">Role</label>
+          <select class="form-select form-select-sm" name="role_id" id="role_id">
+            {% for r in roles %}<option value="{{ r.id }}" {{ 'selected' if member and member.role_id == r.id }}>{{ r.name|capitalize }}</option>{% endfor %}
+          </select>
+          <button type="submit" class="btn btn-sm btn-outline-primary">Change role</button>
+        </form>
+        <a class="btn btn-sm btn-outline-primary" href="{{ url_for('team.manage_user_permissions', workspace_id=workspace.id, user_id=person.id) }}"><i class="fa-solid fa-shield-halved me-1"></i>Choose permissions</a>
+        <form method="POST" action="{{ url_for('team.remove_workspace_member', workspace_id=workspace.id, user_id=person.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-sm btn-outline-danger btn-confirm w-100" data-confirm="Click again to remove"><i class="fa-solid fa-user-minus me-1"></i>Remove from team</button>
+        </form>
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="team-card">
+      <header><h2>Can do</h2><span class="label">{% if is_lab_owner %}everything{% else %}{{ granted|length }} allowed{% endif %}</span></header>
+      {% for group, icon, perms in permission_groups %}
+        <div class="perm-group">
+          <h3>{{ group }}</h3>
+          <ul>
+            {% for name, label, _ in perms %}
+              {% set on = name in granted %}
+              <li class="{{ 'on' if on else 'off' }}"><i class="fa-solid {{ 'fa-check' if on else 'fa-minus' }}" aria-hidden="true"></i>{{ label }}<span class="md-sr">{{ ': allowed' if on else ': not allowed' }}</span></li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endfor %}
+    </section>
+  </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll('.btn-confirm').forEach(function (btn) {
+  var original = btn.innerHTML;
+  btn.addEventListener('click', function (e) {
+    if (btn.classList.contains('armed')) return;
+    e.preventDefault();
+    btn.classList.add('armed');
+    btn.textContent = btn.dataset.confirm || 'Sure?';
+    setTimeout(function () { btn.classList.remove('armed'); btn.innerHTML = original; }, 3500);
+  });
+});
+</script>
+{% endblock %}

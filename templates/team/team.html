@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}Team{% endblock %}
+
+{% block styles %}
+<style>
+.content { padding-top: 22px; }
+.team-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mem-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.mem-card { display: flex; flex-direction: column; gap: 10px; background: var(--card); border: 1px solid var(--rule); border-radius: 6px;
+  padding: 16px 18px; color: inherit; text-decoration: none; transition: transform .15s var(--ease), box-shadow .15s, border-color .15s; }
+.mem-card:hover, .mem-card:focus-visible { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--teal); color: inherit; }
+.mem-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.mem-top img, .mem-top .ini { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; flex: none; }
+.mem-top .ini { display: grid; place-items: center; background: var(--teal-soft); color: var(--teal-2); font-family: var(--serif); font-size: 1.2rem; }
+.mem-top b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mem-top span { display: block; font-size: .78rem; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mem-foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; font-family: var(--mono); font-size: .68rem; color: var(--ink-3); }
+.role-chip { display: inline-block; font-family: var(--mono); font-size: .66rem; letter-spacing: .08em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; background: var(--paper-2); color: var(--ink-2); }
+.role-chip.owner { background: var(--ink); color: var(--paper); }
+.role-chip.admin { background: var(--teal-soft); color: var(--teal-2); }
+.role-chip.viewer { background: var(--sky-soft); color: #1f5a8a; }
+.mem-add { align-items: center; justify-content: center; text-align: center; border-style: dashed; color: var(--ink-2); min-height: 120px; }
+.mem-add i { font-size: 1.3rem; color: var(--teal); }
+.team-empty { background: var(--card); border: 1px dashed var(--rule); border-radius: 6px; padding: 26px; text-align: center; color: var(--ink-2); }
+.side-list { list-style: none; margin: 0; padding: 0; }
+.side-list li { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-top: 1px solid var(--rule-2); font-size: .84rem; }
+.side-list li:first-child { border-top: 0; }
+.side-list .grow { flex: 1; min-width: 0; }
+.side-list .grow b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-list .grow span { font-size: .74rem; color: var(--ink-3); }
+.btn-confirm.armed { background: var(--tape); border-color: var(--tape); color: #fff; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="team-head">
+  <div>
+    <span class="label">Team{% if workspace %} · {{ members|length }} {{ 'person' if members|length == 1 else 'people' }}{% endif %}</span>
+    <h1>Your <em>team</em></h1>
+    <p>{% if workspace %}Everyone here sees all of the lab's cell lines on their dashboard. Click a card for details.
+       {% else %}Add colleagues and they'll see all of your lab's cell lines.{% endif %}</p>
+  </div>
+  <div class="team-actions">
+    {% if can_add %}
+      <a href="{{ url_for('team.add_member', workspace_id=workspace.id) if workspace else url_for('team.add_new_member') }}" class="btn btn-primary btn-sm"><i class="fa-solid fa-user-plus me-1"></i>Add member</a>
+    {% endif %}
+    {% if workspace %}
+      <a href="{{ url_for('team.workspace_activity', workspace_id=workspace.id) }}" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-clock-rotate-left me-1"></i>Activity</a>
+    {% endif %}
+  </div>
+</div>
+
+{% if invitations_for_me %}
+<section class="team-card">
+  <header><h2>Invitations for you</h2><span class="label">{{ invitations_for_me|length }}</span></header>
+  <ul class="side-list">
+    {% for invite in invitations_for_me %}
+      <li>
+        <div class="grow"><b>Join {{ invite.workspace.owner.full_name or invite.workspace.owner.username if invite.workspace.owner else 'a lab' }}'s team</b><span>as {{ invite.role.name }} · expires {{ invite.expires_at.strftime('%d %b, %H:%M') }}</span></div>
+        <a href="{{ url_for('team.accept_invitation', token=invite.token) }}" class="btn btn-primary btn-sm">Accept</a>
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if workspace %}
+  <div class="mem-grid">
+    {% for member in members %}
+      {% set u = member.user %}
+      {% set n_lines = line_counts.get(u.id, 0) %}
+      <a class="mem-card" href="{{ url_for('team.member_detail', workspace_id=workspace.id, user_id=u.id) }}" data-member="{{ u.id }}">
+        <div class="mem-top">
+          {% if u.profile_picture %}<img src="{{ url_for('static', filename='uploads/' + u.profile_picture) }}" alt="">
+          {% else %}<span class="ini">{{ (u.full_name or u.username)[:1]|upper }}</span>{% endif %}
+          <div style="min-width:0">
+            <b>{{ u.full_name or u.username }}{% if u.id == current_user.id %} <small class="text-muted">(you)</small>{% endif %}</b>
+            <span>{{ u.designation or '@' ~ u.username }}</span>
+          </div>
+        </div>
+        <div class="mem-foot">
+          {% if u.id == workspace.owner_id %}<span class="role-chip owner">Lab admin</span>
+          {% else %}<span class="role-chip {{ member.role.name if member.role else '' }}">{{ member.role.name if member.role else 'member' }}</span>{% endif %}
+          <span>{{ n_lines }} line{{ '' if n_lines == 1 else 's' }}</span>
+        </div>
+      </a>
+    {% endfor %}
+    {% if can_add %}
+      <a class="mem-card mem-add" href="{{ url_for('team.add_member', workspace_id=workspace.id) }}"><i class="fa-solid fa-user-plus"></i><span>Add member</span></a>
+    {% endif %}
+  </div>
+
+  {% if is_admin and pending_invitations %}
+  <section class="team-card">
+    <header><h2>Invitations sent</h2><span class="label">{{ pending_invitations|length }}</span></header>
+    <ul class="side-list">
+      {% for inv in pending_invitations %}
+        <li>
+          <div class="grow"><b>{{ inv.email }}</b><span>{{ inv.role.name }} · expires {{ inv.expires_at.strftime('%d %b') }}</span></div>
+          <form method="POST" action="{{ url_for('team.cancel_invitation', token=inv.token) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-sm btn-outline-secondary btn-confirm" data-confirm="Cancel?" title="Cancel invitation" aria-label="Cancel invitation to {{ inv.email }}"><i class="fa-solid fa-xmark"></i></button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+{% else %}
+  <div class="team-empty">
+    <p class="mb-3">You haven't added anyone yet. Add your first colleague and they'll see your lab's cell lines on their dashboard.</p>
+    <a href="{{ url_for('team.add_new_member') }}" class="btn btn-primary btn-sm"><i class="fa-solid fa-user-plus me-1"></i>Add member</a>
+  </div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll('.btn-confirm').forEach(function (btn) {
+  var original = btn.innerHTML, timer = null;
+  btn.addEventListener('click', function (e) {
+    if (btn.classList.contains('armed')) return;
+    e.preventDefault();
+    btn.classList.add('armed');
+    btn.textContent = btn.dataset.confirm || 'Sure?';
+    timer = setTimeout(function () { btn.classList.remove('armed'); btn.innerHTML = original; }, 3500);
+  });
+});
+</script>
+{% endblock %}

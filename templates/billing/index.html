@@ -87,7 +87,7 @@
 <div class="bl-trial">
   <div>
     <b>Try {{ plans[trial_plan].name }} free for {{ trial_days }} days</b>
-    <p>Unlimited cell lines, team workspace, cultures, growth curves and freezer logs. No card needed. Afterwards you go back to Bench and keep everything you added.</p>
+    <p>Unlimited cell lines, a team, cultures, growth curves and freezer logs. No card needed. Afterwards you go back to Bench and keep everything you added.</p>
   </div>
   <form method="post" action="{{ url_for('billing.trial') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

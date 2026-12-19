@@ -48,28 +48,29 @@ def document_path(name):
 
 
 def workspace_user_ids_for(user):
-    """IDs of the user plus everyone in the user's personal workspace."""
-    ids = {user.id}
-    workspace_obj = Workspace.query.filter_by(uuid=user.workspace_id).first() if user.workspace_id else None
-    if workspace_obj and workspace_obj.is_active:
-        ids.update(uid for (uid,) in db.session.query(WorkspaceMember.user_id)
-                   .filter(WorkspaceMember.workspace_id == workspace_obj.id))
-    return list(ids)
+    """IDs of everyone whose lines the user sees on the dashboard, lists, search, freezer map and exports:
+    the user, the lab admin and every member of their lab (see lab_user_ids)."""
+    return list(lab_user_ids(user.id))
+
+
+def my_lab(user):
+    """The lab (team workspace) a user works in: the one they were added to, else the one they run. None if
+    they have no team yet. Suspended or deleted labs don't count."""
+    joined = Workspace.query.join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id).filter(
+        WorkspaceMember.user_id == user.id, Workspace.owner_id != user.id, Workspace.is_active.is_(True)
+    ).order_by(WorkspaceMember.joined_at.desc(), Workspace.id.desc()).first()
+    if joined:
+        return joined
+    return Workspace.query.filter(Workspace.owner_id == user.id, Workspace.is_active.is_(True)) \
+        .order_by(Workspace.id).first()
 
 
 def can_view_cell_line(cell_line):
-    """Owner; a member of a workspace the owner runs; or an admin of a workspace the owner belongs to."""
+    """The line's owner, or anyone in the same lab."""
     if cell_line.user_id == current_user.id:
         return True
-    # Current user is a member of a workspace owned by the cell line's owner
-    if db.session.query(WorkspaceMember.id).join(Workspace, Workspace.id == WorkspaceMember.workspace_id).filter(
-            Workspace.owner_id == cell_line.user_id, Workspace.is_active.is_(True),
-            WorkspaceMember.user_id == current_user.id).first():
-        return True
-    # Cell line owner is a member of a workspace the current user owns
-    return db.session.query(WorkspaceMember.id).join(Workspace, Workspace.id == WorkspaceMember.workspace_id).filter(
-        Workspace.owner_id == current_user.id, Workspace.is_active.is_(True),
-        WorkspaceMember.user_id == cell_line.user_id).first() is not None
+    # Everyone in a lab sees every line of that lab: the admin's and every member's
+    return cell_line.user_id in lab_user_ids(current_user.id)
 
 
 def has_workspace_permission_on(cell_line, permission_name, roles=None):

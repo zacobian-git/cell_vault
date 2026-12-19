@@ -139,7 +139,7 @@
         <a href="{{ url_for('inventory.cell_lines') }}"><b>{{ stats.cell_lines }}</b><span>Cell lines</span></a>
         <a href="{{ url_for('freezer_map') }}"><b>{{ stats.vials }}</b><span>Vials stored</span></a>
         <a href="{{ url_for('inventory.documents') }}"><b>{{ stats.documents }}</b><span>Documents</span></a>
-        <a href="{{ url_for('team.workspaces') }}"><b>{{ stats.workspaces }}</b><span>Workspaces</span></a>
+        <a href="{{ url_for('team.workspaces') }}"><b>{{ stats.team }}</b><span>Team</span></a>
       </div>
     </section>
   </aside>
@@ -213,22 +213,20 @@
     </section>
 
     <section class="pf-card">
-      <header><h2>Workspaces</h2><a class="label" href="{{ url_for('team.workspaces') }}">Manage →</a></header>
-      {% if workspaces %}
+      <header><h2>Team</h2><a class="label" href="{{ url_for('team.workspaces') }}">Open →</a></header>
+      {% if team %}
         <ul class="ws-list">
-          {% for w in workspaces %}
-            <li>
-              <i class="fa-solid fa-people-group" style="color: var(--ink-3)"></i>
-              <div>
-                <a href="{{ url_for('team.workspace_detail', workspace_id=w.id) }}">{{ w.name }}</a>
-                <div class="meta">{{ w.members }} member{{ '' if w.members == 1 else 's' }}</div>
-              </div>
-              <span class="chip {{ '' if w.role == 'Owner' else 'member' }}">{{ w.role }}</span>
-            </li>
-          {% endfor %}
+          <li>
+            <i class="fa-solid fa-people-group" style="color: var(--ink-3)"></i>
+            <div>
+              <a href="{{ url_for('team.workspaces') }}">{{ 'Your lab' if team.role == 'Lab admin' else (team.admin ~ "'s lab") }}</a>
+              <div class="meta">{{ team.members }} {{ 'person' if team.members == 1 else 'people' }}</div>
+            </div>
+            <span class="chip {{ '' if team.role == 'Lab admin' else 'member' }}">{{ team.role }}</span>
+          </li>
         </ul>
       {% else %}
-        <div class="ws-empty">You're not in a team workspace yet. <a href="{{ url_for('team.workspaces') }}">Create one</a> to add colleagues.</div>
+        <div class="ws-empty">You haven't added anyone yet. <a href="{{ url_for('team.add_new_member') }}">Add a member</a> to work with colleagues.</div>
       {% endif %}
     </section>
   </div>
