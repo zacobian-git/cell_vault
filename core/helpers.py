@@ -542,3 +542,30 @@ def boxes_for(locations, owner_id):
                 if pos:
                     groups[key]['others'].add(pos)
     return sorted(groups.values(), key=lambda g: (g['room'] or '', g['freezer'] or '', g['box'] or ''))
+
+
+def transfer_lines(from_user_id, to_user_id):
+    """Hand every cell line of one person to another (a member leaving the lab hands theirs to the lab admin):
+    the lines with their batches, freezer positions and cultures. Who logged usage, uploaded documents or
+    made observations stays as it was. The boxes and places those vials sit in are copied over so the new
+    owner's freezer map shows them at the right size. Adds to the session, no commit. Returns the lines."""
+    from models import Culture
+    lines = CellLine.query.filter_by(user_id=from_user_id).all()
+    ids = [cl.id for cl in lines]
+    if not ids:
+        return []
+    for cl in lines:
+        cl.user_id = to_user_id
+    Batch.query.filter(Batch.cell_line_id.in_(ids)).update({Batch.user_id: to_user_id}, synchronize_session=False)
+    Culture.query.filter(Culture.cell_line_id.in_(ids)).update({Culture.user_id: to_user_id}, synchronize_session=False)
+    locs = StorageLocation.query.filter(StorageLocation.cell_line_id.in_(ids)).all()
+    for loc in locs:
+        loc.user_id = to_user_id
+    for room, freezer, rsb in {(l.room_number, l.freezer_name, l.rack_shelf_box) for l in locs}:
+        remember_places(to_user_id, room, freezer, rsb)
+        theirs = find_box(from_user_id, room, freezer, rsb)
+        if theirs and not find_box(to_user_id, room, freezer, rsb):
+            db.session.add(StorageBox(room_number=theirs.room_number, freezer_name=theirs.freezer_name,
+                                      rack_shelf_box=theirs.rack_shelf_box, rows=theirs.rows, cols=theirs.cols,
+                                      user_id=to_user_id))
+    return lines

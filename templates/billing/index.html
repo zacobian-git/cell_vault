@@ -147,7 +147,7 @@
   {% endfor %}
 </div>
 <p class="bl-note">{% if currency == 'INR' %}Rupee prices are shown before {{ gst_rate }}% GST, which is added at checkout and shown on your invoice.{% else %}Dollar prices carry no GST.{% endif %}
-  With <i>Renew automatically</i> on, Razorpay charges the same amount every {{ period }} until you turn it off here; without it, you pay once. Paying for the plan you already have adds the time to its end date; upgrading starts the new plan straight away.
+  With <i>Renew automatically</i> on, Razorpay charges the same amount every {{ period }} until you turn it off here; without it, you pay once. Paying for the plan you already have adds the time to its end date; switching plan starts the new one straight away, and the paid days left on your old plan are added to it at the same value.
   Payments are processed securely by Razorpay (cards, UPI, net banking and wallets).</p>
 
 {% if payments %}

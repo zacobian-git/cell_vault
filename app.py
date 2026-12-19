@@ -1263,7 +1263,9 @@ def delete_storage_location(storage_id):
     
     db.session.delete(storage_location)
     db.session.commit()
-    flash('Storage location has been deleted!', 'success')
+    left = sum(b.vial_count or 0 for b in Batch.query.filter_by(cell_line_id=storage_location.cell_line_id))
+    flash(f'Position {storage_location.vial_position} removed. Stock is unchanged ({left} vial{"" if left == 1 else "s"}); '
+          'if that vial was used or thrown away, log it with Take this vial so the count stays right.', 'success')
     return redirect(url_for('cell_line_detail', cell_line_id=storage_location.cell_line_id, _anchor='inventory'))
 
 

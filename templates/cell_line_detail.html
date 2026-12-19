@@ -54,6 +54,9 @@ a.cl-cell:hover { box-shadow: var(--shadow-md); transform: translateY(-1px); col
 .cl-tabs .count.is-low { background: var(--tape-soft); color: var(--tape-2); }
 .cl-tabs .nav-link.active .count { background: var(--ink); color: var(--paper); }
 .cl-pane { padding-top: 14px; }
+.cl-mismatch { display: flex; gap: 10px; align-items: flex-start; background: var(--sky-soft, #eef4fb); border: 1px solid var(--rule); border-radius: 4px; padding: 10px 14px; margin-bottom: 14px; font-size: .86rem; }
+.cl-mismatch.warn { background: #fdf3e6; border-color: #e8c48f; }
+.cl-mismatch > i { margin-top: 3px; color: var(--ink-2); }
 
 /* ---- panels ---- */
 .cl-cols { display: grid; gap: 14px; align-items: start; }
@@ -315,6 +318,21 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
 
   <!-- ═══ Vials & storage ═══ -->
   <div class="tab-pane fade cl-pane" id="inventory" role="tabpanel">
+    {% set placed = storage_locations|length %}
+    {% if placed > stock %}
+    <div class="cl-mismatch warn" role="status" data-mismatch="over">
+      <i class="fas fa-triangle-exclamation"></i>
+      <span><b>{{ placed }} freezer position{{ '' if placed == 1 else 's' }}, but only {{ stock }} vial{{ '' if stock == 1 else 's' }} in stock.</b>
+        {{ placed - stock }} of these tube{{ '' if placed - stock == 1 else 's' }} may already be used up. Click a tube in the box and choose
+        <i>Take this vial</i> if it was used, or <i>Remove position</i> if the slot is simply empty.</span>
+    </div>
+    {% elif stock > placed and placed > 0 %}
+    <div class="cl-mismatch" role="status" data-mismatch="under">
+      <i class="fas fa-circle-info"></i>
+      <span><b>{{ stock - placed }} of {{ stock }} vial{{ '' if stock == 1 else 's' }} in stock {{ 'has' if stock - placed == 1 else 'have' }} no freezer position.</b>
+        {% if can.create_storage %}<a href="{{ url_for('new_storage_location', cell_line_id=cell_line.id) }}">Place them</a> so everyone can find them.{% endif %}</span>
+    </div>
+    {% endif %}
     <div class="cl-cols two">
       <div class="cl-panel">
         <header>
@@ -565,7 +583,7 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
   <a class="dropdown-item" id="slotMove" href="#"><i class="fas fa-arrows-up-down-left-right me-2"></i>Move vial</a>
   <form method="POST" id="slotRemove" class="m-0">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit" class="dropdown-item text-danger"><i class="fas fa-xmark me-2"></i>Remove position</button>
+    <button type="submit" class="dropdown-item text-danger" title="For a slot that is empty or was entered by mistake. Stock stays the same; use Take this vial for a vial that was used or thrown away."><i class="fas fa-xmark me-2"></i>Remove position<small class="d-block text-muted" style="font-size:.7rem;margin-left:1.6rem">stock stays the same</small></button>
   </form>
 </div>
 
@@ -625,7 +643,7 @@ document.addEventListener('DOMContentLoaded', function () {
     tk.hidden = !d.take; if (d.take) tk.href = d.take;
     const mv = document.getElementById('slotMove'), rm = document.getElementById('slotRemove');
     mv.hidden = !d.move; if (d.move) mv.href = d.move;
-    rm.hidden = !d.remove; if (d.remove) { rm.action = d.remove; rm.dataset.confirm = 'Remove position ' + d.pos + ' from ' + d.box + '?'; }
+    rm.hidden = !d.remove; if (d.remove) { rm.action = d.remove; rm.dataset.confirm = 'Remove position ' + d.pos + ' from ' + d.box + '? Stock stays the same. If the vial was used or thrown away, choose Take this vial instead.'; }
     const r = slot.getBoundingClientRect();
     menu.style.position = 'fixed'; menu.style.left = Math.min(r.left, innerWidth - 200) + 'px'; menu.style.top = (r.bottom + 6) + 'px';
     menu.classList.add('show');

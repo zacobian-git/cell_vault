@@ -35,7 +35,10 @@
 .perm-group li i { width: 14px; text-align: center; }
 .perm-group li.on i { color: var(--teal); }
 .manage { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; }
-.manage form { display: flex; gap: 8px; }
+.manage form { display: flex; gap: 8px; flex-wrap: wrap; }
+.rm-lines { width: 100%; border: 1px solid var(--rule-2); border-radius: 6px; padding: 8px 12px; margin: 0; font-size: .82rem; }
+.rm-lines legend { float: none; width: auto; font-family: var(--mono); font-size: .64rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); margin: 0; padding: 0 4px; }
+.rm-lines label { display: flex; gap: 8px; align-items: center; padding: 2px 0; }
 .btn-confirm.armed { background: var(--tape); border-color: var(--tape); color: #fff; }
 .md-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 @media (max-width: 1000px) { .md-layout { grid-template-columns: 1fr; } }
@@ -103,6 +106,13 @@
         <a class="btn btn-sm btn-outline-primary" href="{{ url_for('team.manage_user_permissions', workspace_id=workspace.id, user_id=person.id) }}"><i class="fa-solid fa-shield-halved me-1"></i>Choose permissions</a>
         <form method="POST" action="{{ url_for('team.remove_workspace_member', workspace_id=workspace.id, user_id=person.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          {% if lines %}
+          <fieldset class="rm-lines">
+            <legend>Their {{ lines|length }} cell line{{ '' if lines|length == 1 else 's' }}</legend>
+            <label><input type="radio" name="lines" value="keep_in_lab" checked> Keep in the lab (moved to {{ workspace.owner.full_name or workspace.owner.username }})</label>
+            <label><input type="radio" name="lines" value="let_them_take"> Let them take them</label>
+          </fieldset>
+          {% endif %}
           <button type="submit" class="btn btn-sm btn-outline-danger btn-confirm w-100" data-confirm="Click again to remove"><i class="fa-solid fa-user-minus me-1"></i>Remove from team</button>
         </form>
       </div>

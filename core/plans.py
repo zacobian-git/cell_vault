@@ -303,11 +303,29 @@ def can_buy(user, plan):
     return plan in PRICES and plan_rank(plan) >= plan_rank(own_plan(user))
 
 
+def carried_over(user, new_plan, now=None):
+    """Time on `new_plan` worth the same as the unused paid time of the user's current plan (zero for none,
+    for Bench, for a free trial, or for the same plan)."""
+    now = now or datetime.utcnow()
+    sub = getattr(user, 'subscription', None)
+    old = own_plan(user, now)
+    if not sub or old == new_plan or old not in PRICES or new_plan not in PRICES or on_trial(user, now):
+        return timedelta(0)
+    left = sub.expires_at - now if sub.expires_at else timedelta(0)
+    if left <= timedelta(0):
+        return timedelta(0)
+    old_price, new_price = monthly_price(old, 'INR', 'month'), monthly_price(new_plan, 'INR', 'month')
+    if not old_price or not new_price:
+        return timedelta(0)
+    return timedelta(seconds=int(left.total_seconds() * old_price / new_price))
+
+
 def grant_plan(user, plan, days, now=None):
     """Give `user` the plan for `days` more days and return (start, end).
 
-    Renewing the plan you already have adds the days to its end date; upgrading
-    starts the new plan straight away.
+    Renewing the plan you already have adds the days to its end date. Switching to another plan starts it
+    straight away, and the paid time left on the old plan is not lost: it is turned into days of the new plan
+    at the same value (a month of Lab left becomes about 12 days of Core). Free trial time is not converted.
     """
     from models import Subscription
     now = now or datetime.utcnow()
@@ -318,7 +336,7 @@ def grant_plan(user, plan, days, now=None):
         user.subscription = sub
     renewing = own_plan(user, now) == plan and sub.expires_at is not None and sub.expires_at > now
     start = sub.expires_at if renewing else now
-    end = start + timedelta(days=days)
+    end = start + timedelta(days=days) + (timedelta(0) if renewing else carried_over(user, plan, now))
     sub.plan, sub.expires_at = plan, end
     sub.status, sub.cancelled_at = 'active', None        # paying again lifts a cancellation
     return start, end

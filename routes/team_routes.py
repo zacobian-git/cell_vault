@@ -1237,6 +1237,12 @@ def remove_workspace_member(workspace_id, user_id):
         user_id=user_id,
         workspace_id=workspace_id
     ).delete()
+
+    # Their cell lines stay with the lab (handed to the lab admin) unless the admin lets them take them
+    moved = []
+    if request.form.get('lines', 'keep_in_lab') != 'let_them_take':
+        from core.helpers import transfer_lines
+        moved = transfer_lines(user_id, workspace.owner_id)
     
     # Remove the member
     db.session.delete(member)
@@ -1245,11 +1251,16 @@ def remove_workspace_member(workspace_id, user_id):
     log_activity(
         workspace_id=workspace_id,
         action='removed_member',
-        details=f"Removed {target_user.username} ({member_role.name}) from workspace '{workspace.name}'",
+        details=f"Removed {target_user.username} ({member_role.name}) from the team"
+                + (f"; {len(moved)} cell line(s) kept in the lab" if moved else ''),
         target_user_id=user_id
     )
 
-    flash(f'Removed {target_user.username} from the workspace.', 'success')
+    if moved:
+        flash(f'Removed {target_user.username} from the team. Their {len(moved)} cell line'
+              f'{"" if len(moved) == 1 else "s"} stay in the lab, now under {workspace.owner.full_name or workspace.owner.username}.', 'success')
+    else:
+        flash(f'Removed {target_user.username} from the team.', 'success')
     return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
 
 @team_bp.route('/workspace/<int:workspace_id>/member/<int:user_id>/permissions', methods=['GET', 'POST'])
