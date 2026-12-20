@@ -90,6 +90,23 @@ within the next 18 hours (or overdue by up to 2 days), once per planned observat
 
 Without `CRON_SECRET` the endpoint answers 404 and no reminders are sent.
 
+## Phone app (PWA) and push notifications
+
+Cell Vault can be installed on phones and computers from the **Phone app** page in the menu (`/app`). Nothing has
+to be set up for installing; it needs HTTPS, which the VPS already has.
+
+Push notifications send the culture reminders above to phones as well as by email:
+
+1. `cd /var/www/cell_vault && venv/bin/pip install -r requirements.txt` (adds `pywebpush`)
+2. `venv/bin/flask --app app generate-vapid-keys`, then copy the three lines it prints into `.env`.
+   Set `VAPID_SUBJECT` to a `mailto:` address you read. Never change the keys afterwards: every phone would have
+   to turn notifications on again.
+3. `systemctl restart cellvault`
+4. On a phone: open the site, menu > **Phone app** > install > open the app > **Turn on notifications** > **Send a test**.
+
+Reminders are sent by the same daily cron as the emails, so the cron above must be set up.
+On iPhone, notifications only work in the installed app (iOS 16.4 or later), not in Safari itself.
+
 ## Uploaded files (profile photos, documents)
 
 Both hosts give the app a temporary disk:

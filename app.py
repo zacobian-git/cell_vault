@@ -81,6 +81,8 @@ from routes.support_routes import support_bp
 app.register_blueprint(support_bp)
 from routes.community_routes import community_bp
 app.register_blueprint(community_bp)
+from routes.pwa_routes import pwa_bp
+app.register_blueprint(pwa_bp)
 csrf.exempt(razorpay_webhook)          # Razorpay signs its webhooks instead
 app.context_processor(impersonation_context)
 app.context_processor(plan_context)
@@ -2125,6 +2127,18 @@ def send_culture_reminders_command(lead_hours):
     with app.test_request_context(base_url=app.config.get('APP_BASE_URL') or 'http://localhost:5000'):
         sent, failed = send_culture_reminders(lead_hours=lead_hours)
     print(f'{sent} reminder(s) sent, {failed} failed')
+
+
+@app.cli.command('generate-vapid-keys')
+def generate_vapid_keys_command():
+    """Keys for push notifications (phone app):  flask --app app generate-vapid-keys  then copy the lines into .env"""
+    from core.push import generate_keys
+    public, private = generate_keys()
+    print('# Add these lines to .env, then restart the app. Keep VAPID_PRIVATE_KEY secret, and do not change the')
+    print('# keys later: every device that turned notifications on would have to turn them on again.')
+    print(f'VAPID_PUBLIC_KEY={public}')
+    print(f'VAPID_PRIVATE_KEY={private}')
+    print('VAPID_SUBJECT=mailto:you@yourdomain.com')
 
 
 @app.cli.command('create-superadmin')

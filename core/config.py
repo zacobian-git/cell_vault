@@ -120,6 +120,12 @@ class Config:
     # Lets a cron call /tasks/culture-reminders (header "Authorization: Bearer <CRON_SECRET>").
     # Vercel sends this header by itself for the cron in vercel.json. Empty = the endpoint is off.
     CRON_SECRET = (os.environ.get('CRON_SECRET') or '').strip() or None
+    # Push notifications (phone app / browser). Make a key pair once with:  flask --app app generate-vapid-keys
+    # Empty = push is off and the app page only offers installing. VAPID_SUBJECT is a mailto: or https: contact
+    # the push services can reach if something goes wrong.
+    VAPID_PUBLIC_KEY = (os.environ.get('VAPID_PUBLIC_KEY') or '').strip() or None
+    VAPID_PRIVATE_KEY = (os.environ.get('VAPID_PRIVATE_KEY') or '').strip() or None
+    VAPID_SUBJECT = (os.environ.get('VAPID_SUBJECT') or '').strip() or None
     # Where new feedback from the Help & feedback page is emailed. Empty = only kept in the super admin console.
     SUPPORT_EMAIL = (os.environ.get('SUPPORT_EMAIL') or '').strip() or None
 

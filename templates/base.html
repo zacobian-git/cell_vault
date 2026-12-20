@@ -6,6 +6,7 @@
   <title>{% block title %}{% endblock %} · Cell Vault</title>
   {% include "includes/public_head.html" %}
   <link rel="icon" href="{{ url_for('static', filename='images/logo.png') }}">
+  {% include "includes/pwa_head.html" %}
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -79,6 +80,7 @@
 
         <li class="sidebar-section-label"><b>05</b>Account</li>
         {{ nav_item('billing.billing', 'fa-credit-card', 'Plan & billing', ep.startswith('billing.')) }}
+        {{ nav_item('pwa.app_page', 'fa-mobile-screen-button', 'Phone app') }}
         {{ nav_item('support.help_page', 'fa-circle-question', 'Help') }}
         {{ nav_item('support.feedback', 'fa-comment-dots', 'Feedback') }}
       </ul>

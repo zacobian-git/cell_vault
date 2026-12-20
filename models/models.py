@@ -953,3 +953,23 @@ class CommunityBlock(db.Model):
     user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
     blocked_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
+class PushSubscription(db.Model):
+    """One browser or installed app that may receive push notifications for a user (Web Push).
+    The endpoint is a URL at the browser vendor's push service; p256dh and auth encrypt the message to it."""
+    __tablename__ = 'push_subscription'
+
+    id         = db.Column(db.Integer, primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    endpoint   = db.Column(db.Text, nullable=False)
+    endpoint_hash = db.Column(db.String(64), unique=True, nullable=False)    # endpoints are long; a unique index needs a short key
+    p256dh     = db.Column(db.String(255), nullable=False)
+    auth       = db.Column(db.String(64), nullable=False)
+    user_agent = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    last_sent_at = db.Column(db.DateTime, nullable=True)
+
+    @staticmethod
+    def hash_endpoint(endpoint):
+        return hashlib.sha256((endpoint or '').encode()).hexdigest()

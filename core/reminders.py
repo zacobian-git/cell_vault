@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 
 from flask import current_app, url_for
 
+from core import push
 from core.db import db
 from core.email_utils import send_templated_email
 from core.growth import culture_forecast, format_cells, growth_summary, parse_doubling_hours
@@ -95,6 +96,12 @@ def _send_one(culture, now):
     link = url_for('culture.new_observation', culture_id=culture.id, _external=True)
     sent = False
     for user in recipients(culture):
+        # Phone / browser notification for whoever turned them on (core/push.py); does nothing without VAPID keys
+        sent |= push.send_to_user(user.id, f"{'Overdue' if overdue else 'Due'}: observe {name}",
+                                  f"{'Was due' if overdue else 'Due'} {when:%a %d %b, %H:%M}"
+                                  f"{f' · {flask}' if flask else ''}. Tap to log the observation.",
+                                  url_for('culture.new_observation', culture_id=culture.id),
+                                  tag=f'culture-{culture.id}') > 0
         sent |= send_templated_email(
             f"{'Overdue' if overdue else 'Due'}: observe {name} culture", user.email,
             f"Time to check {name}", lines, button=('Log the observation', link),

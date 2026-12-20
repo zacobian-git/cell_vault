@@ -48,7 +48,7 @@
                                             {{ culture.next_observation.strftime('%Y-%m-%d %H:%M') }}
                                             {% if culture.next_observation < now %}<span class="badge bg-danger">overdue</span>
                                             {% elif (culture.next_observation - now).total_seconds() < 86400 %}<span class="badge bg-warning text-dark">due today</span>{% endif %}
-                                            {% if culture.reminder_email %}<i class="fas fa-envelope text-muted small" title="Email reminder on"></i>{% endif %}
+                                            {% if culture.reminder_email %}<i class="fas fa-bell text-muted small" title="Reminder on"></i>{% endif %}
                                         {% else %}
                                             <span class="text-muted">Not planned</span>
                                         {% endif %}

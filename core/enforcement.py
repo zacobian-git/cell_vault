@@ -15,7 +15,9 @@ from core.platform_settings import setting
 from core.superadmin import IMPERSONATOR_KEY, block_reason, impersonator, stop_impersonation
 
 # Super admins may use these outside /superadmin
-SUPER_ADMIN_OUTSIDE = {'static', 'logout', 'login', 'login_2fa'}
+# The app shell files too: a service worker whose script redirects fails to install
+PWA_FILES = {'pwa.manifest', 'pwa.service_worker', 'pwa.offline'}
+SUPER_ADMIN_OUTSIDE = {'static', 'logout', 'login', 'login_2fa'} | PWA_FILES
 
 # Not even a super admin may do these on someone else's behalf
 IMPERSONATION_BLOCKED = {'change_password', 'billing.checkout', 'billing.verify', 'billing.trial',
@@ -23,7 +25,7 @@ IMPERSONATION_BLOCKED = {'change_password', 'billing.checkout', 'billing.verify'
 
 # Still work in maintenance mode: signing in (for super admins), health checks, and payments already under way
 MAINTENANCE_OPEN = {'login', 'login_2fa', 'logout', 'health_check', 'billing.razorpay_webhook', 'billing.verify',
-                    'culture_reminders_task'}
+                    'culture_reminders_task'} | PWA_FILES
 
 PASSWORD_RESET_MESSAGE = ('An administrator has reset your password. Choose a new one with '
                           '"Forgot password" to sign in again.')

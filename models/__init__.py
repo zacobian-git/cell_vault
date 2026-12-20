@@ -6,5 +6,6 @@ from .models import (
     Subscription, Payment, UsageLogPosition, CellLineParent, FreezerUnit, FreezerReading,
     BillingProfile, PlanTrial, AutoRenewal, RazorpayPlanRef, InvoiceCounter, AuditLog, SUPER_ADMIN_ROLE,
     PlatformSetting, FeatureOverride, Offer, OfferRecipient, Feedback,
-    CommunityLine, PublicProfile, CommunityPost, CommunityVote, CommunityReport, CommunityStrike, CommunityBlock
+    CommunityLine, PublicProfile, CommunityPost, CommunityVote, CommunityReport, CommunityStrike, CommunityBlock,
+    PushSubscription
 )

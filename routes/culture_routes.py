@@ -36,7 +36,7 @@ class CultureForm(FlaskForm):
     temperature = StringField('Temperature Conditions', validators=[DataRequired(), Length(max=50)])
     notes = TextAreaField('Notes', validators=[Optional()])
     next_observation = DateTimeLocalField('First Observation', format=DT_FORMATS, validators=[Optional()])
-    reminder_email = BooleanField('Email me a reminder on the observation date', default=True)
+    reminder_email = BooleanField('Remind me on the observation date (email, and phone if notifications are on)', default=True)
     submit = SubmitField('Start Culture')
 
 class ObservationForm(FlaskForm):
@@ -48,7 +48,7 @@ class ObservationForm(FlaskForm):
     media_change = BooleanField('Media Changed?')
     media_composition = TextAreaField('Media Composition (if changed)', validators=[Optional()])
     next_observation = DateTimeLocalField('Next Planned Observation', format=DT_FORMATS, validators=[Optional()])
-    reminder_email = BooleanField('Email a reminder on that date', default=True)
+    reminder_email = BooleanField('Send a reminder on that date (email and phone)', default=True)
     notes = TextAreaField('Notes', validators=[Optional()])
     submit = SubmitField('Save Observation')
 
