@@ -42,9 +42,11 @@ def _secret_key():
     key = os.environ.get('SECRET_KEY')
     if key:
         return key
-    if IS_PRODUCTION:
-        raise RuntimeError('SECRET_KEY is not set. Add a long random value in your hosting dashboard '
-                           '(Render: Environment, Vercel: Settings > Environment Variables).')
+    # The well-known development key only when this is explicitly a development or test run. A server whose
+    # .env lacks both SECRET_KEY and FLASK_ENV must not start with a key anyone can read in this file.
+    if IS_PRODUCTION or os.environ.get('FLASK_ENV') not in ('development', 'testing'):
+        raise RuntimeError('SECRET_KEY is not set. Add a long random value to .env (or your hosting dashboard), '
+                           'or set FLASK_ENV=development for a local run.')
     return 'dev_key_for_cell_vault'
 
 

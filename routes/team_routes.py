@@ -7,14 +7,14 @@ from datetime import datetime, timedelta
 from werkzeug.security import generate_password_hash
 from flask_wtf import FlaskForm
 from wtforms import StringField, SelectField, SubmitField, EmailField, BooleanField, TextAreaField, SelectMultipleField, widgets
-from wtforms.validators import DataRequired, Email, ValidationError
+from wtforms.validators import DataRequired, Email, Length, ValidationError
 import uuid
 from types import SimpleNamespace
 from functools import wraps
 from core.plans import (requires_workspace_feature, requires_own_feature, workspace_has, account_features,
                         redirect_to_upgrade)
 from core.ratelimit import too_many
-from core.helpers import my_lab
+from core.helpers import is_safe_redirect, my_lab
 
 # Initialize blueprint
 team_bp = Blueprint('team', __name__, url_prefix='/team')
@@ -35,6 +35,16 @@ def inject_notification_data():
         }
     return {'notification_count': 0, 'notifications': []}
 
+def _local_next(default):
+    """?next= or the page the user came from, but only if it is on this site (no open redirects)."""
+    for target in (request.args.get('next'), request.referrer):
+        if target and target.startswith(request.host_url):          # a full URL of this site, e.g. the Referer
+            target = '/' + target[len(request.host_url):]
+        if is_safe_redirect(target):
+            return target
+    return default
+
+
 # Function to initialize roles and permissions
 def init_roles_and_permissions():
     create_default_roles()
@@ -51,7 +61,7 @@ def init_notification_system():
     pending_notifications = TeamNotification.query.filter_by(is_read=False).all()
     
     # Log initialization
-    print(f"Notification system initialized with {len(pending_notifications)} pending notifications")
+    current_app.logger.info("Notification system initialized with %s pending notifications", len(pending_notifications))
     return True
 
 # Custom widget for multiple select checkboxes
@@ -61,7 +71,7 @@ class MultiCheckboxField(SelectMultipleField):
 
 # Forms
 class InviteUserForm(FlaskForm):
-    email = EmailField('Email', validators=[DataRequired(), Email()])
+    email = EmailField('Email', validators=[DataRequired(), Email(), Length(max=120)])
     role = SelectField('Role', coerce=int, validators=[DataRequired()])
     custom_message = TextAreaField('Custom Message')
     custom_permissions = MultiCheckboxField('Custom Permissions')
@@ -1069,8 +1079,7 @@ def mark_notification_read_from_list(notification_id):
         return jsonify({'success': True})
     
     # Otherwise redirect back to referring page or workspaces
-    next_page = request.args.get('next') or request.referrer or url_for('team.workspaces')
-    return redirect(next_page)
+    return redirect(_local_next(url_for('team.workspaces')))
 
 @team_bp.route('/notifications/mark-all-read')
 @login_required
@@ -1088,8 +1097,7 @@ def mark_all_notifications_read():
         return jsonify({'success': True, 'count': len(notifications)})
     
     flash('All notifications marked as read.', 'success')
-    next_page = request.args.get('next') or request.referrer or url_for('team.workspaces')
-    return redirect(next_page)
+    return redirect(_local_next(url_for('team.workspaces')))
 
 @team_bp.route('/notifications/paginated')
 @login_required

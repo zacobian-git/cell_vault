@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{ heading }} · Cell Vault</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #F3F0E8;
+         font-family: 'IBM Plex Sans', 'Segoe UI', Arial, sans-serif; color: #15191E; }
+  main { max-width: 440px; padding: 32px; text-align: center; }
+  .code { font-family: 'IBM Plex Mono', Consolas, monospace; color: #5B6168; font-size: .85rem; letter-spacing: .08em; margin: 0 0 6px; }
+  h1 { font-family: Georgia, serif; font-weight: 400; font-size: 1.8rem; margin: 0 0 8px; }
+  p { color: #4A5058; line-height: 1.5; margin: 0 0 20px; }
+  a { display: inline-block; padding: 9px 18px; border-radius: 6px; background: #0E6B66; color: #fff; text-decoration: none; font-weight: 600; }
+  a:focus-visible { outline: 3px solid #15191E; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <p class="code">ERROR {{ code }}</p>
+  <h1>{{ heading }}</h1>
+  <p>{{ message }}</p>
+  <a href="{{ home }}">{{ home_label }}</a>
+</main>
+</body>
+</html>

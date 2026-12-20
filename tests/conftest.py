@@ -1,4 +1,4 @@
-"""Test setup: a throwaway SQLite database, rebuilt for every test.
+"""Test setup: a throwaway SQLite database (or TEST_DATABASE_URL), rebuilt for every test.
 
 Run:  pip install -r requirements-dev.txt  then  python -m pytest
 """
@@ -16,7 +16,8 @@ sys.path.insert(0, ROOT)
 
 # Must be set before app.py is imported: it connects and creates tables at import time
 _DB = os.path.join(tempfile.mkdtemp(prefix='cellvault-tests-'), 'test.db')
-os.environ['DATABASE_URL'] = 'sqlite:///' + _DB.replace('\\', '/')
+# TEST_DATABASE_URL=postgresql://... runs the suite against PostgreSQL (the production database) instead
+os.environ['DATABASE_URL'] = os.environ.get('TEST_DATABASE_URL') or 'sqlite:///' + _DB.replace('\\', '/')
 os.environ.setdefault('SECRET_KEY', 'test-secret')
 os.environ['MAIL_SUPPRESS_SEND'] = 'true'
 for key in ('RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RESEND_API_KEY', 'RENDER', 'VERCEL'):

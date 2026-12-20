@@ -172,8 +172,8 @@ class WorkspaceMember(db.Model):
     __tablename__ = 'workspace_member'
 
     id           = db.Column(db.Integer, primary_key=True)
-    workspace_id = db.Column(db.Integer, db.ForeignKey('workspace.id', ondelete='CASCADE'), nullable=False)
-    user_id      = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False)
+    workspace_id = db.Column(db.Integer, db.ForeignKey('workspace.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id      = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False, index=True)
     role_id      = db.Column(db.Integer, db.ForeignKey('role.id',      ondelete='CASCADE'), nullable=False)
     joined_at    = db.Column(db.DateTime, default=datetime.utcnow)
 
@@ -241,7 +241,7 @@ class CellLine(db.Model):
     special_properties   = db.Column(db.Text,        nullable=True)
     applications         = db.Column(db.Text,        nullable=True)
     date_created         = db.Column(db.DateTime, default=datetime.utcnow)
-    user_id              = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    user_id              = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
 
     storage_locations = db.relationship('StorageLocation', backref='cell_line', lazy=True, cascade='all, delete-orphan')
     batches           = db.relationship('Batch',           backref='cell_line', lazy=True, cascade='all, delete-orphan')
@@ -263,8 +263,8 @@ class StorageLocation(db.Model):
     rack_shelf_box = db.Column(db.String(100), nullable=False)
     vial_position = db.Column(db.String(20),  nullable=False)
     date_added    = db.Column(db.DateTime, default=datetime.utcnow)
-    cell_line_id  = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False)
-    user_id       = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False)
+    cell_line_id  = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id       = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False, index=True)
 
     def __repr__(self):
         return f"<StorageLocation {self.freezer_name} {self.vial_position}>"
@@ -281,7 +281,7 @@ class StorageBox(db.Model):
     rows           = db.Column(db.Integer, nullable=False, default=9)
     cols           = db.Column(db.Integer, nullable=False, default=9)
     created_at     = db.Column(db.DateTime, default=datetime.utcnow)
-    user_id        = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    user_id        = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
 
     def __repr__(self):
         return f"<StorageBox {self.freezer_name} {self.rack_shelf_box} {self.rows}x{self.cols}>"
@@ -313,7 +313,7 @@ class Batch(db.Model):
     cryopreservation_date = db.Column(db.Date,  nullable=True)
     vial_count           = db.Column(db.Integer, nullable=False)
     date_added           = db.Column(db.DateTime, default=datetime.utcnow)
-    cell_line_id         = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False)
+    cell_line_id         = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False, index=True)
     user_id              = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False)
 
     def __repr__(self):
@@ -328,7 +328,7 @@ class UsageLog(db.Model):
     vials_used   = db.Column(db.Integer, nullable=False)
     notes        = db.Column(db.Text,    nullable=True)
     date         = db.Column(db.DateTime, default=datetime.utcnow)
-    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False)
+    cell_line_id = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False, index=True)
     user_id      = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False)
 
     def __repr__(self):
@@ -344,7 +344,7 @@ class Document(db.Model):
     file_path     = db.Column(db.String(255), nullable=True)
     description   = db.Column(db.Text,        nullable=True)
     upload_date   = db.Column(db.DateTime, default=datetime.utcnow)
-    cell_line_id  = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False)
+    cell_line_id  = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False, index=True)
     user_id       = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False)
 
     def __repr__(self):
@@ -374,7 +374,7 @@ class Culture(db.Model):
     __tablename__ = 'culture'
 
     id                 = db.Column(db.Integer, primary_key=True)
-    cell_line_id       = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False)
+    cell_line_id       = db.Column(db.Integer, db.ForeignKey('cell_line.id', ondelete='CASCADE'), nullable=False, index=True)
     start_date         = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     seeding_density    = db.Column(db.String(100), nullable=False)
     flask_type         = db.Column(db.String(100), nullable=False)
@@ -384,7 +384,7 @@ class Culture(db.Model):
     co2_conditions     = db.Column(db.String(50),  nullable=False)
     temperature        = db.Column(db.String(50),  nullable=False)
     notes              = db.Column(db.Text,        nullable=True)
-    user_id            = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    user_id            = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
     is_active          = db.Column(db.Boolean, default=True)
     date_created       = db.Column(db.DateTime, default=datetime.utcnow)
     # The next planned look at the flask, and the email reminder for it
@@ -404,7 +404,7 @@ class CultureObservation(db.Model):
     __tablename__ = 'culture_observation'
 
     id                 = db.Column(db.Integer, primary_key=True)
-    culture_id         = db.Column(db.Integer, db.ForeignKey('culture.id', ondelete='CASCADE'), nullable=False)
+    culture_id         = db.Column(db.Integer, db.ForeignKey('culture.id', ondelete='CASCADE'), nullable=False, index=True)
     observation_date   = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     morphology         = db.Column(db.Text,        nullable=True)
     cell_count         = db.Column(db.String(100), nullable=True)
@@ -428,7 +428,7 @@ class PassagingLog(db.Model):
     __tablename__ = 'passaging_log'
 
     id                   = db.Column(db.Integer, primary_key=True)
-    culture_id           = db.Column(db.Integer, db.ForeignKey('culture.id', ondelete='CASCADE'), nullable=False)
+    culture_id           = db.Column(db.Integer, db.ForeignKey('culture.id', ondelete='CASCADE'), nullable=False, index=True)
     passage_date         = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     trypsinization_volume = db.Column(db.String(50),  nullable=True)
     split_ratio          = db.Column(db.String(50),   nullable=False)
@@ -447,7 +447,7 @@ class CryoThawLog(db.Model):
     __tablename__ = 'cryo_thaw_log'
 
     id               = db.Column(db.Integer, primary_key=True)
-    culture_id       = db.Column(db.Integer, db.ForeignKey('culture.id', ondelete='CASCADE'), nullable=False)
+    culture_id       = db.Column(db.Integer, db.ForeignKey('culture.id', ondelete='CASCADE'), nullable=False, index=True)
     log_date         = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     log_type         = db.Column(db.String(20),  nullable=False)  # 'freezing' or 'thawing'
     vial_id          = db.Column(db.String(100), nullable=False)
@@ -511,7 +511,7 @@ class ActivityLog(db.Model):
     __tablename__ = 'activity_log'
 
     id             = db.Column(db.Integer, primary_key=True)
-    workspace_id   = db.Column(db.Integer, db.ForeignKey('workspace.id', ondelete='CASCADE'), nullable=False)
+    workspace_id   = db.Column(db.Integer, db.ForeignKey('workspace.id', ondelete='CASCADE'), nullable=False, index=True)
     user_id        = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=False)
     target_user_id = db.Column(db.Integer, db.ForeignKey('user.id',      ondelete='CASCADE'), nullable=True)
     action         = db.Column(db.String(255), nullable=False)
@@ -529,7 +529,7 @@ class TeamNotification(db.Model):
     __tablename__ = 'team_notification'
 
     id              = db.Column(db.Integer, primary_key=True)
-    user_id         = db.Column(db.Integer, db.ForeignKey('user.id',       ondelete='CASCADE'), nullable=False)
+    user_id         = db.Column(db.Integer, db.ForeignKey('user.id',       ondelete='CASCADE'), nullable=False, index=True)
     activity_log_id = db.Column(db.Integer, db.ForeignKey('activity_log.id', ondelete='CASCADE'), nullable=True)
     message         = db.Column(db.Text,    nullable=False)
     is_read         = db.Column(db.Boolean, default=False)

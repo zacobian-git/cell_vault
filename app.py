@@ -6,11 +6,12 @@ from flask_mail import Mail
 from flask_login import LoginManager, login_user, logout_user, current_user, login_required
 from flask_wtf import FlaskForm
 from flask_wtf.file import FileField, FileAllowed
-from flask_wtf.csrf import CSRFProtect
+from flask_wtf.csrf import CSRFProtect, CSRFError
 from wtforms import StringField, PasswordField, SubmitField, SelectField, TextAreaField, IntegerField, BooleanField, DateField
 from wtforms.validators import DataRequired, Email, Length, EqualTo, ValidationError, NumberRange, Optional, InputRequired
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
+from werkzeug.exceptions import HTTPException
 from datetime import datetime, timedelta
 from core.forms import ResetPasswordForm, password_strength, password_problem
 from core.email_utils import generate_otp, send_otp_email, save_otp, verify_otp, otp_cooldown_left
@@ -43,6 +44,9 @@ import click
 # Initialize Flask app
 app = Flask(__name__)
 app.config.from_object(Config)
+if not app.config['SESSION_COOKIE_SECURE'] and os.environ.get('FLASK_ENV') not in ('development', 'testing'):
+    # Easy to miss on a VPS: without FLASK_ENV=production, login cookies are also sent over plain http
+    app.logger.warning('FLASK_ENV is not "production": secure cookies and HSTS are off. Set FLASK_ENV=production in .env on a server.')
 # Render and Vercel terminate HTTPS at a proxy: trust its X-Forwarded-* headers so
 # url_for(..., _external=True) builds https:// links (invitations, emails).
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -167,6 +171,34 @@ def _add_missing_columns():
 with app.app_context():
     _add_missing_columns()
 
+# Foreign keys that pages filter by on every request. PostgreSQL does not index foreign keys by itself, and
+# create_all() never adds an index to a table that already exists, so add them here (same names as the models').
+_INDEXED = [('workspace_member', 'workspace_id'), ('workspace_member', 'user_id'), ('cell_line', 'user_id'),
+            ('storage_location', 'cell_line_id'), ('storage_location', 'user_id'), ('storage_box', 'user_id'),
+            ('batch', 'cell_line_id'), ('usage_log', 'cell_line_id'), ('document', 'cell_line_id'),
+            ('culture', 'cell_line_id'), ('culture', 'user_id'), ('culture_observation', 'culture_id'),
+            ('passaging_log', 'culture_id'), ('cryo_thaw_log', 'culture_id'), ('activity_log', 'workspace_id'),
+            ('team_notification', 'user_id')]
+
+
+def _add_missing_indexes():
+    try:
+        inspector = db.inspect(db.engine)
+        for table, column in _INDEXED:
+            if not inspector.has_table(table):
+                continue
+            if any(ix['column_names'][:1] == [column] for ix in inspector.get_indexes(table)):
+                continue
+            with db.engine.begin() as conn:
+                conn.execute(db.text(f'CREATE INDEX IF NOT EXISTS ix_{table}_{column} ON "{table}" ({column})'))
+            app.logger.info('Added index %s.%s', table, column)
+    except Exception as e:  # another worker added it first, or the DB is not reachable yet
+        app.logger.warning('Index check skipped: %s', e)
+
+
+with app.app_context():
+    _add_missing_indexes()
+
 
 def _seed_community_lines():
     """Pages for the common cell lines, so Community is not empty on day one. Adds only what is missing."""
@@ -201,6 +233,43 @@ def handle_error(e):
     if _wants_json():
         return jsonify({'error': 'Internal server error'}), 500
     return render_template('errors/500.html'), 500
+
+
+_ERROR_TEXT = {
+    400: ('Something was wrong with that request', 'The page could not read what was sent. Please go back and try again.'),
+    403: ('You do not have access to this page', 'Your account is not allowed to open this. Ask your lab admin if you think it should be.'),
+    404: ('Page not found', 'This page does not exist, or it was moved or removed.'),
+    405: ('That page cannot be opened like this', 'Please use the buttons and links inside Cell Vault instead.'),
+    413: ('That file is too large', 'Files can be at most 16 MB. Please choose a smaller file.'),
+}
+
+
+@app.errorhandler(HTTPException)
+def handle_http_error(e):
+    """Our own page (or JSON) for 4xx errors, instead of Werkzeug's plain one. 429 and 500 have their own handlers."""
+    if e.code == 429:
+        return handle_too_many(e)
+    if e.code not in _ERROR_TEXT:
+        return e
+    if _wants_json():
+        return jsonify({'error': e.description or _ERROR_TEXT[e.code][0]}), e.code
+    heading, message = _ERROR_TEXT[e.code]
+    signed_in = current_user.is_authenticated
+    return render_template('errors/error.html', code=e.code, heading=heading, message=message,
+                           home=url_for('dashboard') if signed_in else url_for('index'),
+                           home_label='Back to the dashboard' if signed_in else 'Go to the home page'), e.code
+
+
+@app.errorhandler(CSRFError)
+def handle_csrf_error(e):
+    """The form's security token expired (page left open too long) or is missing: explain and let them retry."""
+    if _wants_json():
+        return jsonify({'error': 'Your session expired. Reload the page and try again.'}), 400
+    flash('This page was open for a long time, so the form expired for your security. Please try again.', 'warning')
+    back = request.referrer or ''
+    if back.startswith(request.host_url):
+        back = '/' + back[len(request.host_url):]
+    return redirect(back if is_safe_redirect(back) else url_for('index'))
 
 
 @app.errorhandler(429)
@@ -248,7 +317,7 @@ def _user_by_email(email):
 # Forms
 class RegistrationForm(FlaskForm):
     username = StringField('Username', validators=[DataRequired(), Length(min=2, max=20)])
-    email = StringField('Email', validators=[DataRequired(), Email()])
+    email = StringField('Email', validators=[DataRequired(), Email(), Length(max=120)])
     password = PasswordField('Password', validators=[DataRequired(), password_strength])
     confirm_password = PasswordField('Confirm Password', validators=[DataRequired(), EqualTo('password', message='Passwords must match.')])
     submit = SubmitField('Create account')
@@ -269,8 +338,8 @@ class LoginForm(FlaskForm):
     submit = SubmitField('Login')
 
 class CellLineForm(FlaskForm):
-    name = StringField('Cell Line Name', validators=[DataRequired()])
-    source = StringField('Source', validators=[DataRequired()])
+    name = StringField('Cell Line Name', validators=[DataRequired(), Length(max=100)])
+    source = StringField('Source', validators=[DataRequired(), Length(max=100)])
     species = SelectField('Species', choices=[
         ('human', 'Human'), 
         ('mouse', 'Mouse'),
@@ -279,11 +348,11 @@ class CellLineForm(FlaskForm):
         ('monkey', 'Monkey'),
         ('other', 'Other')
     ], validators=[DataRequired()])
-    cell_type = StringField('Cell Type', validators=[DataRequired()])
+    cell_type = StringField('Cell Type', validators=[DataRequired(), Length(max=100)])
     passage_number = IntegerField('Passage Number', validators=[InputRequired(message='Enter the current passage (0 if just received).'), NumberRange(min=0, max=500)])
-    growth_medium = StringField('Growth Medium')
+    growth_medium = StringField('Growth Medium', validators=[Length(max=200)])
     culture_conditions = TextAreaField('Culture Conditions')
-    doubling_time = StringField('Doubling Time')
+    doubling_time = StringField('Doubling Time', validators=[Length(max=50)])
     genetic_modification = TextAreaField('Genetic Modifications')
     contamination_status = SelectField('Contamination Status', choices=[
         ('not_tested', 'Not Tested'),
@@ -297,11 +366,11 @@ class CellLineForm(FlaskForm):
     submit = SubmitField('Save Cell Line')
 
 class StorageLocationForm(FlaskForm):
-    room_number = StringField('Room Number', validators=[DataRequired()])
-    freezer_name = StringField('Freezer Name/Number', validators=[DataRequired()])
-    rack_number = StringField('Rack Number', validators=[DataRequired()])
-    box_number = StringField('Box Number', validators=[DataRequired()])
-    vial_position = StringField('Vial Position (e.g., A3, B2)', validators=[DataRequired()])
+    room_number = StringField('Room Number', validators=[DataRequired(), Length(max=50)])
+    freezer_name = StringField('Freezer Name/Number', validators=[DataRequired(), Length(max=100)])
+    rack_number = StringField('Rack Number', validators=[DataRequired(), Length(max=40)])
+    box_number = StringField('Box Number', validators=[DataRequired(), Length(max=40)])
+    vial_position = StringField('Vial Position (e.g., A3, B2)', validators=[DataRequired(), Length(max=20)])
     submit = SubmitField('Add Storage Location')
 
     def validate_vial_position(self, field):
@@ -329,7 +398,7 @@ class StorageLocationForm(FlaskForm):
         return bool(clash)
 
 class BatchForm(FlaskForm):
-    batch_number = StringField('Batch/Lot Number', validators=[DataRequired()])
+    batch_number = StringField('Batch/Lot Number', validators=[DataRequired(), Length(max=50)])
     thawing_date = DateField('Thawing Date', format='%Y-%m-%d', validators=[Optional()])
     expansion_details = TextAreaField('Expansion Details')
     cryopreservation_date = DateField('Cryopreservation Date', format='%Y-%m-%d', validators=[Optional()])
@@ -337,7 +406,7 @@ class BatchForm(FlaskForm):
     submit = SubmitField('Add Batch Information')
 
 class DocumentForm(FlaskForm):
-    title = StringField('Document Title', validators=[DataRequired()])
+    title = StringField('Document Title', validators=[DataRequired(), Length(max=100)])
     document_type = SelectField('Document Type', choices=[
         ('str_auth', 'STR Authentication'),
         ('mycoplasma', 'Mycoplasma Test'),
@@ -1568,7 +1637,10 @@ def new_document(cell_line_id):
     if form.validate_on_submit():
         if form.file.data:
             filename = secure_filename(form.file.data.filename) or 'upload'
-            unique_filename = f"{uuid.uuid4().hex}_{filename}"
+            stem, dot, ext = filename.rpartition('.')
+            if dot and len(filename) > 120:          # keep the extension; disks and file_path (255) have limits
+                filename = f"{stem[:110]}.{ext[:10]}"
+            unique_filename = f"{uuid.uuid4().hex}_{filename[:120]}"
             form.file.data.save(os.path.join(documents_folder(), unique_filename))
         else:
             unique_filename = None
@@ -1934,26 +2006,28 @@ def search():
     if not query:
         return render_template('search_results.html', title='Search Results', results=[])
     
-    pattern = f"%{query}%"
+    # % and _ typed by the user are plain characters, not SQL wildcards
+    escaped = query[:100].replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+    pattern = f"%{escaped}%"
     user_ids = workspace_user_ids_for(current_user)
 
     # Search in cell lines
     cell_lines = CellLine.query.filter(
         CellLine.user_id.in_(user_ids),
-        (CellLine.name.ilike(pattern) |
-         CellLine.source.ilike(pattern) |
-         CellLine.species.ilike(pattern) |
-         CellLine.cell_type.ilike(pattern) |
-         CellLine.genetic_modification.ilike(pattern))
+        (CellLine.name.ilike(pattern, escape='\\') |
+         CellLine.source.ilike(pattern, escape='\\') |
+         CellLine.species.ilike(pattern, escape='\\') |
+         CellLine.cell_type.ilike(pattern, escape='\\') |
+         CellLine.genetic_modification.ilike(pattern, escape='\\'))
     ).all()
     
     # Search in storage locations
     storage_locations = StorageLocation.query.filter(
         StorageLocation.user_id.in_(user_ids),
-        (StorageLocation.room_number.ilike(pattern) |
-         StorageLocation.freezer_name.ilike(pattern) |
-         StorageLocation.rack_shelf_box.ilike(pattern) |
-         StorageLocation.vial_position.ilike(pattern))
+        (StorageLocation.room_number.ilike(pattern, escape='\\') |
+         StorageLocation.freezer_name.ilike(pattern, escape='\\') |
+         StorageLocation.rack_shelf_box.ilike(pattern, escape='\\') |
+         StorageLocation.vial_position.ilike(pattern, escape='\\'))
     ).all()
     
     # Combine results

@@ -6,7 +6,7 @@ from core.db import db
 from datetime import datetime, timedelta
 from flask_wtf import FlaskForm
 from wtforms import StringField, TextAreaField, SelectField, DateTimeField, DateTimeLocalField, FloatField, IntegerField, BooleanField, DateField, SubmitField
-from wtforms.validators import DataRequired, Optional
+from wtforms.validators import DataRequired, Length, Optional
 from functools import wraps
 from core.growth import culture_forecast, forecast_chart, suggest_next_observation
 from core.reminders import schedule, fallback_doubling
@@ -27,13 +27,13 @@ def _culture_plan_check():
 class CultureForm(FlaskForm):
     cell_line_id = SelectField('Cell Line', coerce=int, validators=[DataRequired()])
     start_date = DateTimeLocalField('Culture Start Date', format=DT_FORMATS, validators=[DataRequired()])
-    seeding_density = StringField('Seeding Density / Number of Cells', validators=[DataRequired()])
-    flask_type = StringField('Flask Type', validators=[DataRequired()])
-    flask_size = StringField('Flask Size', validators=[DataRequired()])
+    seeding_density = StringField('Seeding Density / Number of Cells', validators=[DataRequired(), Length(max=100)])
+    flask_type = StringField('Flask Type', validators=[DataRequired(), Length(max=100)])
+    flask_size = StringField('Flask Size', validators=[DataRequired(), Length(max=50)])
     media_composition = TextAreaField('Media Composition (base media, serum, supplements)', validators=[DataRequired()])
-    initial_confluency = StringField('Initial Confluency or Cell Number', validators=[Optional()])
-    co2_conditions = StringField('CO₂ Conditions', validators=[DataRequired()])
-    temperature = StringField('Temperature Conditions', validators=[DataRequired()])
+    initial_confluency = StringField('Initial Confluency or Cell Number', validators=[Optional(), Length(max=50)])
+    co2_conditions = StringField('CO₂ Conditions', validators=[DataRequired(), Length(max=50)])
+    temperature = StringField('Temperature Conditions', validators=[DataRequired(), Length(max=50)])
     notes = TextAreaField('Notes', validators=[Optional()])
     next_observation = DateTimeLocalField('First Observation', format=DT_FORMATS, validators=[Optional()])
     reminder_email = BooleanField('Email me a reminder on the observation date', default=True)
@@ -42,9 +42,9 @@ class CultureForm(FlaskForm):
 class ObservationForm(FlaskForm):
     observation_date = DateTimeLocalField('Date/Time', format=DT_FORMATS, validators=[DataRequired()])
     morphology = TextAreaField('Morphology Observations', validators=[Optional()])
-    cell_count = StringField('Cell Count', validators=[Optional()])
-    viability = StringField('Viability %', validators=[Optional()])
-    confluency = StringField('Confluency %', validators=[Optional()])
+    cell_count = StringField('Cell Count', validators=[Optional(), Length(max=100)])
+    viability = StringField('Viability %', validators=[Optional(), Length(max=50)])
+    confluency = StringField('Confluency %', validators=[Optional(), Length(max=50)])
     media_change = BooleanField('Media Changed?')
     media_composition = TextAreaField('Media Composition (if changed)', validators=[Optional()])
     next_observation = DateTimeLocalField('Next Planned Observation', format=DT_FORMATS, validators=[Optional()])
@@ -54,8 +54,8 @@ class ObservationForm(FlaskForm):
 
 class PassagingForm(FlaskForm):
     passage_date = DateTimeLocalField('Date/Time', format=DT_FORMATS, validators=[DataRequired()])
-    trypsinization_volume = StringField('Trypsinization Volume', validators=[Optional()])
-    split_ratio = StringField('Split Ratio', validators=[DataRequired()])
+    trypsinization_volume = StringField('Trypsinization Volume', validators=[Optional(), Length(max=50)])
+    split_ratio = StringField('Split Ratio', validators=[DataRequired(), Length(max=50)])
     new_passage_number = IntegerField('New Passage Number', validators=[DataRequired()])
     notes = TextAreaField('Notes', validators=[Optional()])
     submit = SubmitField('Save Passaging Log')
@@ -63,10 +63,10 @@ class PassagingForm(FlaskForm):
 class CryoThawForm(FlaskForm):
     log_date = DateTimeLocalField('Date/Time', format=DT_FORMATS, validators=[DataRequired()])
     log_type = SelectField('Type', choices=[('freezing', 'Freezing'), ('thawing', 'Thawing')], validators=[DataRequired()])
-    vial_id = StringField('Vial ID', validators=[DataRequired()])
-    cell_density = StringField('Cell Density', validators=[Optional()])
+    vial_id = StringField('Vial ID', validators=[DataRequired(), Length(max=100)])
+    cell_density = StringField('Cell Density', validators=[Optional(), Length(max=100)])
     freezing_media = TextAreaField('Freezing Media Used', validators=[Optional()])
-    storage_location = StringField('Storage Location', validators=[Optional()])
+    storage_location = StringField('Storage Location', validators=[Optional(), Length(max=255)])
     notes = TextAreaField('Notes', validators=[Optional()])
     submit = SubmitField('Save Log')
 

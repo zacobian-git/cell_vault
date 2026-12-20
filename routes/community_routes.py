@@ -6,6 +6,7 @@ from functools import wraps
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
+from sqlalchemy.exc import IntegrityError
 
 from core import community as cm
 from core.db import db
@@ -254,9 +255,12 @@ def _act(post_id, action, success=None):
     post = _post_or_404(post_id)
     try:
         action(post)
+        db.session.flush()
     except cm.CommunityError as e:
         db.session.rollback()
         flash(str(e), 'danger')
+    except IntegrityError:
+        db.session.rollback()          # a double click: the other request already saved the same vote
     else:
         db.session.commit()
         if success:

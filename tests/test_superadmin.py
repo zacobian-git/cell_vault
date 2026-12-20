@@ -72,7 +72,7 @@ def test_actions_require_csrf_token(app, client, helpers):
         r = client.post(f'/superadmin/users/{target.id}/ban', data={'reason': 'spam'})
     finally:
         app.config['WTF_CSRF_ENABLED'] = False
-    assert r.status_code == 400
+    assert r.status_code == 302                  # sent back with "the form expired", nothing done
     assert helpers.fresh(User, target.id).is_banned is False
 
 
