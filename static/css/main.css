@@ -702,6 +702,7 @@ dl.spec-list dd { margin: 0; border-bottom: 1px dotted var(--rule); padding-bott
   .hamburger { display: block; }
   .sidebar { transform: translateX(-100%); }
   .sidebar.active { transform: none; box-shadow: 20px 0 50px -20px rgba(0,0,0,.5); }
+  .sidebar-header { padding-left: 64px; }          /* room for the close button */
   .content-container { margin-left: 0; }
   .content-header { padding: 0 16px 0 64px; }
   .header-crumb { display: none; }

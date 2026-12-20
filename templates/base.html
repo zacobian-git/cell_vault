@@ -25,7 +25,6 @@
 {%- endmacro %}
 
 {% if current_user.is_authenticated %}
-<div class="sidebar-overlay" id="sidebarOverlay"></div>
 <button class="hamburger" id="hamburgerBtn" aria-label="Toggle menu" aria-controls="sidebar"><span></span><span></span><span></span></button>
 {% endif %}
 
@@ -33,6 +32,9 @@
 
   {% if current_user.is_authenticated %}
   {% set ep = request.endpoint or '' %}
+  {# Inside .app-container, which makes its own stacking layer: outside it the overlay would cover the menu
+     and swallow every tap on it. #}
+  <div class="sidebar-overlay" id="sidebarOverlay"></div>
   <nav class="sidebar" id="sidebar" aria-label="Main">
     <div class="sidebar-header">
       <a href="{{ url_for('dashboard') }}" class="sidebar-logo">
