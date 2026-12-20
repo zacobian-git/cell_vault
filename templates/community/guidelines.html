@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Community guidelines{% endblock %}
+{% block crumb %}<b>§</b> <a href="{{ url_for('community.feed') }}">Community</a> / Guidelines{% endblock %}
+{% block styles %}{% include 'community/_style.html' %}{% endblock %}
+
+{% block content %}
+<div class="cm-wrap" style="max-width:760px">
+  <section class="cm-panel cm-rules">
+    <span class="cm-eyebrow">Community</span>
+    <h1 style="font-family:var(--serif);font-weight:400;font-size:1.9rem;margin:2px 0 6px">Community guidelines</h1>
+    <p style="color:var(--ink-2)">Community is where labs help each other with cell lines. Keep it useful, kind and safe. Everyone who posts agrees to these rules.</p>
+
+    <h2>1. Be respectful</h2>
+    <ul>
+      <li><b>No abuse, insults, slurs or harassment</b>, in any language, including Hindi and Hinglish. Criticise methods, not people.</li>
+      <li>No threats, no hate against any group, no sexual content.</li>
+      <li>Disagree with evidence: what you did, in which line, under which conditions.</li>
+    </ul>
+
+    <h2>2. Keep it about lab work</h2>
+    <ul>
+      <li>Questions and tips about culturing, storing and working with cell lines.</li>
+      <li><b>No advertising or selling</b>, no referral links, no "contact me on WhatsApp". Suppliers may answer questions but not pitch.</li>
+      <li>At most {{ MAX_LINKS }} links per post, and only to useful sources such as papers, protocols or datasheets.</li>
+    </ul>
+
+    <h2>3. Protect privacy</h2>
+    <ul>
+      <li><b>No patient or identifiable donor data</b>: no names, ID numbers, dates of birth or medical record numbers.</li>
+      <li><b>No phone numbers or email addresses</b>, yours or anyone else's. Every Cell Vault user can read Community.</li>
+      <li>Nothing from your inventory is ever shown here. Only what you type is posted.</li>
+    </ul>
+
+    <h2>4. Share safe, honest advice</h2>
+    <ul>
+      <li>Say how sure you are and what your advice is based on.</li>
+      <li>Follow your institution's biosafety rules. Never suggest skipping biosafety steps.</li>
+      <li>Accept the answer that solved your problem so others can learn from it.</li>
+    </ul>
+
+    <h2>How we keep it that way</h2>
+    <ul>
+      <li><b>Word filter.</b> Every post is checked before it goes up. Abuse, phone numbers, email addresses and posts written in capitals are refused with a message saying why. Sales talk, and links from accounts younger than two days, wait for a moderator first.</li>
+      <li><b>Reports.</b> Report any post that breaks these rules. When {{ AUTO_HIDE }} people report the same post, it is hidden until a moderator looks at it.</li>
+      <li><b>Block.</b> You can block a person: you stop seeing their posts and they are not told. Undo it from your public profile.</li>
+      <li><b>Strikes.</b> When a moderator removes a post for breaking these rules, its author gets a strike and is told why. {{ STRIKES }} strikes within {{ WINDOW_DAYS }} days pause posting for {{ STRIKE_DAYS }} days. Many refused posts in one day pause posting for a day.</li>
+      <li><b>Bans.</b> Serious or repeated abuse can close the account.</li>
+    </ul>
+    <p class="cm-note">Questions about these rules, or a decision you think was wrong? Write to us through <a href="{{ url_for('support.feedback') }}">Feedback</a>.</p>
+  </section>
+</div>
+{% endblock %}

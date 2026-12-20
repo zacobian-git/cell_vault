@@ -866,6 +866,9 @@ class PublicProfile(db.Model):
     anonymous    = db.Column(db.Boolean, default=False, nullable=False)
     verified     = db.Column(db.Boolean, default=False, nullable=False)   # "Verified lab" badge, stage 4
     created_at   = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    guidelines_accepted_at = db.Column(db.DateTime, nullable=True)       # must be set before posting
+    muted_until  = db.Column(db.DateTime, nullable=True)                  # can read but not post until then
+    mute_reason  = db.Column(db.String(255), nullable=True)
 
     user = db.relationship('User', backref=db.backref('public_profile', uselist=False, lazy=True,
                                                       cascade='all, delete-orphan'))
@@ -887,6 +890,7 @@ class CommunityPost(db.Model):
     accepted_answer_id = db.Column(db.Integer, nullable=True)
     hidden             = db.Column(db.Boolean, nullable=False, default=False, index=True)
     hidden_reason      = db.Column(db.String(255), nullable=True)
+    pending            = db.Column(db.Boolean, nullable=False, default=False)   # hidden until a moderator approves it
     created_at         = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
     updated_at         = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
@@ -926,3 +930,26 @@ class CommunityReport(db.Model):
 
     post     = db.relationship('CommunityPost', backref=db.backref('reports', lazy=True, cascade='all, delete-orphan'))
     reporter = db.relationship('User', foreign_keys=[reporter_id])
+
+
+class CommunityStrike(db.Model):
+    """A post a moderator removed for breaking the guidelines. Enough strikes mute the person for a while."""
+    __tablename__ = 'community_strike'
+
+    id         = db.Column(db.Integer, primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    post_id    = db.Column(db.Integer, db.ForeignKey('community_post.id', ondelete='SET NULL'), nullable=True)
+    reason     = db.Column(db.String(255), nullable=False)
+    given_by   = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
+class CommunityBlock(db.Model):
+    """One person no longer wants to see another's posts. Only the person who blocked sees the effect."""
+    __tablename__ = 'community_block'
+    __table_args__ = (db.UniqueConstraint('user_id', 'blocked_id', name='uq_community_block'),)
+
+    id         = db.Column(db.Integer, primary_key=True)
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False, index=True)
+    blocked_id = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)

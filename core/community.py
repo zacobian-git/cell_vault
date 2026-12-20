@@ -12,8 +12,11 @@ from datetime import datetime, timedelta
 
 from markupsafe import Markup, escape
 
+from core import community_filter
 from core.db import db
-from models import (CellLine, CommunityLine, CommunityPost, CommunityReport, CommunityVote, PublicProfile,
+from core.ratelimit import too_many
+from models import (CellLine, CommunityBlock, CommunityLine, CommunityPost, CommunityReport, CommunityStrike, CommunityVote,
+                    PublicProfile,
                     TeamNotification)
 
 TOPICS = {'contamination': 'Contamination', 'media': 'Media', 'passaging': 'Passaging', 'freezing': 'Freezing & thawing',
@@ -27,6 +30,16 @@ REPORT_MAX = 500
 SMALL_COUNT_FLOOR = 5          # hide "used by N labs" below this
 AUTO_HIDE_REPORTS = 3          # this many people reporting a post hides it until a moderator looks
 NEW_WINDOW = timedelta(days=14)
+
+REPORT_REASONS = {'abuse': 'Abusive, rude or harassing', 'spam': 'Spam or advertising',
+                  'personal_data': 'Patient or personal data', 'unsafe': 'Unsafe or clearly wrong advice',
+                  'other': 'Something else'}
+STRIKES_TO_MUTE = 3                    # strikes within STRIKE_WINDOW mute the person for STRIKE_MUTE
+STRIKE_WINDOW = timedelta(days=90)
+STRIKE_MUTE = timedelta(days=30)
+BLOCKED_TRIES = 5                      # refused posts within a day mute the person for a day
+BLOCKED_TRIES_MUTE = timedelta(days=1)
+DUPLICATE_WINDOW = timedelta(hours=24)
 
 # (name, aliases, species, tissue). Variants such as HEK293T are lines of their own.
 SEED_LINES = [
@@ -198,7 +211,7 @@ def default_profile(user):
             'anonymous': False}
 
 
-def save_profile(user, display_name, institution, anonymous):
+def save_profile(user, display_name, institution, anonymous, accept_guidelines=False):
     display_name = re.sub(r'\s+', ' ', (display_name or '')).strip()
     institution = re.sub(r'\s+', ' ', (institution or '')).strip()
     if anonymous and not display_name:
@@ -209,7 +222,14 @@ def save_profile(user, display_name, institution, anonymous):
         raise CommunityError('The name can be up to 60 characters and the institution up to 100.')
     if '@' in display_name or '@' in institution:
         raise CommunityError('Leave email addresses out of your public name; anyone can read it.')
+    problem = community_filter.clean_name(display_name) or community_filter.clean_name(institution)
+    if problem:
+        raise CommunityError(problem)
     profile = profile_of(user) or PublicProfile(user_id=user.id)
+    if not profile.guidelines_accepted_at:
+        if not accept_guidelines:
+            raise CommunityError('Please read and accept the Community guidelines.')
+        profile.guidelines_accepted_at = datetime.utcnow()
     profile.display_name, profile.anonymous = display_name, bool(anonymous)
     profile.institution = None if anonymous else (institution or None)
     db.session.add(profile)
@@ -242,8 +262,81 @@ def helpful_count(user_id):
 
 
 # ---------------------------------------------------------------------------
+# Who may write, and blocking people
+# ---------------------------------------------------------------------------
+
+def muted(profile, now=None):
+    return bool(profile and profile.muted_until and profile.muted_until > (now or datetime.utcnow()))
+
+
+def write_block(user):
+    """Why this person cannot write right now: 'profile', 'guidelines', a mute message, or None."""
+    profile = profile_of(user)
+    if profile is None:
+        return 'profile'
+    if not profile.guidelines_accepted_at:
+        return 'guidelines'
+    if muted(profile):
+        until = profile.muted_until.strftime('%d %b %Y, %H:%M UTC')
+        return f'You cannot post in Community until {until}.' + (f' Reason: {profile.mute_reason}' if profile.mute_reason else '')
+    return None
+
+
+def _mute(profile, length, reason):
+    until = datetime.utcnow() + length
+    if not profile.muted_until or profile.muted_until < until:
+        profile.muted_until = until
+    profile.mute_reason = reason[:255]
+
+
+def blocked_ids(user):
+    return {b for (b,) in db.session.query(CommunityBlock.blocked_id).filter(CommunityBlock.user_id == user.id)}
+
+
+def block_author(user, post):
+    if post.author_id == user.id:
+        raise CommunityError('You cannot block yourself.')
+    if not CommunityBlock.query.filter_by(user_id=user.id, blocked_id=post.author_id).first():
+        db.session.add(CommunityBlock(user_id=user.id, blocked_id=post.author_id))
+
+
+def unblock(user, blocked_id):
+    CommunityBlock.query.filter_by(user_id=user.id, blocked_id=blocked_id).delete()
+
+
+def blocked_people(user):
+    """[(user_id, public label)] of the people this user blocked."""
+    ids = sorted(blocked_ids(user))
+    profiles = {p.user_id: p for p in PublicProfile.query.filter(PublicProfile.user_id.in_(ids))} if ids else {}
+    return [(i, author_label(profiles.get(i))) for i in ids]
+
+
+# ---------------------------------------------------------------------------
 # Writing
 # ---------------------------------------------------------------------------
+
+def _screen(author, kind, text, body):
+    """Run the word filter. Refuses the post (and counts the try), or returns why it must wait for review."""
+    verdict = community_filter.check(text, author)
+    if verdict.action == 'block':
+        if too_many('community_refused', str(author.id), BLOCKED_TRIES, 86400):
+            profile = profile_of(author)
+            if profile:
+                _mute(profile, BLOCKED_TRIES_MUTE, 'Several posts were refused by the word filter.')
+                db.session.commit()
+        raise CommunityError(verdict.reason)
+    since = datetime.utcnow() - DUPLICATE_WINDOW
+    if CommunityPost.query.filter(CommunityPost.author_id == author.id, CommunityPost.kind == kind,
+                                  CommunityPost.body == body, CommunityPost.created_at >= since).first():
+        raise CommunityError('You already posted this.')
+    return verdict.reason if verdict.action == 'review' else None
+
+
+def _hold(post, why):
+    """Save the post but keep it hidden until a moderator approves it."""
+    if why:
+        post.hidden, post.pending, post.hidden_reason = True, True, f'Waiting for review: {why}'[:255]
+    return post
 
 def _clean_text(value):
     return (value or '').replace('\r\n', '\n').replace('\r', '\n').strip()
@@ -262,18 +355,20 @@ def ask(author, title, body, topic, line=None):
     if len(title) < TITLE_MIN or len(title) > TITLE_MAX:
         raise CommunityError(f'The title should be {TITLE_MIN} to {TITLE_MAX} characters, written as a question.')
     _check_body('question', body)
+    why = _screen(author, 'question', title + '\n' + body, body)
     post = CommunityPost(kind='question', title=title, body=body, topic=topic if topic in TOPICS else 'other',
                          line_id=line.id if line else None, author_id=author.id)
-    db.session.add(post)
+    db.session.add(_hold(post, why))
     return post
 
 
 def add_tip(author, line, body, topic):
     body = _clean_text(body)
     _check_body('tip', body)
+    why = _screen(author, 'tip', body, body)
     post = CommunityPost(kind='tip', body=body, topic=topic if topic in TOPICS else 'other', line_id=line.id,
                          author_id=author.id)
-    db.session.add(post)
+    db.session.add(_hold(post, why))
     return post
 
 
@@ -282,13 +377,22 @@ def answer(author, question, body):
         raise CommunityError('This question is closed.')
     body = _clean_text(body)
     _check_body('answer', body)
+    why = _screen(author, 'answer', body, body)
     post = CommunityPost(kind='answer', body=body, parent_id=question.id, line_id=question.line_id,
                          topic=question.topic, author_id=author.id)
-    db.session.add(post)
-    if question.author_id != author.id:
-        db.session.add(TeamNotification(user_id=question.author_id,
-                                        message=f'Community: someone answered your question "{question.title[:80]}".'))
+    db.session.add(_hold(post, why))
+    if not why:
+        _notify_answer(question, author)
     return post
+
+
+def _notify_answer(question, author):
+    if question.author_id == author.id:
+        return
+    if CommunityBlock.query.filter_by(user_id=question.author_id, blocked_id=author.id).first():
+        return
+    db.session.add(TeamNotification(user_id=question.author_id,
+                                    message=f'Community: someone answered your question "{question.title[:80]}".'))
 
 
 def vote(user, post, value):
@@ -333,8 +437,10 @@ def remove_own(user, post):
         post.parent.accepted_answer_id = None
 
 
-def report(user, post, reason):
+def report(user, post, reason, category=None):
     reason = re.sub(r'\s+', ' ', reason or '').strip()
+    if category in REPORT_REASONS:
+        reason = REPORT_REASONS[category] + (f': {reason}' if reason else '')
     if len(reason) < 3:
         raise CommunityError('Say briefly what is wrong with the post.')
     if post.author_id == user.id:
@@ -360,14 +466,60 @@ def _resolve_reports(post, actor):
             r.status, r.resolved_by, r.resolved_at = 'resolved', actor.id, now
 
 
-def hide(actor, post, reason):
-    post.hidden, post.hidden_reason = True, (reason or '').strip()[:255] or 'Hidden by a moderator'
+def hide(actor, post, reason, strike=False):
+    """Hide a post. With a strike the author is told why, and enough strikes mute them for a while.
+    Returns True when this strike muted the author."""
+    reason = (reason or '').strip()[:255] or 'Hidden by a moderator'
+    post.hidden, post.pending, post.hidden_reason = True, False, reason
     _resolve_reports(post, actor)
+    if not strike:
+        return False
+    db.session.add(CommunityStrike(user_id=post.author_id, post_id=post.id, reason=reason, given_by=actor.id))
+    db.session.flush()
+    count = strike_count(post.author_id)
+    message = (f'Community: a moderator removed your {post.kind} because it breaks the Community guidelines ({reason}). '
+               f'This is strike {count} of {STRIKES_TO_MUTE}.')
+    now_muted = False
+    if count >= STRIKES_TO_MUTE:
+        profile = db.session.get(PublicProfile, post.author_id)
+        if profile:
+            _mute(profile, STRIKE_MUTE, f'{count} posts removed for breaking the guidelines.')
+            message += f' You cannot post for {STRIKE_MUTE.days} days.'
+            now_muted = True
+    db.session.add(TeamNotification(user_id=post.author_id, message=message))
+    return now_muted
+
+
+def strike_count(user_id, now=None):
+    since = (now or datetime.utcnow()) - STRIKE_WINDOW
+    return CommunityStrike.query.filter(CommunityStrike.user_id == user_id, CommunityStrike.created_at >= since).count()
 
 
 def restore(actor, post):
-    post.hidden, post.hidden_reason = False, None
+    """Show a hidden post again. For a post waiting for review this is the approval."""
+    was_pending = post.pending
+    post.hidden, post.pending, post.hidden_reason = False, False, None
     _resolve_reports(post, actor)
+    if was_pending and post.kind == 'answer' and post.parent:
+        _notify_answer(post.parent, post.author)
+
+
+def mute(actor, user_id, days, reason):
+    profile = db.session.get(PublicProfile, user_id)
+    if profile is None:
+        raise CommunityError('This person has no Community profile.')
+    reason = (reason or '').strip()
+    if not reason:
+        raise CommunityError('Give a reason; the person sees it.')
+    profile.muted_until, profile.mute_reason = datetime.utcnow() + timedelta(days=days), reason[:255]
+    db.session.add(TeamNotification(user_id=user_id, message=f'Community: you cannot post for {days} days. Reason: {reason}'))
+    return profile
+
+
+def unmute(actor, user_id):
+    profile = db.session.get(PublicProfile, user_id)
+    if profile:
+        profile.muted_until, profile.mute_reason = None, None
 
 
 def dismiss_reports(actor, post):
@@ -382,8 +534,10 @@ def visible():
     return CommunityPost.query.filter(CommunityPost.hidden.is_(False))
 
 
-def search_questions(text='', topic='', line=None, unanswered=False):
+def search_questions(text='', topic='', line=None, unanswered=False, hide_authors=()):
     q = visible().filter(CommunityPost.kind == 'question')
+    if hide_authors:
+        q = q.filter(CommunityPost.author_id.notin_(list(hide_authors)))
     if topic in TOPICS:
         q = q.filter(CommunityPost.topic == topic)
     if line is not None:

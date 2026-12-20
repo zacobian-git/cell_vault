@@ -61,6 +61,18 @@ This gives people a reason to come back, which a general forum doesn't.
 - **Rule:** no patient or identifiable human-donor data in posts.
 - Soft-delete posts (a `hidden` flag) so moderation can be undone.
 
+**Built (December 2026):**
+- **Guidelines page** at `/community/guidelines`. Everyone accepts it once, with their public profile, before their first post (`public_profile.guidelines_accepted_at`).
+- **Word filter** (`core/community_filter.py`), run on every question, tip and answer, and on public names:
+  - *Refused with a reason:* abuse and slurs in English, Hindi and Hinglish (romanised and Devanagari), phone numbers, email addresses, posts written in capitals, more than 3 links, the same post twice within 24 hours.
+  - *Held for a moderator* (`community_post.pending`): sales talk (WhatsApp, "best price", "buy now"), milder insults, words that hint at patient data, and links from accounts younger than 2 days.
+  - Whole words only, after undoing capitals, l33t digits, stretched letters ("fuuuck") and spaced letters ("f u c k"), so "assay", "MC-38" or "Lund University" are not caught.
+  - Super admins add their own blocked and review words in the console, without a deploy.
+- **Report reasons:** abusive, spam, patient or personal data, unsafe advice, other.
+- **Block a person:** their posts disappear for you only; they are not told; their answers stop notifying you. Undo from the public profile.
+- **Strikes and mutes:** a moderator can hide a post with a strike; the author is told why. 3 strikes in 90 days mute posting for 30 days. 5 refused posts in a day mute for a day. Moderators can also mute (1 to 365 days, with a reason) and unmute by hand. A muted person can still read.
+- Every moderator action is in the audit log.
+
 ---
 
 ## 5. Plan gating
@@ -153,4 +165,5 @@ _Record answers to the questions above here, with dates, as they are made._
 | 2026-12-19 | **Formatting:** no new dependency. Text is escaped first, then a small Markdown subset is added back (`render_text`): bold, italic, code, lists and plain links with `rel="nofollow ugc"`. |
 | 2026-12-19 | **Search:** `ILIKE` on title and body for now. Postgres full-text search can come later if needed. |
 | 2026-12-19 | **"Used by N labs"** counts accounts whose cell line name matches the page, shown only from 5 up. |
+| 2026-12-20 | **Guidelines and safety:** guidelines accepted before the first post; a built-in word filter that refuses abuse and contact details and holds sales talk for review; report reasons; blocking people; strikes (3 in 90 days = 30-day mute) and manual mutes. Word lists are editable by super admins. See section 4. |
 | 2026-12-19 | **Votes:** +1 / -1, voting the same way again takes the vote back, no voting on your own posts. "Helpful" on the profile = upvotes received + 2 per accepted answer. |

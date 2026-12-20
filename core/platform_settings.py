@@ -22,6 +22,8 @@ DEFAULTS = {
     'maintenance_message': '',
     'announcement': '',
     'announcement_level': 'info',
+    'community_blocked_words': [],   # added to core.community_filter.BLOCKED_WORDS
+    'community_review_words': [],    # added to core.community_filter.REVIEW_WORDS
 }
 
 

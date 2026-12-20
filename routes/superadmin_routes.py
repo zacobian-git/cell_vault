@@ -358,7 +358,9 @@ def community():
     from core import community as cm
     from models import CommunityLine, CommunityPost, CommunityReport
     view = request.args.get('view', 'reported')
-    if view == 'hidden':
+    if view == 'pending':
+        q = CommunityPost.query.filter(CommunityPost.pending.is_(True))
+    elif view == 'hidden':
         q = CommunityPost.query.filter(CommunityPost.hidden.is_(True))
     elif view == 'all':
         q = CommunityPost.query
@@ -369,12 +371,18 @@ def community():
     page = q.order_by(CommunityPost.created_at.desc()).paginate(page=_int_arg('page') or 1, per_page=PER_PAGE, error_out=False)
     counts = {
         'reported': db.session.query(db.func.count(db.distinct(CommunityReport.post_id))).filter(CommunityReport.status == 'open').scalar(),
+        'pending': CommunityPost.query.filter(CommunityPost.pending.is_(True)).count(),
         'hidden': CommunityPost.query.filter(CommunityPost.hidden.is_(True)).count(),
         'all': CommunityPost.query.count(),
         'lines': CommunityLine.query.count(),
     }
+    from core.community_filter import BLOCKED_WORDS, REVIEW_WORDS
+    authors = {p.author_id for p in page.items}
     return render_template('superadmin/community.html', page=page, view=view, counts=counts,
-                           profiles=cm.profiles_for(page.items), label=cm.author_label, TOPICS=cm.TOPICS)
+                           profiles=cm.profiles_for(page.items), label=cm.author_label, TOPICS=cm.TOPICS,
+                           strikes={a: cm.strike_count(a) for a in authors}, muted=cm.muted, STRIKES=cm.STRIKES_TO_MUTE,
+                           extra_blocked=setting('community_blocked_words'), extra_review=setting('community_review_words'),
+                           builtin_blocked=len(BLOCKED_WORDS), builtin_review=len(REVIEW_WORDS))
 
 
 @superadmin_bp.route('/community/post/<int:post_id>', methods=['POST'])
@@ -385,13 +393,15 @@ def community_moderate(post_id):
     post = db.session.get(CommunityPost, post_id) or abort(404)
     action = request.form.get('action')
     if action == 'hide':
-        cm.hide(current_user, post, request.form.get('reason'))
-        audit('community_hide', 'community_post', post.id, reason=post.hidden_reason, author_id=post.author_id)
-        message = 'Post hidden.'
+        strike = request.form.get('strike') == '1'
+        now_muted = cm.hide(current_user, post, request.form.get('reason'), strike=strike)
+        audit('community_hide', 'community_post', post.id, reason=post.hidden_reason, author_id=post.author_id, strike=strike)
+        message = 'Post hidden' + (' and a strike given' if strike else '') + ('; the author is now muted.' if now_muted else '.')
     elif action == 'restore':
+        approving = post.pending
         cm.restore(current_user, post)
-        audit('community_restore', 'community_post', post.id, author_id=post.author_id)
-        message = 'Post visible again.'
+        audit('community_restore', 'community_post', post.id, author_id=post.author_id, approved=approving)
+        message = 'Approved; the post is live.' if approving else 'Post visible again.'
     elif action == 'dismiss':
         cm.dismiss_reports(current_user, post)
         audit('community_dismiss', 'community_post', post.id)
@@ -400,6 +410,53 @@ def community_moderate(post_id):
         abort(400)
     db.session.commit()
     flash(message, 'success')
+    return _back(url_for('superadmin.community'))
+
+
+@superadmin_bp.route('/community/user/<int:user_id>/mute', methods=['POST'])
+@super_admin_required
+def community_mute(user_id):
+    from core import community as cm
+    if request.form.get('action') == 'unmute':
+        cm.unmute(current_user, user_id)
+        audit('community_unmute', 'user', user_id)
+        db.session.commit()
+        flash('They can post again.', 'success')
+        return _back(url_for('superadmin.community'))
+    days = _int_arg('days', request.form) or 7
+    try:
+        cm.mute(current_user, user_id, min(days, 365), request.form.get('reason'))
+    except cm.CommunityError as e:
+        db.session.rollback()
+        flash(str(e), 'danger')
+    else:
+        audit('community_mute', 'user', user_id, days=days, reason=request.form.get('reason'))
+        db.session.commit()
+        flash(f'Muted for {days} days.', 'success')
+    return _back(url_for('superadmin.community'))
+
+
+@superadmin_bp.route('/community/words', methods=['POST'])
+@super_admin_required
+def community_words():
+    from core.platform_settings import save_settings
+
+    def words(field):
+        seen = []
+        for w in (request.form.get(field) or '').replace(',', '\n').split('\n'):
+            w = ' '.join(w.lower().split())[:60]
+            if w and w not in seen:
+                seen.append(w)
+        return seen[:500]
+    new = {'community_blocked_words': words('blocked'), 'community_review_words': words('review')}
+    previous = {k: setting(k) for k in new}
+    if new == previous:
+        flash('Nothing was changed.', 'info')
+        return _back(url_for('superadmin.community'))
+    save_settings(new)
+    audit('community_words', 'platform', None, new=new, previous=previous)
+    db.session.commit()
+    flash('Word lists saved. They apply to new posts from now on.', 'success')
     return _back(url_for('superadmin.community'))
 
 

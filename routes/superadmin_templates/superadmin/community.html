@@ -4,9 +4,10 @@
 {% block content %}
 <span class="eyebrow">Customers</span>
 <h1>Community</h1>
-<p class="sub">Reported and hidden posts. Hiding is undoable. Three reports from different people hide a post until you look at it. To stop a person posting, ban them from their user page.</p>
+<p class="sub">Posts waiting for review, reported and hidden posts. Hiding is undoable. Three reports from different people hide a post until you look at it. A strike tells the author why; {{ STRIKES }} strikes in 90 days mute them for 30 days. To close an account, ban it from the user page.</p>
 
 <div class="kpis">
+  <div class="kpi"><span class="eyebrow">Waiting for review</span><div class="n">{{ counts.pending }}</div></div>
   <div class="kpi"><span class="eyebrow">Reported, open</span><div class="n">{{ counts.reported }}</div></div>
   <div class="kpi"><span class="eyebrow">Hidden</span><div class="n">{{ counts.hidden }}</div></div>
   <div class="kpi"><span class="eyebrow">All posts</span><div class="n">{{ counts.all }}</div></div>
@@ -17,6 +18,7 @@
   <label>Show
     <select name="view">
       <option value="reported" {{ 'selected' if view == 'reported' }}>Reported (open)</option>
+      <option value="pending" {{ 'selected' if view == 'pending' }}>Waiting for review</option>
       <option value="hidden" {{ 'selected' if view == 'hidden' }}>Hidden</option>
       <option value="all" {{ 'selected' if view == 'all' }}>All posts</option>
     </select></label>
@@ -30,12 +32,14 @@
     <span class="chip dark">{{ p.kind }}</span>
     {% if p.line %}<span class="chip">{{ p.line.name }}</span>{% endif %}
     <span class="chip">{{ TOPICS.get(p.topic, p.topic) }}</span>
-    {% if p.hidden %}<span class="chip bad">hidden</span> <span class="muted" style="font-size:.84rem">{{ p.hidden_reason }}</span>{% endif %}
+    {% if p.pending %}<span class="chip warn">waiting for review</span>{% elif p.hidden %}<span class="chip bad">hidden</span>{% endif %}{% if p.hidden %} <span class="muted" style="font-size:.84rem">{{ p.hidden_reason }}</span>{% endif %}
     {% if open_reports %}<span class="chip warn">{{ open_reports|length }} open report{{ '' if open_reports|length == 1 else 's' }}</span>{% endif %}
   </div>
   {% if p.title %}<h3 style="margin:8px 0 2px;font-size:1.05rem">{{ p.title }}</h3>{% endif %}
   <div class="muted" style="font-size:.84rem;margin-top:4px">
-    Shown as "{{ label(profiles.get(p.author_id)) }}" · <a href="{{ url_for('superadmin.user_detail', user_id=p.author_id) }}">{{ p.author.email }}</a> · {{ when(p.created_at) }} · score {{ p.score }}
+    {% set prof = profiles.get(p.author_id) %}
+    Shown as "{{ label(prof) }}" · <a href="{{ url_for('superadmin.user_detail', user_id=p.author_id) }}">{{ p.author.email }}</a> · {{ when(p.created_at) }} · score {{ p.score }}
+    · strikes {{ strikes.get(p.author_id, 0) }}/{{ STRIKES }}{% if muted(prof) %} · <b style="color:var(--tape-2)">muted until {{ when(prof.muted_until) }}</b>{% endif %}
     {% if not p.hidden %} · <a href="{{ url_for('community.question', post_id=p.parent_id or p.id) if p.kind != 'tip' else url_for('community.line_page', slug=p.line.slug) if p.line else '#' }}" target="_blank" rel="noopener">open</a>{% endif %}
   </div>
   <p style="white-space:pre-wrap;margin:12px 0">{{ p.body }}</p>
@@ -48,12 +52,29 @@
     {% if p.hidden %}
     <form method="post" action="{{ url_for('superadmin.community_moderate', post_id=p.id) }}">{{ csrf() }}
       <input type="hidden" name="next" value="{{ request.full_path }}"><input type="hidden" name="action" value="restore">
-      <button class="btn" type="submit">Make visible again</button></form>
-    {% else %}
+      <button class="btn {{ 'primary' if p.pending }}" type="submit">{{ 'Approve' if p.pending else 'Make visible again' }}</button></form>
+    {% endif %}
+    {% if not p.hidden or p.pending %}
     <form method="post" action="{{ url_for('superadmin.community_moderate', post_id=p.id) }}" style="display:flex;gap:6px">{{ csrf() }}
       <input type="hidden" name="next" value="{{ request.full_path }}"><input type="hidden" name="action" value="hide">
-      <input name="reason" maxlength="255" placeholder="Reason (kept in the audit log)" aria-label="Reason">
-      <button class="btn danger" type="submit">Hide</button></form>
+      <input name="reason" maxlength="255" placeholder="Reason (the author sees it with a strike)" aria-label="Reason">
+      <label style="display:flex;gap:4px;align-items:center;font-size:.84rem"><input type="checkbox" name="strike" value="1" {{ 'checked' if p.reports }}> strike</label>
+      <button class="btn danger" type="submit">{{ 'Reject' if p.pending else 'Hide' }}</button></form>
+    {% endif %}
+    {% if prof %}
+      {% if muted(prof) %}
+      <form method="post" action="{{ url_for('superadmin.community_mute', user_id=p.author_id) }}">{{ csrf() }}
+        <input type="hidden" name="next" value="{{ request.full_path }}"><input type="hidden" name="action" value="unmute">
+        <button class="btn" type="submit">Unmute author</button></form>
+      {% else %}
+      <details><summary class="btn" style="display:inline-block">Mute author…</summary>
+        <form method="post" action="{{ url_for('superadmin.community_mute', user_id=p.author_id) }}" style="display:flex;gap:6px;margin-top:6px">{{ csrf() }}
+          <input type="hidden" name="next" value="{{ request.full_path }}">
+          <select name="days" aria-label="For how long">{% for d in (1, 7, 30, 90, 365) %}<option value="{{ d }}" {{ 'selected' if d == 7 }}>{{ d }} day{{ '' if d == 1 else 's' }}</option>{% endfor %}</select>
+          <input name="reason" required maxlength="255" placeholder="Reason (they see it)" aria-label="Reason">
+          <button class="btn danger" type="submit">Mute</button></form>
+      </details>
+      {% endif %}
     {% endif %}
     {% if open_reports %}
     <form method="post" action="{{ url_for('superadmin.community_moderate', post_id=p.id) }}">{{ csrf() }}
@@ -68,13 +89,26 @@
 {{ pager(page, 'superadmin.community') }}
 
 <section class="panel" style="padding:16px 18px;margin-top:18px">
+  <h2 style="font-size:1.05rem;margin:0 0 4px">Word filter</h2>
+  <p class="muted" style="font-size:.86rem;margin:0 0 10px">Built in: {{ builtin_blocked }} blocked words (English, Hindi and Hinglish) and {{ builtin_review }} review words. Add your own below, one per line or comma separated. Whole words only; capitals, l33t digits, stretched letters and spaced-out letters are caught too.</p>
+  <form method="post" action="{{ url_for('superadmin.community_words') }}" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+    {{ csrf() }}
+    <label style="display:grid;gap:4px">Blocked: the post is refused
+      <textarea name="blocked" rows="5" placeholder="one word or phrase per line">{{ extra_blocked|join('\n') }}</textarea></label>
+    <label style="display:grid;gap:4px">Review: the post waits for a moderator
+      <textarea name="review" rows="5" placeholder="one word or phrase per line">{{ extra_review|join('\n') }}</textarea></label>
+    <div><button class="btn primary" type="submit">Save word lists</button></div>
+  </form>
+</section>
+
+<section class="panel" style="padding:16px 18px;margin-top:18px">
   <h2 style="font-size:1.05rem;margin:0 0 8px">Add a cell line page</h2>
   <form method="post" action="{{ url_for('superadmin.community_add_line') }}" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:8px;align-items:end">
     {{ csrf() }}
-    <label>Name<input name="name" required maxlength="80" placeholder="e.g. HEK293F"></label>
-    <label>Other spellings<input name="aliases" placeholder="HEK-293F, 293F"></label>
-    <label>Species<input name="species" maxlength="60" placeholder="Human"></label>
-    <label>Tissue<input name="tissue" maxlength="120" placeholder="Embryonic kidney"></label>
+    <label style="display:grid;gap:4px">Name<input name="name" required maxlength="80" placeholder="e.g. HEK293F"></label>
+    <label style="display:grid;gap:4px">Other spellings<input name="aliases" placeholder="HEK-293F, 293F"></label>
+    <label style="display:grid;gap:4px">Species<input name="species" maxlength="60" placeholder="Human"></label>
+    <label style="display:grid;gap:4px">Tissue<input name="tissue" maxlength="120" placeholder="Embryonic kidney"></label>
     <button class="btn primary" type="submit">Add</button>
   </form>
 </section>

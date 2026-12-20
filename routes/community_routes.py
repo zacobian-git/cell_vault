@@ -29,14 +29,24 @@ def _limited(kind):
 
 
 def needs_profile(view):
-    """Before someone writes for the first time, they choose how they appear."""
+    """Before someone writes for the first time, they choose how they appear and accept the guidelines.
+    A muted person can still read, but not write or vote."""
     @wraps(view)
     def wrapper(*args, **kwargs):
-        if cm.profile_of(current_user) is None:
-            flash('First choose how other people will see you in Community.', 'info')
+        problem = cm.write_block(current_user)
+        if problem in ('profile', 'guidelines'):
+            flash('First choose how other people will see you in Community, and accept the guidelines.', 'info')
             return redirect(url_for('community.profile', next=request.full_path if request.method == 'GET' else request.referrer))
+        if problem:
+            flash(problem, 'warning')
+            return _back(url_for('community.feed'))
         return view(*args, **kwargs)
     return wrapper
+
+
+def _writer_context():
+    problem = cm.write_block(current_user)
+    return {'has_profile': problem is None, 'write_problem': problem}
 
 
 def _back(default):
@@ -70,7 +80,11 @@ def _page_arg():
 
 @community_bp.app_context_processor
 def _community_helpers():
-    return {'community_text': cm.render_text, 'community_plain': cm.plain_text, 'COMMUNITY_TOPICS': cm.TOPICS}
+    return {'community_text': cm.render_text, 'community_plain': cm.plain_text, 'COMMUNITY_TOPICS': cm.TOPICS,
+            'REPORT_REASONS': cm.REPORT_REASONS}
+
+
+WAITING = 'Thanks. Your {} will appear once a moderator has looked at it, usually within a day.'
 
 
 # ---------------------------------------------------------------------------
@@ -83,13 +97,13 @@ def feed():
     text, topic = request.args.get('q', '').strip(), request.args.get('topic', '')
     show = request.args.get('show', 'latest')
     mine = cm.lines_for_user(lab_user_ids(current_user.id))
-    page = cm.search_questions(text, topic, unanswered=show == 'unanswered') \
+    page = cm.search_questions(text, topic, unanswered=show == 'unanswered', hide_authors=cm.blocked_ids(current_user)) \
         .paginate(page=_page_arg(), per_page=PER_PAGE, error_out=False)
     questions = page.items
     return render_template('community/feed.html', title='Community', mine=mine, new=cm.new_counts(mine),
                            page=page, questions=questions, answers=cm.answer_counts(questions),
                            profiles=cm.profiles_for(questions), label=cm.author_label, q=text, topic=topic, show=show,
-                           has_profile=cm.profile_of(current_user) is not None)
+                           **_writer_context())
 
 
 @community_bp.route('/lines')
@@ -113,15 +127,17 @@ def lines():
 def line_page(slug):
     line = _line_or_404(slug)
     tab = request.args.get('tab', 'tips')
-    tips = cm.visible().filter(CommunityPost.kind == 'tip', CommunityPost.line_id == line.id) \
+    hidden_people = list(cm.blocked_ids(current_user))
+    tips = cm.visible().filter(CommunityPost.kind == 'tip', CommunityPost.line_id == line.id,
+                               CommunityPost.author_id.notin_(hidden_people)) \
         .order_by(CommunityPost.score.desc(), CommunityPost.created_at.desc()).all()
-    questions = cm.search_questions(line=line).limit(100).all()
+    questions = cm.search_questions(line=line, hide_authors=hidden_people).limit(100).all()
     posts = tips + questions
     keeps_it = line in cm.lines_for_user(lab_user_ids(current_user.id))
     return render_template('community/line.html', title=line.name, line=line, tab=tab, tips=tips, questions=questions,
                            answers=cm.answer_counts(questions), profiles=cm.profiles_for(posts), votes=cm.my_votes(current_user, tips),
                            label=cm.author_label, used_by=cm.labs_using(line), keeps_it=keeps_it,
-                           floor=cm.SMALL_COUNT_FLOOR, has_profile=cm.profile_of(current_user) is not None)
+                           floor=cm.SMALL_COUNT_FLOOR, **_writer_context())
 
 
 @community_bp.route('/q/<int:post_id>')
@@ -130,13 +146,14 @@ def question(post_id):
     post = _post_or_404(post_id)
     if post.kind != 'question':
         return redirect(_question_url(post))
-    answers = cm.visible().filter(CommunityPost.parent_id == post.id) \
+    answers = cm.visible().filter(CommunityPost.parent_id == post.id,
+                                  CommunityPost.author_id.notin_(list(cm.blocked_ids(current_user)))) \
         .order_by(CommunityPost.score.desc(), CommunityPost.created_at.asc()).all()
     answers.sort(key=lambda a: a.id != post.accepted_answer_id)          # the accepted answer first, rest keep order
     everything = [post] + answers
     return render_template('community/question.html', title=post.title, post=post, answers=answers,
                            profiles=cm.profiles_for(everything), votes=cm.my_votes(current_user, everything),
-                           label=cm.author_label, has_profile=cm.profile_of(current_user) is not None)
+                           label=cm.author_label, **_writer_context())
 
 
 # ---------------------------------------------------------------------------
@@ -155,7 +172,7 @@ def profile():
         form = {'display_name': request.form.get('display_name', ''), 'institution': request.form.get('institution', ''),
                 'anonymous': request.form.get('identity') == 'anonymous'}
         try:
-            cm.save_profile(current_user, **form)
+            cm.save_profile(current_user, accept_guidelines=request.form.get('guidelines') == 'yes', **form)
         except cm.CommunityError as e:
             flash(str(e), 'danger')
         else:
@@ -163,7 +180,10 @@ def profile():
             flash('Saved. This is how you appear in Community.', 'success')
             return redirect(nxt or url_for('community.feed'))
     return render_template('community/profile.html', title='Your public profile', form=form, existing=existing, next=nxt,
-                           helpful=cm.helpful_count(current_user.id) if existing else 0)
+                           helpful=cm.helpful_count(current_user.id) if existing else 0,
+                           needs_guidelines=not (existing and existing.guidelines_accepted_at),
+                           muted=cm.muted(existing), strikes=cm.strike_count(current_user.id),
+                           STRIKES=cm.STRIKES_TO_MUTE, blocked=cm.blocked_people(current_user))
 
 
 @community_bp.route('/ask', methods=['GET', 'POST'])
@@ -182,6 +202,9 @@ def ask():
                 flash(str(e), 'danger')
             else:
                 db.session.commit()
+                if post.pending:
+                    flash(WAITING.format('question'), 'info')
+                    return redirect(url_for('community.feed'))
                 flash('Your question is up. You will get a notification when someone answers.', 'success')
                 return redirect(url_for('community.question', post_id=post.id))
     return render_template('community/ask.html', title='Ask the community', form=form, lines=all_lines,
@@ -200,6 +223,9 @@ def add_tip(slug):
             flash(str(e), 'danger')
         else:
             db.session.commit()
+            if post.pending:
+                flash(WAITING.format('tip'), 'info')
+                return redirect(url_for('community.line_page', slug=slug))
             flash('Thanks for the tip.', 'success')
             return redirect(url_for('community.line_page', slug=slug, _anchor=f'post-{post.id}'))
     return redirect(url_for('community.line_page', slug=slug))
@@ -217,6 +243,9 @@ def add_answer(post_id):
             flash(str(e), 'danger')
         else:
             db.session.commit()
+            if post.pending:
+                flash(WAITING.format('answer'), 'info')
+                return redirect(url_for('community.question', post_id=question.id))
             return redirect(url_for('community.question', post_id=question.id, _anchor=f'post-{post.id}'))
     return redirect(url_for('community.question', post_id=question.id))
 
@@ -237,6 +266,7 @@ def _act(post_id, action, success=None):
 
 @community_bp.route('/post/<int:post_id>/vote', methods=['POST'])
 @login_required
+@needs_profile
 def vote(post_id):
     if _limited('vote'):
         return _back(url_for('community.feed'))
@@ -255,7 +285,7 @@ def accept(post_id):
 def report(post_id):
     if _limited('report'):
         return _back(url_for('community.feed'))
-    return _act(post_id, lambda p: cm.report(current_user, p, request.form.get('reason')),
+    return _act(post_id, lambda p: cm.report(current_user, p, request.form.get('reason'), request.form.get('category')),
                 'Thanks. A moderator will look at it.')
 
 
@@ -273,3 +303,36 @@ def remove(post_id):
     if post.kind == 'question':
         return redirect(url_for('community.feed'))
     return redirect(_question_url(post).split('#')[0])
+
+
+@community_bp.route('/post/<int:post_id>/block', methods=['POST'])
+@login_required
+def block(post_id):
+    """Stop seeing this person's posts. They are not told."""
+    post = _post_or_404(post_id)
+    try:
+        cm.block_author(current_user, post)
+    except cm.CommunityError as e:
+        flash(str(e), 'danger')
+        return _back(_question_url(post))
+    db.session.commit()
+    flash('Blocked. You will no longer see posts from this person; they are not told. Undo it from your public profile.', 'success')
+    return redirect(url_for('community.feed') if post.kind == 'question' else _question_url(post).split('#')[0])
+
+
+@community_bp.route('/unblock/<int:user_id>', methods=['POST'])
+@login_required
+def unblock(user_id):
+    cm.unblock(current_user, user_id)
+    db.session.commit()
+    flash('Unblocked.', 'success')
+    return redirect(url_for('community.profile'))
+
+
+@community_bp.route('/guidelines')
+@login_required
+def guidelines():
+    from core.community_filter import MAX_LINKS
+    return render_template('community/guidelines.html', title='Community guidelines', STRIKES=cm.STRIKES_TO_MUTE,
+                           STRIKE_DAYS=cm.STRIKE_MUTE.days, WINDOW_DAYS=cm.STRIKE_WINDOW.days,
+                           AUTO_HIDE=cm.AUTO_HIDE_REPORTS, MAX_LINKS=MAX_LINKS)

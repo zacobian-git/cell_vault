@@ -86,6 +86,8 @@ AUDIT_ACTIONS = {
     'feedback_update': 'Answered feedback',
     'community_hide': 'Hid community post', 'community_restore': 'Restored community post',
     'community_dismiss': 'Dismissed community reports', 'community_line_add': 'Added community line page',
+    'community_mute': 'Muted in community', 'community_unmute': 'Unmuted in community',
+    'community_words': 'Changed community word lists',
 }
 
 

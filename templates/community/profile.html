@@ -11,6 +11,8 @@
     <h1 style="font-family:var(--serif);font-weight:400;font-size:1.8rem;margin:2px 0 4px">How other people see you</h1>
     <p style="color:var(--ink-2);margin:0">This is all Community shows about you. Your email, your lab's inventory and your plan are never shown.</p>
     {% if existing %}<p class="cm-note">Your posts have been marked helpful <b>{{ helpful }}</b> time{{ '' if helpful == 1 else 's' }}.</p>{% endif %}
+    {% if muted %}<p class="cm-note" role="status" style="border-color:var(--tape)"><b>You cannot post until {{ existing.muted_until.strftime('%d %b %Y, %H:%M UTC') }}.</b>{% if existing.mute_reason %} Reason: {{ existing.mute_reason }}{% endif %} You can still read everything.</p>{% endif %}
+    {% if strikes %}<p class="cm-note" style="border-color:var(--amber)">Strikes in the last 90 days: <b>{{ strikes }} of {{ STRIKES }}</b>. At {{ STRIKES }}, posting is paused for a while. <a href="{{ url_for('community.guidelines') }}">Why?</a></p>{% endif %}
     <form class="cm-form" method="post">{{ csrf() }}
       <input type="hidden" name="next" value="{{ next }}">
       <div class="cm-identity" role="radiogroup" aria-label="Identity">
@@ -23,11 +25,31 @@
       <input type="text" id="pp-name" name="display_name" value="{{ form.display_name }}" maxlength="60" placeholder="Your name, or a handle">
       <label for="pp-inst">Institution <span class="hint">· shown only with your name</span></label>
       <input type="text" id="pp-inst" name="institution" value="{{ form.institution }}" maxlength="100" placeholder="e.g. Institute of Cell Biology">
+      {% if needs_guidelines %}
+      <label class="cm-agree" style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin-top:14px">
+        <input type="checkbox" name="guidelines" value="yes" required style="margin-top:4px">
+        <span>I have read the <a href="{{ url_for('community.guidelines') }}" target="_blank" rel="noopener">Community guidelines</a> and will follow them: no abuse, no ads, no personal or patient data.</span>
+      </label>
+      {% endif %}
       <div class="foot">
         <button class="cm-btn" type="submit">Save</button>
         <a class="cm-btn ghost" href="{{ next if next else url_for('community.feed') }}">Cancel</a>
       </div>
     </form>
   </section>
+  {% if blocked %}
+  <section class="cm-panel">
+    <h2>People you blocked</h2>
+    <p style="font-size:.84rem;color:var(--ink-2)">You don't see their posts, and they are not told.</p>
+    <ul class="cm-list">
+      {% for uid, name in blocked %}
+      <li style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid var(--rule-2)">
+        <span>{{ name }}</span>
+        <form method="post" action="{{ url_for('community.unblock', user_id=uid) }}" class="m-0">{{ csrf() }}<button class="cm-btn ghost" type="submit" style="padding:3px 10px">Unblock</button></form>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
 </div>
 {% endblock %}
