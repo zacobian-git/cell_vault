@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timedelta
 from urllib.parse import urlparse
 
-from flask import current_app, make_response
+from flask import current_app, make_response, url_for
 from flask_login import current_user
 
 from core.db import db
@@ -29,6 +29,16 @@ def is_safe_redirect(target):
         return False
     parsed = urlparse(target)
     return not parsed.scheme and not parsed.netloc and target.startswith('/') and not target.startswith('//')
+
+
+def external_url(endpoint, **values):
+    """An absolute link for emails and printed QR codes. Built from APP_BASE_URL when it is set, never from the
+    request's Host header, which the sender of the request chooses: otherwise an attacker could make the app
+    email real users a link to their own site (host header poisoning)."""
+    base = current_app.config.get('APP_BASE_URL')
+    if base:
+        return base.rstrip('/') + url_for(endpoint, **values)
+    return url_for(endpoint, _external=True, **values)
 
 
 def documents_folder():

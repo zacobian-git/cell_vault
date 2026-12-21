@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from flask import current_app, url_for
 
 from core import push
+from core.helpers import external_url
 from core.db import db
 from core.email_utils import send_templated_email
 from core.growth import culture_forecast, format_cells, growth_summary, parse_doubling_hours
@@ -93,7 +94,7 @@ def _send_one(culture, now):
             lines.append(f"It should reach {fc['reach']['target']}% confluency around {fc['reach']['date']:%d %b, %H:%M}.")
     except Exception as e:  # a forecast is a nice-to-have; never let it block the reminder
         current_app.logger.warning('Forecast for culture %s failed: %s', culture.id, e)
-    link = url_for('culture.new_observation', culture_id=culture.id, _external=True)
+    link = external_url('culture.new_observation', culture_id=culture.id)
     sent = False
     for user in recipients(culture):
         # Phone / browser notification for whoever turned them on (core/push.py); does nothing without VAPID keys

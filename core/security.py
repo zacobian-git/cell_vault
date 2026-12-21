@@ -120,9 +120,11 @@ def _where():
 
 def alert_owner(subject, lines, key):
     """Tell the site owner. Always logged; emailed to SECURITY_ALERT_EMAIL / SUPPORT_EMAIL when set."""
+    if not _alert_due('owner:' + key):        # every event is in the security_event table; alert once per window
+        return False
     current_app.logger.warning('SECURITY: %s | %s', subject, ' | '.join(lines))
     to = current_app.config.get('SECURITY_ALERT_EMAIL') or current_app.config.get('SUPPORT_EMAIL')
-    if not to or not _alert_due('owner:' + key):
+    if not to:
         return False
     from core.email_utils import send_templated_email
     return send_templated_email(f'[Cell Vault security] {subject}', to, subject, list(lines) + [_where()],
@@ -134,9 +136,9 @@ def alert_user(user, subject, heading, paragraphs, key):
     if not _alert_due(f'user:{user.id}:{key}'):
         return False
     from core.email_utils import send_templated_email
-    from flask import url_for
+    from core.helpers import external_url
     try:
-        reset = url_for('forgot_password', _external=True)
+        reset = external_url('forgot_password')
     except Exception:  # outside a request
         reset = None
     return send_templated_email(subject, user.email, heading, list(paragraphs) + [_where()],

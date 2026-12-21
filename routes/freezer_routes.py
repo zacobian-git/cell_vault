@@ -5,6 +5,7 @@ from flask import Blueprint, abort, current_app, flash, redirect, render_templat
 from flask_login import current_user, login_required
 
 from core.db import db
+from core.helpers import external_url
 from core.freezers import (KINDS, LN2_RANGE, TEMP_RANGE, can_manage_unit, can_see_unit, check_reading, fmt_ln2, fmt_temp,
                            labs_for, parse_number, status, sync_units)
 from core.helpers import csv_response, is_safe_redirect
@@ -168,7 +169,7 @@ def _email_alert(unit, problems):
              '; '.join(problems) + '.',
              'Check the freezer and move samples if needed. You will get this email again only after a reading '
              'back within limits.'],
-            button=('Open freezer log', url_for('freezers.unit', unit_id=unit.id, _external=True)))
+            button=('Open freezer log', external_url('freezers.unit', unit_id=unit.id)))
     except Exception as e:      # an alert that cannot be sent must not lose the reading
         current_app.logger.warning('Freezer alert email failed for unit %s: %s', unit.id, e)
 

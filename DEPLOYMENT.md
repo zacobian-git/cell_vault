@@ -45,12 +45,13 @@ Render's blueprint generates `SECRET_KEY` and the salt for you.
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | for payments | Razorpay → Account & Settings → API Keys. Without them the pay buttons are off |
 | `RAZORPAY_WEBHOOK_SECRET` | for payments | The secret of the webhook described under "Plans and payments" |
 | `UPLOAD_FOLDER` | no | Where photos and documents are written (see "Uploaded files") |
-| `APP_BASE_URL` | no | Public URL, used for links in emails sent outside a request |
+| `APP_BASE_URL` | yes in production | Public URL, e.g. `https://cellvault.in`. Every link in emails and on printed QR labels is built from it, never from the request's Host header (which a sender can forge). On Render it defaults to `RENDER_EXTERNAL_URL` |
 | `CRON_SECRET` | for reminders | Random string. Lets a cron call `/tasks/culture-reminders` to email culture observation reminders (see below) |
 | `SUPPORT_EMAIL` | no | Inbox that gets an email for each new message from the Feedback page. Feedback is always kept in the super admin console (Feedback tab) |
 | `SECURITY_ALERT_EMAIL` | recommended | Inbox for security alerts: locked accounts, one IP guessing many accounts, wrong 2FA codes, every super admin sign-in. Empty = `SUPPORT_EMAIL`. Alerts are also in the log and on the super admin Security page |
 | `ALLOWED_ORIGINS` | no | Other sites allowed to call this app from the browser (CORS), comma-separated. Empty = only the app's own domain (`APP_BASE_URL`), which is all Cell Vault needs |
 | `SUPERADMIN_ALLOWED_IPS` | no | The super admin console only from these IP addresses (comma-separated). Empty = from anywhere (2FA is still required) |
+| `TRUSTED_HOSTS` | recommended | Your domain(s), comma-separated (e.g. `cellvault.in,www.cellvault.in`). Requests with any other `Host` header get a 400. Add any host your platform's health check uses. Empty = any host (links in emails are still built from `APP_BASE_URL`) |
 | `DISABLE_HTTPS_REDIRECT` | no | `true` turns off the http → https redirect. Only for a server with no TLS in front of it |
 
 See `.env.example` for a complete local example. Check a server's settings with `flask --app app check-env`:

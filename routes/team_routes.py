@@ -3,6 +3,7 @@ from flask_login import login_required, current_user
 from models import User, CellLine
 from models import Role, Permission, UserPermission, Workspace, WorkspaceMember, Invitation, ActivityLog, TeamNotification
 from core.db import db
+from core.helpers import external_url
 from datetime import datetime, timedelta
 from werkzeug.security import generate_password_hash
 from flask_wtf import FlaskForm
@@ -120,7 +121,7 @@ def send_invitation_email(invitation):
     workspace = Workspace.query.get(invitation.workspace_id)
     inviter = User.query.get(invitation.inviter_id)
     role = Role.query.get(invitation.role_id)
-    invite_link = url_for('team.accept_invitation', token=invitation.token, _external=True)
+    invite_link = external_url('team.accept_invitation', token=invitation.token)
     return send_templated_email(
         f"{inviter.username} invited you to {workspace.name} on Cell Vault",
         invitation.email,
@@ -143,7 +144,7 @@ def send_member_welcome_email(user, workspace, added_by, temp_password=None):
         paragraphs += ["Sign in with your existing Cell Vault account to see it."]
     return send_templated_email(
         f"You've been added to {workspace.name} on Cell Vault", user.email, f"Welcome to {workspace.name}",
-        paragraphs, button=('Sign in to Cell Vault', url_for('login', _external=True)))
+        paragraphs, button=('Sign in to Cell Vault', external_url('login')))
 
 
 def create_default_roles():
@@ -763,7 +764,7 @@ def invite_user(workspace_id):
         db.session.add(invitation)
         db.session.commit()
 
-        link = url_for('team.accept_invitation', token=invitation.token, _external=True)
+        link = external_url('team.accept_invitation', token=invitation.token)
         if send_invitation_email(invitation):
             flash(f'Invitation sent to {invitation.email}.', 'success')
         else:
@@ -875,7 +876,7 @@ def add_member(workspace_id):
                       'They join once they accept it.', 'success')
             else:
                 flash('Invitation created, but the email could not be sent. Share this link with them: '
-                      + url_for('team.accept_invitation', token=invitation.token, _external=True), 'warning')
+                      + external_url('team.accept_invitation', token=invitation.token), 'warning')
             return redirect(url_for('team.workspace_detail', workspace_id=workspace_id))
 
         if not errors:

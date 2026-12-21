@@ -17,6 +17,7 @@ from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
 
 from core import razorpay
+from core.helpers import external_url
 from core.db import db
 from core.invoices import GSTIN_PATTERN, STATES, issue_invoice, render_pdf
 from core.offers import best_offer, usable_offers
@@ -465,7 +466,7 @@ def _send_receipt(user, payment):
              + (' It renews automatically; you can turn that off on the billing page.' if payment.razorpay_subscription_id else ''),
              f'Amount: {format_money(payment.currency, payment.amount)}{tax_line} for 1 {payment.period}.',
              f'Invoice {payment.invoice_number} · Payment ID {payment.razorpay_payment_id or "-"}'],
-            button=('Download invoice (PDF)', url_for('billing.invoice', payment_id=payment.id, _external=True)))
+            button=('Download invoice (PDF)', external_url('billing.invoice', payment_id=payment.id)))
     except Exception as e:  # a receipt that can't be sent must never undo the payment
         current_app.logger.warning('Receipt email failed for payment %s: %s', payment.id, e)
 

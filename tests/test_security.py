@@ -509,3 +509,52 @@ def test_debug_is_off_unless_explicitly_developing(app):
     from core import config
     assert not (config.IS_PRODUCTION and app.debug)
     assert app.config['DEBUG'] is False or not config.IS_PRODUCTION
+
+
+# ---------------------------------------------------------------------------
+# Found by the live attack run
+# ---------------------------------------------------------------------------
+
+def test_email_links_ignore_a_forged_host_header(client, helpers, app, monkeypatch):
+    """Failing sign-ins with Host: evil.example must not make the app email the victim a link to evil.example."""
+    import core.email_utils as eu
+    buttons = []
+    monkeypatch.setattr(eu, 'send_templated_email', lambda *a, **k: buttons.append(k.get('button')) or True)
+    app.config['APP_BASE_URL'] = 'https://cellvault.example'
+    try:
+        user = helpers.user()
+        for _ in range(security.LOCK_FAILURES):
+            client.post('/login', data={'email': user.email, 'password': 'wrong-password-1'},
+                        headers={'Host': 'evil.example', 'X-Forwarded-Host': 'evil.example'})
+    finally:
+        app.config['APP_BASE_URL'] = None
+    links = [b[1] for b in buttons if b]
+    assert links and all(link.startswith('https://cellvault.example/') for link in links), links
+
+
+def test_unknown_hosts_are_refused_when_trusted_hosts_is_set(client, app):
+    app.config['TRUSTED_HOSTS'] = ['cellvault.example']
+    try:
+        app.config['PROPAGATE_EXCEPTIONS'] = False      # handle it as production does (TESTING re-raises)
+        r = client.get('/login', headers={'Host': 'evil.example'})
+        assert r.status_code == 400
+        assert client.get('/login', headers={'Host': 'cellvault.example'}).status_code == 200
+    finally:
+        app.config['TRUSTED_HOSTS'] = None
+        app.config['PROPAGATE_EXCEPTIONS'] = None
+
+
+def test_odd_input_to_secret_checks_is_refused_not_a_crash(client, helpers):
+    from core.email_utils import save_otp
+    user = helpers.user()
+    save_otp(user.email, '123456', 'reset_password')
+    with client.session_transaction() as sess:
+        sess['email_for_reset'] = user.email
+    r = client.post('/reset-password', data={'otp': 'é١٢٣٤٥', 'password': 'Another-Pass-77', 'confirm_password': 'Another-Pass-77'})
+    assert r.status_code == 200 and b'Invalid or expired' in r.data
+    assert client.get('/tasks/culture-reminders?key=%C3%A9').status_code == 404
+    helpers.sign_in(client, user)
+    for sig in ('0' * 64, 'é' * 64, 12345, ['x']):        # Razorpay not configured, and junk signatures
+        r = client.post('/billing/verify', json={'razorpay_order_id': 'order_x', 'razorpay_payment_id': 'pay_x',
+                                                 'razorpay_signature': sig})
+        assert r.status_code == 400, sig

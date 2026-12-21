@@ -58,20 +58,26 @@ def _hmac(secret, message):
     return hmac.new(secret.encode(), message if isinstance(message, bytes) else message.encode(), hashlib.sha256).hexdigest()
 
 
+def _same(expected, given):
+    """Constant-time compare that never raises (compare_digest refuses non-ASCII str)."""
+    return hmac.compare_digest(expected.encode(), given.encode('utf-8', 'replace'))
+
+
 def payment_signature_ok(order_id, payment_id, signature):
     """Checks the signature Checkout returns after a successful payment."""
-    if not (order_id and payment_id and signature):
+    secret = current_app.config.get('RAZORPAY_KEY_SECRET')
+    if not (secret and order_id and payment_id and isinstance(signature, str)):
         return False
-    expected = _hmac(current_app.config['RAZORPAY_KEY_SECRET'], f'{order_id}|{payment_id}')
-    return hmac.compare_digest(expected, signature)
+    expected = _hmac(secret, f'{order_id}|{payment_id}')
+    return _same(expected, signature)
 
 
 def webhook_signature_ok(body, signature):
     """Checks X-Razorpay-Signature on a webhook delivery (signed with the webhook secret)."""
     secret = current_app.config.get('RAZORPAY_WEBHOOK_SECRET')
-    if not (secret and signature):
+    if not (secret and isinstance(signature, str)):
         return False
-    return hmac.compare_digest(_hmac(secret, body), signature)
+    return _same(_hmac(secret, body), signature)
 
 
 # ---- Subscriptions (auto-renewal) --------------------------------------------
@@ -99,7 +105,8 @@ def cancel_subscription(subscription_id):
 
 def subscription_signature_ok(payment_id, subscription_id, signature):
     """Checkout's signature for the first payment of a subscription: HMAC(payment_id|subscription_id)."""
-    if not (payment_id and subscription_id and signature):
+    secret = current_app.config.get('RAZORPAY_KEY_SECRET')
+    if not (secret and payment_id and subscription_id and isinstance(signature, str)):
         return False
-    expected = _hmac(current_app.config['RAZORPAY_KEY_SECRET'], f'{payment_id}|{subscription_id}')
-    return hmac.compare_digest(expected, signature)
+    expected = _hmac(secret, f'{payment_id}|{subscription_id}')
+    return _same(expected, signature)

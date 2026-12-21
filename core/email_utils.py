@@ -220,7 +220,7 @@ def verify_otp(email, otp, purpose='verification'):
         db.session.delete(rec)
         db.session.commit()
         return False
-    if not otp or not secrets.compare_digest(rec.otp.strip(), otp):
+    if not otp or not secrets.compare_digest(rec.otp.strip().encode(), otp.encode('utf-8', 'replace')):
         rec.attempts = (rec.attempts or 0) + 1
         if rec.attempts >= OTP_MAX_ATTEMPTS:
             db.session.delete(rec)

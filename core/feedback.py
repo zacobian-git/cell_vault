@@ -4,6 +4,7 @@ from datetime import datetime
 from flask import current_app, url_for
 
 from core.db import db
+from core.helpers import external_url
 from core.email_utils import send_templated_email
 from models import Feedback, TeamNotification
 
@@ -53,7 +54,7 @@ def _tell_team(fb, user):
         if fb.page:
             lines.append(f"Page: {fb.page}")
         send_templated_email(f"[Cell Vault feedback] {fb.subject}", to, 'New feedback', lines,
-                             button=('Open in the console', url_for('superadmin.feedback_list', _external=True)),
+                             button=('Open in the console', external_url('superadmin.feedback_list')),
                              footer='Sent to the SUPPORT_EMAIL address set for this Cell Vault server.')
     except Exception as e:  # the feedback is saved; a failed email must not lose it or show an error
         current_app.logger.warning('Could not email feedback %s: %s', fb.id, e)
@@ -79,5 +80,5 @@ def answer(actor, fb, status, reply):
     if 'reply' in changed and fb.user and fb.user.email:
         send_templated_email(f'Re: {fb.subject}', fb.user.email, 'We replied to your feedback',
                              [f'You wrote: "{fb.subject}"', reply],
-                             button=('See your feedback', url_for('support.feedback', _external=True)))
+                             button=('See your feedback', external_url('support.feedback')))
     return changed

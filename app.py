@@ -11,9 +11,10 @@ from wtforms import StringField, PasswordField, SubmitField, SelectField, TextAr
 from wtforms.validators import DataRequired, Email, Length, EqualTo, ValidationError, NumberRange, Optional, InputRequired
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
-from werkzeug.exceptions import HTTPException
+from werkzeug.exceptions import HTTPException, SecurityError
 from datetime import datetime, timedelta
 from core.forms import ResetPasswordForm, password_strength, password_problem
+from core.helpers import external_url
 from core.uploads import DOCUMENT_EXTENSIONS, document_problem, served_type
 from core.email_utils import generate_otp, send_otp_email, save_otp, verify_otp, otp_cooldown_left
 from core.ratelimit import too_many, client_ip
@@ -54,7 +55,7 @@ if not app.config['SESSION_COOKIE_SECURE'] and os.environ.get('FLASK_ENV') not i
     # Easy to miss on a VPS: without FLASK_ENV=production, login cookies are also sent over plain http
     app.logger.warning('FLASK_ENV is not "production": secure cookies and HSTS are off. Set FLASK_ENV=production in .env on a server.')
 # Render and Vercel terminate HTTPS at a proxy: trust its X-Forwarded-* headers so
-# url_for(..., _external=True) builds https:// links (invitations, emails).
+# url_for(..., _external=True) builds https:// links (emails use external_url and APP_BASE_URL when it is set).
 from werkzeug.middleware.proxy_fix import ProxyFix
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
@@ -259,6 +260,8 @@ _ERROR_TEXT = {
 @app.errorhandler(HTTPException)
 def handle_http_error(e):
     """Our own page (or JSON) for 4xx errors, instead of Werkzeug's plain one. 429 and 500 have their own handlers."""
+    if isinstance(e, SecurityError):
+        return e            # Host not in TRUSTED_HOSTS: no URL can be built for this request, so the plain 400
     if e.code == 429:
         return handle_too_many(e)
     if e.code not in _ERROR_TEXT:
@@ -1197,7 +1200,7 @@ def cell_line_detail(cell_line_id):
     documents = Document.query.filter_by(cell_line_id=cell_line_id).order_by(Document.upload_date.desc()).all()
     cultures = Culture.query.filter_by(cell_line_id=cell_line_id).order_by(Culture.start_date.desc()).all()
     stock = sum(b.vial_count or 0 for b in batches)
-    qr = _qr_svg(url_for('cell_line_detail', cell_line_id=cell_line_id, _external=True))
+    qr = _qr_svg(external_url('cell_line_detail', cell_line_id=cell_line_id))
     people = {l.user_id for l in usage_logs} | {d.user_id for d in documents} | {cell_line.user_id}
     growth = growth_summary(cultures) if has_feature(current_user, 'growth') else None
     from core.community import match_line, top_tips, profiles_for, author_label
@@ -2091,7 +2094,7 @@ def search():
 def culture_reminders_task():
     expected = app.config.get('CRON_SECRET')
     given = (request.headers.get('Authorization') or '').removeprefix('Bearer ').strip() or request.args.get('key', '')
-    if not expected or not secrets.compare_digest(given, expected):
+    if not expected or not secrets.compare_digest(given.encode('utf-8', 'replace'), expected.encode()):
         abort(404)                      # not configured, or not the cron: look like nothing is here
     from core.reminders import send_culture_reminders
     sent, failed = send_culture_reminders(lead_hours=request.args.get('lead_hours', type=float))

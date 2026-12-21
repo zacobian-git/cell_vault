@@ -11,6 +11,7 @@ from flask_login import login_required, current_user
 from markupsafe import Markup
 
 from core.db import db
+from core.helpers import external_url
 from core.helpers import (is_safe_redirect, workspace_user_ids_for, can_view_cell_line, vial_totals, usage_totals, last_myco_tests,
                           normalize_position, position_taken, box_size_of, remember_places, csv_response, can_act, can_delete_cell_line, LOW_STOCK_THRESHOLD, HIGH_PASSAGE,
                           document_path)
@@ -336,8 +337,8 @@ def vial_labels(cell_line_id):
         .order_by(StorageLocation.freezer_name, StorageLocation.rack_shelf_box, StorageLocation.vial_position).all()
     batch = Batch.query.filter_by(cell_line_id=cell_line_id).order_by(Batch.cryopreservation_date.desc().nullslast()).first()
     # Each stored vial gets its own code, so scanning it opens that exact tube; blank labels open the line
-    qr = _qr_svg(url_for('cell_line_detail', cell_line_id=cell_line_id, _external=True))
-    vial_qrs = {loc.id: _qr_svg(url_for('inventory.vial', location_id=loc.id, _external=True)) for loc in locations}
+    qr = _qr_svg(external_url('cell_line_detail', cell_line_id=cell_line_id))
+    vial_qrs = {loc.id: _qr_svg(external_url('inventory.vial', location_id=loc.id)) for loc in locations}
     blanks = max(0, min(request.args.get('blank', 0, type=int) or 0, 96))
     return render_template('cell_lines/labels.html', title=f'Labels · {cell_line.name}', cell_line=cell_line,
                            locations=locations, batch=batch, qr=qr, vial_qrs=vial_qrs, blanks=blanks,

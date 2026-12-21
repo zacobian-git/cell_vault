@@ -160,6 +160,9 @@ class Config:
     ALLOWED_ORIGINS = _allowed_origins()
     # The super admin console only from these IP addresses (comma-separated). Empty = from anywhere.
     SUPERADMIN_ALLOWED_IPS = tuple(ip.strip() for ip in (os.environ.get('SUPERADMIN_ALLOWED_IPS') or '').split(',') if ip.strip())
+    # Requests for any other Host get a 400 (comma-separated, e.g. cellvault.in,www.cellvault.in). Empty = any host,
+    # which is safe for links (emails use APP_BASE_URL) but lets a stray Host header reach the app.
+    TRUSTED_HOSTS = [h.strip().lower() for h in (os.environ.get('TRUSTED_HOSTS') or '').split(',') if h.strip()] or None
     # Where security alerts go (locked accounts, account guessing, super admin sign-ins). Empty = SUPPORT_EMAIL.
     SECURITY_ALERT_EMAIL = (os.environ.get('SECURITY_ALERT_EMAIL') or '').strip() or None
     ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'pdf', 'doc', 'docx'}
