@@ -99,7 +99,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
   const PUSH_KEY = {{ push_key|tojson }};
   const CSRF = {{ csrf_token()|tojson }};

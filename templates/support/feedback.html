@@ -88,7 +88,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (() => {
   const ta = document.getElementById('fb_message'), out = document.getElementById('fbCount');
   ta.addEventListener('input', () => { out.textContent = ta.value.length; });

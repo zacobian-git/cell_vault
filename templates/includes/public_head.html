@@ -20,8 +20,8 @@
 <meta name="twitter:description" content="{{ _og_description }}">
 <meta name="twitter:image" content="{{ _og_image }}">
 {%- if config.GA_MEASUREMENT_ID and not current_user.is_authenticated %}
-<script async src="https://www.googletagmanager.com/gtag/js?id={{ config.GA_MEASUREMENT_ID }}"></script>
-<script>
+<script nonce="{{ csp_nonce() }}" async src="https://www.googletagmanager.com/gtag/js?id={{ config.GA_MEASUREMENT_ID }}"></script>
+<script nonce="{{ csp_nonce() }}">
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());

@@ -17,7 +17,7 @@ from core.helpers import (normalize_position, box_key, box_sizes, clean_box_size
                           DEFAULT_BOX, MAX_BOX_ROWS, MAX_BOX_COLS, document_path)
 from models import StorageLocation, StorageBox, Batch, Document
 
-DOC_EXTENSIONS = {'pdf', 'png', 'jpg', 'jpeg', 'doc', 'docx'}
+from core.uploads import DOCUMENT_EXTENSIONS as DOC_EXTENSIONS, document_problem  # noqa: E402
 DOC_TYPES = (('mycoplasma', 'Mycoplasma test'), ('str_auth', 'STR authentication'),
              ('certificate', 'Supplier certificate'), ('other', 'Other'))
 ALL_INVENTORY_RIGHTS = dict(create_batch=True, edit_batch=True, delete_batch=True, create_storage=True,
@@ -274,6 +274,8 @@ def parse_inventory(form, files, owner_id, user_id, cell_line=None, can=None):
             fail('doc_file', 'You are not allowed to upload reports for this line.')
         elif ext not in DOC_EXTENSIONS:
             fail('doc_file', 'Upload a PDF, image or Word file.')
+        elif document_problem(upload):
+            fail('doc_file', document_problem(upload))
         elif doc_type not in dict(DOC_TYPES):
             fail('doc_type', 'Pick a report type.')
         else:

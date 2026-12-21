@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.2/css/all.min.css" integrity="sha384-blOohCVdhjmtROpu8+CfTnUWham9nkX7P7OZQMst+RUnhtoY/9qemFAkIKOYxDI3" crossorigin="anonymous">
   <style>
     :root {
       --paper: #F3F0E8; --paper-2: #EBE6DA; --card: #FBFAF6; --ink: #15191E; --ink-2: #424852; --ink-3: #7A7F86;
@@ -136,7 +136,7 @@
   {% block content %}{% endblock %}
 </main>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
   // Every console action asks first: <form data-confirm="...">
   document.addEventListener('submit', function (e) {
     var msg = e.target.getAttribute('data-confirm');

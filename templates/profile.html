@@ -234,7 +234,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
   var input = document.getElementById('photoInput');
   var btn = document.getElementById('avatarBtn');

@@ -371,7 +371,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 document.addEventListener('DOMContentLoaded', function () {
   // Weekly columns: one hue, rounded data ends on the baseline, peak + latest labelled, tooltip on hover/focus
   const box = document.getElementById('uchart');

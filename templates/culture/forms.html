@@ -266,7 +266,7 @@
 
 {% block scripts %}
 {% if form.next_observation is defined %}{{ sch.chips_script() }}{% endif %}
-<script>
+<script nonce="{{ csp_nonce() }}">
     document.addEventListener('DOMContentLoaded', function() {
         // For observation form - show/hide media composition based on media change checkbox
         const mediaChangeCheckbox = document.getElementById('media_change');

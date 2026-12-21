@@ -35,7 +35,7 @@
       <label class="mono text-muted small" for="blank">extra blanks</label>
       <input type="number" min="0" max="96" name="blank" id="blank" value="{{ blanks }}" class="form-control" style="width:80px">
       <button class="btn btn-outline-secondary btn-sm" type="submit">Update</button>
-      <button class="btn btn-primary" type="button" onclick="window.print()"><i class="fas fa-print"></i> Print</button>
+      <button class="btn btn-primary" type="button" data-print><i class="fas fa-print"></i> Print</button>
     </form>
   </div>
   {% if not locations and not blanks %}

@@ -42,7 +42,8 @@ class IsolatedClient(FlaskClient):
 @pytest.fixture
 def app():
     flask_app = app_module.app
-    flask_app.config.update(TESTING=True, WTF_CSRF_ENABLED=False, MAIL_SUPPRESS_SEND=True)
+    # SUPERADMIN_REQUIRE_2FA off: most console tests are not about two-factor (test_security.py turns it on)
+    flask_app.config.update(TESTING=True, WTF_CSRF_ENABLED=False, MAIL_SUPPRESS_SEND=True, SUPERADMIN_REQUIRE_2FA=False)
     flask_app.test_client_class = IsolatedClient
     with flask_app.app_context():
         db.drop_all()

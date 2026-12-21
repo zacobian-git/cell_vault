@@ -29,6 +29,9 @@ services:
         sync: false
       - key: MAIL_DEFAULT_SENDER
         sync: false
+      # ---- Security alerts (locked accounts, account guessing, super admin sign-ins)
+      - key: SECURITY_ALERT_EMAIL
+        sync: false
       # ---- Payments via Razorpay (sync: false = asked for on first deploy)
       - key: RAZORPAY_KEY_ID
         sync: false

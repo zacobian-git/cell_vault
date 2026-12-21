@@ -22,9 +22,10 @@
   <img src="/static/icons/icon-192.png" alt="">
   <h1>You are offline</h1>
   <p>Cell Vault needs an internet connection to show your lab's cell lines and vials. Check your Wi-Fi or mobile data and try again.</p>
-  <button type="button" onclick="location.reload()">Try again</button>
+  <button type="button" id="retry">Try again</button>
   <small>For your lab's privacy, no records are stored on this phone.</small>
 </main>
-<script>window.addEventListener('online', function () { location.reload(); });</script>
+<script nonce="{{ csp_nonce() }}">window.addEventListener('online', function () { location.reload(); });
+document.getElementById('retry').addEventListener('click', function () { location.reload(); });</script>
 </body>
 </html>

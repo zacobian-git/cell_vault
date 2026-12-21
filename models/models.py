@@ -973,3 +973,26 @@ class PushSubscription(db.Model):
     @staticmethod
     def hash_endpoint(endpoint):
         return hashlib.sha256((endpoint or '').encode()).hexdigest()
+
+
+class SecurityEvent(db.Model):
+    """Sign-ins, failed sign-ins, password changes and the alerts sent about them (core/security.py).
+
+    Counting these rows is also how sign-in attempts are limited, so the limit holds across every worker and
+    serverless instance. The email is kept even when no account has it, to spot guessing against many addresses."""
+    __tablename__ = 'security_event'
+    __table_args__ = (db.Index('ix_security_event_kind_created', 'kind', 'created_at'),)
+
+    id         = db.Column(db.Integer, primary_key=True)
+    kind       = db.Column(db.String(40), nullable=False)      # see core/security.py EVENT_LABELS
+    user_id    = db.Column(db.Integer, db.ForeignKey('user.id', ondelete='CASCADE'), nullable=True, index=True)
+    email      = db.Column(db.String(120), nullable=True, index=True)
+    ip_address = db.Column(db.String(45), nullable=True, index=True)
+    user_agent = db.Column(db.String(255), nullable=True)
+    detail     = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    user = db.relationship('User', foreign_keys=[user_id])
+
+    def __repr__(self):
+        return f"<SecurityEvent {self.kind} user={self.user_id} ip={self.ip_address}>"

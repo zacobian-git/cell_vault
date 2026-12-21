@@ -138,7 +138,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 document.querySelectorAll('.btn-confirm').forEach(function (btn) {
   var original = btn.innerHTML;
   btn.addEventListener('click', function (e) {

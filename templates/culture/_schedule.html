@@ -35,7 +35,7 @@
 {% endmacro %}
 
 {% macro chips_script() %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 document.querySelectorAll('.dt-chips').forEach(box => {
     const input = document.getElementById(box.dataset.target);
     const from = box.dataset.from && document.getElementById(box.dataset.from);

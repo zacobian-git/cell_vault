@@ -1,5 +1,6 @@
 import os
 import re
+from datetime import timedelta
 
 
 def _bool_env(name, default=False):
@@ -66,6 +67,61 @@ def _upload_folder():
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'static', 'uploads')
 
 
+def _origin(url):
+    """'https://app.example.com' from any URL on that site (scheme + host + port), or None."""
+    m = re.match(r'^(https?://[^/?#\s]+)', (url or '').strip())
+    return m.group(1).lower() if m else None
+
+
+def _allowed_origins():
+    """Sites allowed to read this app's responses from their own pages (CORS). ALLOWED_ORIGINS is a
+    comma-separated list; empty = only the app's own domain (APP_BASE_URL), which is what a single-site app needs."""
+    listed = [o for o in (_origin(x) for x in (os.environ.get('ALLOWED_ORIGINS') or '').split(',')) if o]
+    own = _origin(os.environ.get('APP_BASE_URL') or os.environ.get('RENDER_EXTERNAL_URL') or '')
+    return tuple(dict.fromkeys(listed or ([own] if own else [])))
+
+
+PLACEHOLDER_SECRETS = ('change-me', 'your_secret', 'your-secret', 'dev_key_for_cell_vault', 'secret', 'changeme')
+
+
+def check_environment(config, production=IS_PRODUCTION):
+    """Problems with the settings, as (level, message): 'error' stops a production start, 'warning' is logged.
+    Also shown by `flask --app app check-env`."""
+    problems = []
+    key = config.get('SECRET_KEY') or ''
+    if production and (len(key) < 32 or any(p in key.lower() for p in PLACEHOLDER_SECRETS)):
+        problems.append(('error', 'SECRET_KEY must be a long random value (32+ characters) in production. Make one with: '
+                                  'python -c "import secrets; print(secrets.token_hex(32))"'))
+    db_url = config.get('SQLALCHEMY_DATABASE_URI') or ''
+    if production and not db_url:
+        problems.append(('error', 'DATABASE_URL is not set.'))
+    elif production and db_url.startswith('sqlite'):
+        problems.append(('warning', 'DATABASE_URL points to SQLite; use PostgreSQL in production.'))
+    if production and config.get('DEBUG'):
+        problems.append(('error', 'Debug mode is on in production. Remove FLASK_DEBUG and set FLASK_ENV=production.'))
+    if production and not config.get('SESSION_COOKIE_SECURE'):
+        problems.append(('error', 'Secure cookies are off in production.'))
+    if config.get('RAZORPAY_KEY_ID') and not config.get('RAZORPAY_KEY_SECRET'):
+        problems.append(('error', 'RAZORPAY_KEY_ID is set without RAZORPAY_KEY_SECRET.'))
+    if config.get('RAZORPAY_KEY_ID') and not config.get('RAZORPAY_WEBHOOK_SECRET'):
+        problems.append(('warning', 'RAZORPAY_WEBHOOK_SECRET is empty, so every Razorpay webhook is refused. Payments '
+                                    'still unlock through the browser, but not if it closes before returning.'))
+    if production and (config.get('RAZORPAY_KEY_ID') or '').startswith('rzp_test_'):
+        problems.append(('warning', 'Razorpay test keys are in use in production: no real money is collected.'))
+    cron = config.get('CRON_SECRET') or ''
+    if cron and len(cron) < 24:
+        problems.append(('warning', 'CRON_SECRET is short; use 24+ random characters.'))
+    if bool(config.get('VAPID_PUBLIC_KEY')) != bool(config.get('VAPID_PRIVATE_KEY')):
+        problems.append(('warning', 'Set both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY, or neither.'))
+    if production and not (config.get('SECURITY_ALERT_EMAIL') or config.get('SUPPORT_EMAIL')):
+        problems.append(('warning', 'SECURITY_ALERT_EMAIL is empty: security alerts (locked accounts, account guessing, '
+                                    'super admin sign-ins) only go to the log and the super admin console.'))
+    if production and not config.get('APP_BASE_URL'):
+        problems.append(('warning', 'APP_BASE_URL is empty: CORS allows no other origin, and links in emails sent '
+                                    'outside a request have no host.'))
+    return problems
+
+
 def _ga_measurement_id():
     """Google Analytics 4 measurement id (G-XXXXXXX); anything else turns analytics off."""
     value = (os.environ.get('GA_MEASUREMENT_ID') or '').strip().upper()
@@ -85,12 +141,27 @@ class Config:
     UPLOAD_FOLDER = _upload_folder()
     MAX_CONTENT_LENGTH = 16 * 1024 * 1024        # largest upload accepted (16 MB)
 
-    # Cookies only over HTTPS in production
+    # Cookies: only over HTTPS in production, never readable by page scripts, not sent on cross-site
+    # form posts. The __Host- prefix makes the browser refuse a session cookie set by a subdomain or over http.
+    SESSION_COOKIE_NAME = '__Host-session' if IS_PRODUCTION else 'session'
     SESSION_COOKIE_SECURE = IS_PRODUCTION
-    REMEMBER_COOKIE_SECURE = IS_PRODUCTION
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = 'Lax'
+    PERMANENT_SESSION_LIFETIME = timedelta(hours=12)
+    REMEMBER_COOKIE_NAME = '__Host-remember' if IS_PRODUCTION else 'remember_token'
+    REMEMBER_COOKIE_SECURE = IS_PRODUCTION
+    REMEMBER_COOKIE_HTTPONLY = True
+    REMEMBER_COOKIE_SAMESITE = 'Lax'
+    REMEMBER_COOKIE_DURATION = timedelta(days=30)       # Flask-Login's default is a whole year
     PREFERRED_URL_SCHEME = 'https' if IS_PRODUCTION else 'http'
+    # Plain-http requests are redirected to https (the proxy in front terminates TLS and says so in X-Forwarded-Proto)
+    FORCE_HTTPS = IS_PRODUCTION and not _bool_env('DISABLE_HTTPS_REDIRECT', False)
+    # Sites allowed to call this app from the browser (CORS); default only its own domain
+    ALLOWED_ORIGINS = _allowed_origins()
+    # The super admin console only from these IP addresses (comma-separated). Empty = from anywhere.
+    SUPERADMIN_ALLOWED_IPS = tuple(ip.strip() for ip in (os.environ.get('SUPERADMIN_ALLOWED_IPS') or '').split(',') if ip.strip())
+    # Where security alerts go (locked accounts, account guessing, super admin sign-ins). Empty = SUPPORT_EMAIL.
+    SECURITY_ALERT_EMAIL = (os.environ.get('SECURITY_ALERT_EMAIL') or '').strip() or None
     ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'pdf', 'doc', 'docx'}
 
     # ---- Outgoing email (SMTP) -------------------------------------------

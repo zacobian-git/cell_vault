@@ -14,6 +14,7 @@ from werkzeug.utils import secure_filename
 from werkzeug.exceptions import HTTPException
 from datetime import datetime, timedelta
 from core.forms import ResetPasswordForm, password_strength, password_problem
+from core.uploads import DOCUMENT_EXTENSIONS, document_problem, served_type
 from core.email_utils import generate_otp, send_otp_email, save_otp, verify_otp, otp_cooldown_left
 from core.ratelimit import too_many, client_ip
 from core import totp
@@ -21,7 +22,8 @@ from core.superadmin import (ActionError, IMPERSONATOR_KEY, audit, block_reason,
                              stop_impersonation)
 from core.enforcement import enforce_account_state, clear_auth_session, PASSWORD_RESET_MESSAGE
 from core.db import db
-from core.config import Config
+from core.config import Config, IS_PRODUCTION, check_environment
+from core import security
 from core.growth import growth_summary, format_cells
 from core.freezers import alerts_for as freezer_alerts
 from core.lineage import (RELATIONS, RELATION_SHORT, parent_choices, current_parent, read_parent_form, apply_parent,
@@ -44,6 +46,10 @@ import click
 # Initialize Flask app
 app = Flask(__name__)
 app.config.from_object(Config)
+for _level, _problem in check_environment(app.config):
+    if _level == 'error':
+        raise RuntimeError(f'Refusing to start: {_problem}')
+    app.logger.warning('Configuration: %s', _problem)
 if not app.config['SESSION_COOKIE_SECURE'] and os.environ.get('FLASK_ENV') not in ('development', 'testing'):
     # Easy to miss on a VPS: without FLASK_ENV=production, login cookies are also sent over plain http
     app.logger.warning('FLASK_ENV is not "production": secure cookies and HSTS are off. Set FLASK_ENV=production in .env on a server.')
@@ -51,6 +57,9 @@ if not app.config['SESSION_COOKIE_SECURE'] and os.environ.get('FLASK_ENV') not i
 # url_for(..., _external=True) builds https:// links (invitations, emails).
 from werkzeug.middleware.proxy_fix import ProxyFix
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
+# Before anything else: plain http goes to https in production
+app.before_request(security.force_https)
 
 # Initialize extensions
 db.init_app(app)
@@ -89,6 +98,7 @@ app.context_processor(plan_context)
 app.add_template_filter(format_cells, 'cells')
 app.context_processor(platform_context)          # PLAN_PRICES, PLAN_INFO, announcement, ...
 app.context_processor(inject_notification_data)
+app.jinja_env.globals['csp_nonce'] = security.csp_nonce
 
 try:
     os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
@@ -288,13 +298,9 @@ app.before_request(enforce_account_state)
 
 @app.after_request
 def security_headers(response):
-    response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
-    response.headers.setdefault('Content-Security-Policy', "frame-ancestors 'self'")
-    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
-    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
-    if app.config.get('SESSION_COOKIE_SECURE'):
-        response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
-    return response
+    """CSP with a per-request nonce, HSTS and the other hardening headers, and CORS for allowed origins only
+    (core/security.py)."""
+    return security.cors(security.security_headers(response))
 
 
 @login_manager.user_loader
@@ -415,9 +421,15 @@ class DocumentForm(FlaskForm):
         ('certificate', 'Certificate'),
         ('other', 'Other')
     ], validators=[DataRequired()])
-    file = FileField('Upload File', validators=[FileAllowed(['pdf', 'jpg', 'png', 'doc', 'docx'])])
-    description = TextAreaField('Description')
+    file = FileField('Upload File', validators=[FileAllowed(sorted(DOCUMENT_EXTENSIONS))])
+    description = TextAreaField('Description', validators=[Length(max=5000)])
     submit = SubmitField('Upload Document')
+
+    def validate_file(self, field):
+        if field.data and getattr(field.data, 'filename', ''):
+            problem = document_problem(field.data)
+            if problem:
+                raise ValidationError(problem)
 
 class UsageLogForm(FlaskForm):
     purpose = TextAreaField('Purpose of Use', validators=[DataRequired()])
@@ -589,9 +601,11 @@ def change_password():
     elif new_password != confirm_password:
         flash('New passwords do not match.', 'danger')
     else:
-        current_user.password = generate_password_hash(new_password)
+        user = current_user._get_current_object()     # the real User: login_user() with the proxy itself recurses
+        user.password = generate_password_hash(new_password)
         db.session.commit()
-        login_user(current_user)        # new session id for this browser; every other session is signed out
+        login_user(user)                # new session id for this browser; every other session is signed out
+        security.password_changed(user, 'changed')
         flash('Password changed. Any other devices signed in to your account have been signed out.', 'success')
     return redirect(url_for('profile'))
 
@@ -679,13 +693,24 @@ def login():
     
     form = LoginForm()
     if form.validate_on_submit():
-        if too_many('login-ip', client_ip(), 30, 900) or too_many('login-email', _norm_email(form.email.data), 10, 900):
+        email = _norm_email(form.email.data)
+        if too_many('login-ip', client_ip(), 30, 900) or too_many('login-email', email, 10, 900):
             abort(429)
-        user = _user_by_email(form.email.data)
+        user = _user_by_email(email)
+        if security.login_locked(email):         # counted in the database, so it holds across every worker
+            security.login_refused(email, user)
+            flash(f'Too many failed sign-ins. Wait {security.LOCK_WINDOW.seconds // 60} minutes and try again, '
+                  'or reset your password.', 'danger')
+            return render_template('login.html', title='Login', form=form), 429
         if user and user.must_reset_password:
+            # An admin replaced the password with a random one, so nobody can know it: say what to do
             flash(PASSWORD_RESET_MESSAGE, 'warning')
             return redirect(url_for('forgot_password'))
-        if user and check_password_hash(user.password, form.password.data):
+        # Hash the password even when there is no such account, so the answer takes as long either way
+        password_ok = check_password_hash(user.password if user else _DUMMY_HASH, form.password.data) and user is not None
+        if not password_ok:
+            security.login_failed(email, user)
+        if password_ok:
             blocked = block_reason(user)
             if blocked:
                 flash(blocked, 'danger')
@@ -719,6 +744,7 @@ def login():
             login_user(user, remember=form.remember.data)
             user.last_login_at = datetime.utcnow()
             db.session.commit()
+            security.login_succeeded(user)
             
             # Check if profile is complete
             if not user.full_name or not user.company or not user.designation:
@@ -732,14 +758,16 @@ def login():
 
 
 PENDING_2FA_SECONDS = 300
+_DUMMY_HASH = generate_password_hash('no account has this password')
 
 
 def _finish_super_admin_login(user, remember, with_2fa):
     clear_auth_session()
-    login_user(user, remember=remember)
+    login_user(user, remember=False)        # the console never stays signed in after the browser closes
     user.last_login_at = datetime.utcnow()
     audit('superadmin_login', 'user', user.id, actor=user, two_factor=with_2fa)
     db.session.commit()
+    security.login_succeeded(user)
     return redirect(url_for('superadmin.dashboard'))
 
 
@@ -760,6 +788,7 @@ def login_2fa():
             abort(429)
         if totp.verify(user.totp_secret, request.form.get('code')):
             return _finish_super_admin_login(user, remember=pending.get('remember', False), with_2fa=True)
+        security.two_factor_failed(user)
         flash('That code is not right. Use the newest code from your authenticator app.', 'danger')
     return render_template('login_2fa.html', title='Two-factor authentication')
 
@@ -794,6 +823,14 @@ def verify_email():
 
         if verify_otp(email, otp, 'verification'):
             user = _user_by_email(email)
+            if user and (user.is_super_admin or block_reason(user)):
+                # Never a shortcut past two-factor or a ban: confirm the address, then sign in normally
+                user.is_email_verified = True
+                user.email_verified_at = datetime.utcnow()
+                db.session.commit()
+                session.pop('email_for_verification', None)
+                flash('Email verified. Please sign in.', 'success')
+                return redirect(url_for('login'))
             if user:
                 user.is_email_verified = True
                 user.email_verified_at = datetime.utcnow()
@@ -885,6 +922,7 @@ def reset_password():
                 user.password = hashed_password
                 user.must_reset_password = False
                 db.session.commit()
+                security.password_changed(user, 'reset')
                 
                 # Clear the session
                 session.pop('email_for_reset', None)
@@ -1469,7 +1507,14 @@ def uploaded_file(filename):
         flash('You do not have permission to access this file.', 'danger')
         return redirect(url_for('dashboard'))
     path = document_path(document.file_path)
-    return send_from_directory(os.path.dirname(path), os.path.basename(path))
+    mimetype, inline = served_type(document.file_path)
+    # PDFs and images open in the browser, anything else downloads. The type comes from our own list, never
+    # from the upload, and the sandbox CSP keeps any script inside a file from running as this site.
+    response = send_from_directory(os.path.dirname(path), os.path.basename(path), mimetype=mimetype,
+                                   as_attachment=not inline, download_name=os.path.basename(path).split('_', 1)[-1])
+    response.headers['Content-Security-Policy'] = "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
 
 @app.route('/cell_line/<int:cell_line_id>/usage/new', methods=['GET', 'POST'])
 @login_required
@@ -2157,6 +2202,20 @@ def create_superadmin_command(email):
         raise click.ClickException(str(e))
     click.echo(f'Super admin {user.email} created (username {user.username}). Sign in at /login, then open '
                f'/superadmin/security to turn on two-factor authentication.')
+
+
+@app.cli.command('check-env')
+def check_env_command():
+    """Check the environment variables:  flask --app app check-env  (exit code 1 if something must be fixed)."""
+    problems = check_environment(app.config, production=True)
+    for level, message in problems:
+        click.echo(f'{level.upper():8} {message}')
+    if not problems:
+        click.echo('OK: no problems found.')
+    click.echo(f'Running as production: {IS_PRODUCTION}. HTTPS redirect: {app.config["FORCE_HTTPS"]}. '
+               f'Debug: {app.debug}. CORS origins: {", ".join(app.config["ALLOWED_ORIGINS"]) or "none (same site only)"}.')
+    if any(level == 'error' for level, _ in problems):
+        raise SystemExit(1)
 
 
 @app.cli.command('set-plan')

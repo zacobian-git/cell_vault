@@ -702,7 +702,7 @@ a.tools-item:hover,a.tools-item:focus-visible{background:var(--teal-soft)}
   </div>
 </footer>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
 (() => {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const $ = (s, r = document) => r.querySelector(s);

@@ -51,7 +51,7 @@
 {% endmacro %}
 
 {% macro scripts() %}
-<script>
+<script nonce="{{ csp_nonce() }}">
   // Show reading times in the reader's own time zone, and send that zone with new readings
   document.querySelectorAll('time[data-utc]').forEach(t => {
     const d = new Date(t.dataset.utc);

@@ -78,7 +78,7 @@
             <td class="d-none d-sm-table-cell">{{ r.note or '' }}</td>
             <td class="text-end">
               {% if r.user_id == current_user.id or can_manage %}
-              <form method="post" action="{{ url_for('freezers.delete_reading', reading_id=r.id) }}" onsubmit="return confirm('Delete this reading?')">
+              <form method="post" action="{{ url_for('freezers.delete_reading', reading_id=r.id) }}" data-confirm="Delete this reading?">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button class="btn btn-sm btn-link text-muted p-0" type="submit" aria-label="Delete reading"><i class="fas fa-trash-can"></i></button>
               </form>
@@ -127,7 +127,7 @@
       </div>
     </section>
     {% if can_manage %}
-    <form method="post" action="{{ url_for('freezers.delete', unit_id=unit.id) }}" onsubmit="return confirm('Remove {{ unit.freezer_name|e }} and all its readings from the log?')">
+    <form method="post" action="{{ url_for('freezers.delete', unit_id=unit.id) }}" data-confirm="Remove {{ unit.freezer_name|e }} and all its readings from the log?">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn btn-link text-danger btn-sm p-0" type="submit"><i class="fas fa-trash-can"></i> Remove from the log</button>
     </form>
@@ -139,7 +139,7 @@
 {% block scripts %}
 {{ fz.scripts() }}
 {% if chart.temp or chart.ln2 %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
   const d = {{ chart|tojson }};
   const css = getComputedStyle(document.documentElement);

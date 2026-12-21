@@ -102,7 +102,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (() => {
   const dz = document.getElementById('dropzone'), input = document.getElementById('file'), name = document.getElementById('fileName');
   const dry = document.getElementById('dry_run'), btn = document.getElementById('importBtn');

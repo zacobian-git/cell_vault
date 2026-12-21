@@ -294,8 +294,13 @@ def razorpay_webhook():
         return jsonify(ok=True, ignored='unknown order')        # not ours (or a subscription charge)
 
     if kind in ('payment.captured', 'order.paid'):
-        if entity and (entity.get('amount') != payment.amount or (entity.get('currency') or '').upper() != payment.currency):
-            current_app.logger.error('Webhook amount mismatch on %s: %s', order_id, entity)
+        # The amount must be the one we priced on the server, from the payment or else the order entity.
+        # Without either there is nothing to check, so nothing is unlocked.
+        order = (payload.get('order') or {}).get('entity') or {}
+        paid = entity.get('amount') if entity else order.get('amount_paid')
+        currency = (entity or order).get('currency') or ''
+        if paid != payment.amount or currency.upper() != payment.currency:
+            current_app.logger.error('Webhook amount mismatch on %s: %s', order_id, entity or order)
             return jsonify(error='amount mismatch'), 400
         activate(payment, entity.get('id'))
     elif kind == 'payment.failed' and payment.status != 'paid':

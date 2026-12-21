@@ -218,7 +218,7 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
       <button class="btn btn-ghost" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More actions"><i class="fas fa-ellipsis"></i></button>
       <ul class="dropdown-menu dropdown-menu-end">
         <li><a class="dropdown-item" href="{{ url_for('inventory.vial_labels', cell_line_id=cell_line.id) }}"><i class="fas fa-qrcode me-2"></i>Print vial labels</a></li>
-        <li><a class="dropdown-item" href="#" onclick="window.print();return false;"><i class="fas fa-print me-2"></i>Print this record</a></li>
+        <li><a class="dropdown-item" href="#" data-print><i class="fas fa-print me-2"></i>Print this record</a></li>
         {% if can.delete_cell_line %}
         <li><hr class="dropdown-divider"></li>
         <li><button type="button" class="dropdown-item text-danger" data-bs-toggle="modal" data-bs-target="#deleteModal"><i class="fas fa-trash-can me-2"></i>Delete cell line…</button></li>
@@ -641,7 +641,7 @@ dl.cl-dl > :nth-last-child(-n+2) { border-bottom: 0; }
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 document.addEventListener('DOMContentLoaded', function () {
   // Open the tab named in the URL (#inventory, #usage…) so redirects land in the right place
   function show(id) {

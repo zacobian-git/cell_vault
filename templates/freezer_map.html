@@ -32,7 +32,7 @@
       ('freezer', freezer_options, current_freezer, 'All freezers'),
       ('rack', rack_options, current_rack, 'All racks'),
       ('box', box_options, current_box, 'All boxes')] %}
-  <select class="form-select" name="{{ name }}" onchange="this.form.submit()" aria-label="{{ all_label }}">
+  <select class="form-select" name="{{ name }}" data-autosubmit aria-label="{{ all_label }}">
     <option value="">{{ all_label }}</option>
     {% for o in opts %}<option value="{{ o }}" {% if cur == o %}selected{% endif %}>{{ o|replace('_', ' ') if name == 'contamination' else o }}</option>{% endfor %}
   </select>
@@ -205,8 +205,8 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="{{ url_for('static', filename='js/place_picker.js') }}"></script>
-<script>
+<script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/place_picker.js') }}"></script>
+<script nonce="{{ csp_nonce() }}">
 (() => {
   document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => new bootstrap.Tooltip(el, { container: 'body' }));
   // gentle tilt that follows the pointer

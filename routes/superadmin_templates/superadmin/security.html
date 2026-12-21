@@ -16,7 +16,7 @@
       <button class="btn ghost-danger" type="submit">Turn off 2FA</button>
     </form>
   {% else %}
-    <p><span class="chip warn">Off</span> Strongly recommended for super admin accounts.</p>
+    <p><span class="chip warn">Off</span> Required: the rest of the console opens once it is on.</p>
     <ol style="padding-left:18px">
       <li>Scan this code with your authenticator app.</li>
       <li>Enter the 6-digit code it shows to confirm.</li>
@@ -31,5 +31,24 @@
       <button class="btn primary" type="submit">Turn on 2FA</button>
     </form>
   {% endif %}
+</section>
+
+<span class="eyebrow" style="margin-top:28px;display:block">Whole platform</span>
+<h2>Sign-in alerts, last 30 days</h2>
+<p class="sub">{{ failed_today }} failed sign-in{{ '' if failed_today == 1 else 's' }} in the last 24 hours.
+  {% if alert_email %}Locked accounts, account guessing and super admin sign-ins are emailed to {{ alert_email }}.
+  {% else %}Set SECURITY_ALERT_EMAIL to get locked accounts, account guessing and super admin sign-ins by email.{% endif %}</p>
+<section class="panel">
+  {% if events %}
+  <table class="table">
+    <thead><tr><th>When (UTC)</th><th>What</th><th>Account</th><th>IP address</th><th>Detail</th></tr></thead>
+    <tbody>
+    {% for e in events %}
+      <tr><td class="mono">{{ e.created_at.strftime('%d %b %H:%M') }}</td><td>{{ event_labels.get(e.kind, e.kind) }}</td>
+        <td>{{ e.email or '—' }}</td><td class="mono">{{ e.ip_address or '—' }}</td><td class="muted">{{ e.detail or '' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">Nothing unusual.</p>{% endif %}
 </section>
 {% endblock %}

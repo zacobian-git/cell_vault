@@ -5,7 +5,7 @@ which does the work and writes the audit log.
 """
 from datetime import datetime, timedelta
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user
 from markupsafe import Markup
 
@@ -19,7 +19,7 @@ from core.platform_admin import (ANNOUNCEMENT_LEVELS, create_offer, end_offer, m
                                  set_user_features, user_overrides, verify_email)
 from core.platform_settings import setting
 from core.platform_stats import DEFAULT_RANGE, ENDING_SOON_DAYS, RANGES, overview
-from core.ratelimit import too_many
+from core.ratelimit import client_ip, too_many
 from core.superadmin import (AUDIT_ACTIONS, ActionError, audit, audit_query, ban_user, cancel_subscription, change_plan,
                              dashboard_stats, delete_workspace, extend_subscription, force_password_reset,
                              impersonator, inventory_counts, is_super_admin, member_counts, org_query, org_user_ids,
@@ -33,13 +33,29 @@ superadmin_bp = Blueprint('superadmin', __name__, url_prefix='/superadmin', temp
 PER_PAGE = 25
 # Reachable while logged in as someone else (the session's user is then not a super admin)
 OPEN_ENDPOINTS = {'superadmin.stop_impersonating'}
+# All a super admin without two-factor authentication can open
+TWO_FACTOR_SETUP = {'superadmin.security'}
 
 
 @superadmin_bp.before_request
 def _only_super_admins():
-    """Second lock on the whole blueprint, in case a route ever misses its decorator."""
-    if request.endpoint not in OPEN_ENDPOINTS and not is_super_admin():
+    """Second lock on the whole blueprint, in case a route ever misses its decorator. Also: only from the
+    allowed IP addresses when SUPERADMIN_ALLOWED_IPS is set, and nothing but the Security page until the
+    super admin has turned on two-factor authentication."""
+    if request.endpoint in OPEN_ENDPOINTS:
+        return None
+    if not is_super_admin():
         abort(404)
+    allowed = current_app.config.get('SUPERADMIN_ALLOWED_IPS')
+    if allowed and client_ip() not in allowed:
+        current_app.logger.warning('SECURITY: super admin %s refused from %s (not in SUPERADMIN_ALLOWED_IPS)',
+                                   current_user.id, client_ip())
+        abort(404)
+    if (current_app.config.get('SUPERADMIN_REQUIRE_2FA', True) and not current_user.totp_secret
+            and request.endpoint not in TWO_FACTOR_SETUP):
+        flash('Turn on two-factor authentication before using the console.', 'warning')
+        return redirect(url_for('superadmin.security'))
+    return None
 
 
 @superadmin_bp.context_processor
@@ -541,7 +557,7 @@ def audit_log():
 def security():
     from routes.inventory_routes import _qr_svg
     if current_user.totp_secret:
-        return render_template('superadmin/security.html', enabled=True)
+        return render_template('superadmin/security.html', enabled=True, **_security_events())
     secret = session.get('totp_setup_secret') or totp.new_secret()
     session['totp_setup_secret'] = secret
     if request.method == 'POST':
@@ -556,7 +572,22 @@ def security():
             return redirect(url_for('superadmin.security'))
         flash('That code did not match. Check the time on your phone and try the newest code.', 'danger')
     uri = totp.provisioning_uri(secret, current_user.email)
-    return render_template('superadmin/security.html', enabled=False, secret=secret, qr=Markup(_qr_svg(uri)))
+    return render_template('superadmin/security.html', enabled=False, secret=secret, qr=Markup(_qr_svg(uri)),
+                           **_security_events())
+
+
+def _security_events():
+    """The notable sign-in events of the last 30 days (failures, locks, new devices, guessing), newest first."""
+    from core.security import EVENT_LABELS, NOTABLE
+    from models import SecurityEvent
+    since = datetime.utcnow() - timedelta(days=30)
+    events = (SecurityEvent.query.filter(SecurityEvent.kind.in_(NOTABLE), SecurityEvent.created_at >= since)
+              .order_by(SecurityEvent.created_at.desc()).limit(100).all())
+    day = datetime.utcnow() - timedelta(days=1)
+    return {'events': events, 'event_labels': EVENT_LABELS,
+            'failed_today': SecurityEvent.query.filter(SecurityEvent.kind == 'login_failed',
+                                                       SecurityEvent.created_at >= day).count(),
+            'alert_email': current_app.config.get('SECURITY_ALERT_EMAIL') or current_app.config.get('SUPPORT_EMAIL')}
 
 
 @superadmin_bp.route('/security/disable', methods=['POST'])

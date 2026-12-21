@@ -48,8 +48,29 @@ Render's blueprint generates `SECRET_KEY` and the salt for you.
 | `APP_BASE_URL` | no | Public URL, used for links in emails sent outside a request |
 | `CRON_SECRET` | for reminders | Random string. Lets a cron call `/tasks/culture-reminders` to email culture observation reminders (see below) |
 | `SUPPORT_EMAIL` | no | Inbox that gets an email for each new message from the Feedback page. Feedback is always kept in the super admin console (Feedback tab) |
+| `SECURITY_ALERT_EMAIL` | recommended | Inbox for security alerts: locked accounts, one IP guessing many accounts, wrong 2FA codes, every super admin sign-in. Empty = `SUPPORT_EMAIL`. Alerts are also in the log and on the super admin Security page |
+| `ALLOWED_ORIGINS` | no | Other sites allowed to call this app from the browser (CORS), comma-separated. Empty = only the app's own domain (`APP_BASE_URL`), which is all Cell Vault needs |
+| `SUPERADMIN_ALLOWED_IPS` | no | The super admin console only from these IP addresses (comma-separated). Empty = from anywhere (2FA is still required) |
+| `DISABLE_HTTPS_REDIRECT` | no | `true` turns off the http → https redirect. Only for a server with no TLS in front of it |
 
-See `.env.example` for a complete local example.
+See `.env.example` for a complete local example. Check a server's settings with `flask --app app check-env`:
+in production the app refuses to start with a weak `SECRET_KEY`, without `DATABASE_URL`, or with debug mode on.
+
+## Security notes
+
+- **HTTPS.** In production every plain-http request is redirected to https and HSTS is sent. Behind your own
+  nginx, the proxy must pass the scheme, or the redirect loops:
+  `proxy_set_header X-Forwarded-Proto $scheme;` and `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`
+  (Render and Vercel already do this). Serve only `static/` from nginx (`location /static/ { alias /var/www/cell_vault/static/; }`),
+  never the project folder itself, or `.env` and the code become downloadable.
+- **Super admins** must turn on two-factor authentication before the console opens, and are never remembered after
+  the browser closes.
+- **Sign-in protection.** 10 failed sign-ins for an address within 15 minutes lock it for the rest of that window
+  (a password reset by email code lifts the lock); 30 failures from one IP block that IP. This is counted in the
+  database, so it holds across every worker. Users get an email for a sign-in from a new device, a locked
+  account and every password change.
+- **Cookies** are `Secure`, `HttpOnly` and `SameSite=Lax`, named with the `__Host-` prefix in production.
+  Remember-me lasts 30 days. (The first deploy with this change signs everyone out once.)
 
 ## Render
 

@@ -64,17 +64,17 @@ tr:hover .cl-row-del, .cl-row-del:focus-visible { opacity: 1; }
 
 <form class="toolbar" method="get">
   <input type="search" name="q" value="{{ q }}" class="form-control grow" placeholder="Filter by name, cell type or source…">
-  <select name="species" class="form-select" onchange="this.form.submit()">
+  <select name="species" class="form-select" data-autosubmit>
     <option value="">All species</option>
     {% for s in all_species %}<option value="{{ s }}" {% if s == species %}selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
   </select>
-  <select name="status" class="form-select" onchange="this.form.submit()">
+  <select name="status" class="form-select" data-autosubmit>
     <option value="">Any mycoplasma status</option>
     {% for v, l in [('negative', 'Negative'), ('positive', 'Positive'), ('not_tested', 'Not tested')] %}
       <option value="{{ v }}" {% if v == status %}selected{% endif %}>{{ l }}</option>
     {% endfor %}
   </select>
-  <select name="stock" class="form-select" onchange="this.form.submit()">
+  <select name="stock" class="form-select" data-autosubmit>
     <option value="">Any stock</option>
     <option value="low" {% if stock_filter == 'low' %}selected{% endif %}>Low (&lt; {{ low_threshold }})</option>
     <option value="out" {% if stock_filter == 'out' %}selected{% endif %}>Out of stock</option>
@@ -196,7 +196,7 @@ tr:hover .cl-row-del, .cl-row-del:focus-visible { opacity: 1; }
 {% block scripts %}
 {# blocks don't share variables, so recompute #}
 {% if rows|selectattr('can_delete')|list %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
   const form = document.getElementById('bulkForm');
   const checks = [...form.querySelectorAll('.row-check')];

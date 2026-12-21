@@ -87,7 +87,7 @@
       {% if renewal.status == 'halted' %}Automatic renewal is paused: the last charge failed. Razorpay will retry, or pay once below.
       {% elif renewal.starts_at and scheduled and scheduled[2] is none %}{{ plans[renewal.plan].name }} renews automatically from {{ renewal.starts_at.strftime('%d %b %Y') }}: {{ format_money(renewal.currency, renewal.amount) }} every {{ renewal.period }}.
       {% else %}Renews automatically: {{ format_money(renewal.currency, renewal.amount) }} every {{ renewal.period }}.{% endif %}
-      <form method="post" action="{{ url_for('billing.cancel_auto_renew') }}" class="d-inline" onsubmit="return confirm('Turn off automatic renewal? You keep the plan until its end date.')">
+      <form method="post" action="{{ url_for('billing.cancel_auto_renew') }}" class="d-inline" data-confirm="Turn off automatic renewal? You keep the plan until its end date.">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="btn btn-link btn-sm p-0" type="submit">Turn off</button>
       </form>
@@ -212,8 +212,8 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="https://checkout.razorpay.com/v1/checkout.js" defer></script>
-<script>
+<script nonce="{{ csp_nonce() }}" src="https://checkout.razorpay.com/v1/checkout.js" defer></script>
+<script nonce="{{ csp_nonce() }}">
 (() => {
   const csrf = '{{ csrf_token() }}';
   const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },

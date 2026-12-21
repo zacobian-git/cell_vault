@@ -43,7 +43,7 @@
 <div class="cm-actions">
   {{ extra }}
   {% if post.author_id == current_user.id %}
-    <form method="post" action="{{ url_for('community.remove', post_id=post.id) }}" onsubmit="return confirm('Remove this {{ post.kind }}? Other people will no longer see it.')">{{ csrf() }}
+    <form method="post" action="{{ url_for('community.remove', post_id=post.id) }}" data-confirm="Remove this {{ post.kind }}? Other people will no longer see it.">{{ csrf() }}
       <button type="submit" class="cm-link"><i class="fas fa-trash-can"></i> Remove</button></form>
   {% else %}
     <details>
@@ -58,7 +58,7 @@
         <button type="submit" class="cm-btn ghost" style="padding:4px 10px">Send</button>
       </form>
     </details>
-    <form method="post" action="{{ url_for('community.block', post_id=post.id) }}" onsubmit="return confirm('Stop seeing posts from this person? They are not told, and you can undo it from your public profile.')">{{ csrf() }}
+    <form method="post" action="{{ url_for('community.block', post_id=post.id) }}" data-confirm="Stop seeing posts from this person? They are not told, and you can undo it from your public profile.">{{ csrf() }}
       <button type="submit" class="cm-link" title="Hide everything this person posts, for you only"><i class="fas fa-ban"></i> Block person</button></form>
   {% endif %}
 </div>

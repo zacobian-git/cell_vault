@@ -307,7 +307,7 @@
 
 {% block scripts %}
 {% if forecast_chart %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (() => {
   const d = {{ forecast_chart|tojson }};
   const canvas = document.getElementById('cultureGrowth');

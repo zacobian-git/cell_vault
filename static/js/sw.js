@@ -8,12 +8,12 @@
  *
  * Bump VERSION when this file's caching rules change; old caches are then removed.
  */
-const VERSION = 'cv-2026-12-20';
+const VERSION = 'cv-2026-12-21';
 const SHELL = 'shell-' + VERSION;
 const ASSETS = 'assets-' + VERSION;
 const OFFLINE_URL = '/offline';
 const PRECACHE = [OFFLINE_URL, '/static/icons/icon-192.png', '/static/icons/badge-96.png'];
-const ASSET_HOSTS = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+const ASSET_HOSTS = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(PRECACHE)).then(() => self.skipWaiting()));

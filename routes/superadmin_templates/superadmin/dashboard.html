@@ -127,6 +127,6 @@
   </section>
 </div>
 
-<script type="application/json" id="chart-data">{{ {'titles': data.titles, 'labels': data.labels, 'charts': data.charts}|tojson }}</script>
-<script src="{{ url_for('static', filename='js/console_charts.js') }}"></script>
+<script nonce="{{ csp_nonce() }}" type="application/json" id="chart-data">{{ {'titles': data.titles, 'labels': data.labels, 'charts': data.charts}|tojson }}</script>
+<script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='js/console_charts.js') }}"></script>
 {% endblock %}

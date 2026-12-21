@@ -1063,41 +1063,15 @@ def register_from_invitation(token):
 @team_bp.route('/notifications/mark-read/<int:notification_id>')
 @login_required
 def mark_notification_read_from_list(notification_id):
-    """Mark a notification as read from notification list"""
-    notification = TeamNotification.query.get_or_404(notification_id)
-    
-    # Ensure the notification belongs to the current user
-    if notification.user_id != current_user.id:
-        flash('You do not have permission to access this notification.', 'danger')
-        return redirect(url_for('team.workspaces'))
-    
-    notification.is_read = True
-    db.session.commit()
-    
-    # If the request is AJAX, return JSON response
-    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-        return jsonify({'success': True})
-    
-    # Otherwise redirect back to referring page or workspaces
-    return redirect(_local_next(url_for('team.workspaces')))
+    """Old GET link. Changing data on a GET lets any other site do it with an <img> tag, so this only opens the
+    notifications; marking as read is the POST route of the same URL (mark_notification_read)."""
+    return redirect(url_for('team.view_notifications'))
 
 @team_bp.route('/notifications/mark-all-read')
 @login_required
 def mark_all_notifications_read():
-    """Mark all notifications as read for the current user"""
-    notifications = TeamNotification.query.filter_by(user_id=current_user.id, is_read=False).all()
-    
-    for notification in notifications:
-        notification.is_read = True
-    
-    db.session.commit()
-    
-    # If the request is AJAX, return JSON response
-    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
-        return jsonify({'success': True, 'count': len(notifications)})
-    
-    flash('All notifications marked as read.', 'success')
-    return redirect(_local_next(url_for('team.workspaces')))
+    """Old GET link: see mark_notification_read_from_list. The POST route of this URL marks everything read."""
+    return redirect(url_for('team.view_notifications'))
 
 @team_bp.route('/notifications/paginated')
 @login_required
