@@ -18,9 +18,9 @@
 .content { padding-top: 16px; padding-bottom: 8px; }
 
 /* ---- header ---- */
-.cl-header { background: var(--ink); color: var(--paper); border-radius: 4px; padding: 16px 22px; position: relative; overflow: hidden;
+.cl-header { background: var(--ink); color: var(--paper); border-radius: 4px; padding: 16px 22px; position: relative;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 24px; align-items: center; }
-.cl-header::after { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgba(243,240,232,.07) 1px, transparent 1px); background-size: 18px 18px; pointer-events: none; }
+.cl-header::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background-image: radial-gradient(rgba(243,240,232,.07) 1px, transparent 1px); background-size: 18px 18px; pointer-events: none; }
 .cl-header > * { position: relative; z-index: 1; }
 .cl-back { font-family: var(--mono); font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; color: #9AA0A6; text-decoration: none; }
 .cl-back:hover { color: var(--paper); }
